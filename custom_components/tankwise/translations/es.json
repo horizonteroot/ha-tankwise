@@ -1,0 +1,1226 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Termo",
+        "description": "Selecciona las entidades principales de tu termo eléctrico y de su regulador. TankWise aprenderá cómo se comporta el depósito y cómo se usa el agua caliente.",
+        "data": {
+          "name": "Nombre",
+          "temperature_sensor": "Temperatura del depósito",
+          "power_sensor": "Potencia del termo",
+          "heater_switch": "Interruptor de alimentación del termo",
+          "manual_mode_switch": "Modo manual del regulador",
+          "price_sensor": "Precio de compra de la electricidad"
+        },
+        "data_description": {
+          "temperature_sensor": "Sonda de temperatura en la parte alta del depósito.",
+          "power_sensor": "Potencia que consume el termo en cada momento.",
+          "heater_switch": "Interruptor que alimenta el termo (debe estar siempre encendido).",
+          "manual_mode_switch": "Interruptor que hace que el regulador caliente a plena potencia (p. ej. el modo manual de FreeDS).",
+          "price_sensor": "Sensor del precio de compra, p. ej. PVPC con los precios horarios de hoy y mañana como atributos."
+        }
+      },
+      "inputs": {
+        "title": "Entradas recomendadas y opcionales",
+        "description": "Estas entradas mejoran el aprendizaje y el plan. Todas se pueden cambiar después en las opciones.",
+        "data": {
+          "energy_sensor": "Energía del termo",
+          "regulator_sensor": "Salida del regulador (%)",
+          "master_entity": "Regulador maestro del termo",
+          "occupancy_entity": "Casa ocupada",
+          "injection_price_sensor": "Precio de inyección a la red",
+          "grid_import_sensor": "Energía importada de la red",
+          "grid_export_sensor": "Energía exportada a la red",
+          "export_power_sensor": "Potencia exportada a la red ahora",
+          "ambient_sensor": "Temperatura ambiente junto al termo",
+          "workday_entity": "Sensor de días laborables",
+          "solar_forecast_entries": "Previsión de producción solar",
+          "regulator_output_switch": "Interruptor de salida del regulador",
+          "regulator_mode_entity": "Modo del regulador",
+          "regulator_active_modes": "Modos del regulador que calientan",
+          "regulator_uptime_sensor": "Tiempo encendido del regulador",
+          "regulator_restart_reason_sensor": "Motivo del último reinicio del regulador",
+          "hot_water_volume_sensor": "Caudalímetro de agua caliente (volumen)",
+          "hot_water_flow_sensor": "Caudal de agua caliente",
+          "outlet_temperature_sensor": "Temperatura de salida del agua caliente",
+          "mains_temperature_sensor": "Temperatura del agua fría",
+          "mains_sensor_placement": "Ubicación de la sonda de agua fría"
+        },
+        "data_description": {
+          "energy_sensor": "Recomendada. Energía acumulada del termo (total o total creciente). Sin ella se integra la potencia.",
+          "regulator_sensor": "Salida PWM del regulador (p. ej. FreeDS). Ayuda a distinguir un corte del termostato de una parada del regulador.",
+          "master_entity": "Entidad que está encendida cuando el regulador controla el termo.",
+          "occupancy_entity": "Apagada, no se espera demanda y esos días no se aprenden.",
+          "injection_price_sensor": "Recomendada. Precio que se cobra por la energía inyectada a la red.",
+          "grid_import_sensor": "Recomendada. Energía total importada de la red.",
+          "grid_export_sensor": "Recomendada. Energía total exportada a la red.",
+          "export_power_sensor": "Recomendada. Potencia que se está inyectando a la red ahora.",
+          "ambient_sensor": "Temperatura de la estancia donde está el termo. Sin ella se usa el valor fijo de las opciones.",
+          "workday_entity": "Sensor binario de la integración Workday. Con él, los festivos se aprenden aparte de los laborables y las citas se pueden fijar para laborables o festivos.",
+          "solar_forecast_entries": "Entradas de Forecast.Solar, Solcast u Open-Meteo Solar Forecast (varias se suman, p. ej. una por cada orientación del tejado). El plan cuenta con el excedente esperado: la previsión menos lo que consume la casa en cada hora, aprendido de la exportación a red.",
+          "regulator_output_switch": "Interruptor que habilita la salida del regulador ('PWM enabled' de FreeDS). Con él, cuando la inyección se paga más de lo que cuesta calentar después, TankWise lo apaga para vender el excedente; se vuelve a encender antes de cualquier calentamiento.",
+          "regulator_mode_entity": "Selector con el modo del regulador. Una caída de potencia mientras está en un modo que no calienta (o no disponible) no es un corte del termostato.",
+          "regulator_active_modes": "Modos del regulador que calientan. Por defecto, Auto y Manual.",
+          "regulator_uptime_sensor": "Tiempo encendido del regulador (s). Si baja, se ha reiniciado: una caída de potencia cerca de un reinicio no es un corte del termostato.",
+          "regulator_restart_reason_sensor": "Motivo del último reinicio del regulador. Si cambia, se ha reiniciado.",
+          "hot_water_volume_sensor": "Volumen acumulado de agua caliente que sale del termo (L o m³), de un caudalímetro a su salida. Con él, las extracciones se miden en litros en vez de estimarse con la sonda.",
+          "hot_water_flow_sensor": "Opcional. Caudal del mismo caudalímetro (p. ej. L/min): mientras es mayor que cero, la extracción sigue.",
+          "outlet_temperature_sensor": "Opcional, con el contador de agua caliente. Sonda en el tubo de agua caliente a la salida del termo (p. ej. una DS18B20 leída cada 5 s): la energía de cada litro es litros × (salida − red), sin el agua parada en el tubo al empezar una extracción; k_use se aprende con los litros extraídos hasta que la salida baja de la temperatura de ducha; una falta es la salida por debajo de la temperatura de confort mientras corre el agua.",
+          "mains_temperature_sensor": "Opcional. Temperatura del agua fría (aljibe o tubería de entrada): sustituye a la tabla por zonas. El número de temperatura de red, si se fija a mano, sigue mandando.",
+          "mains_sensor_placement": "En el aljibe: una media lenta de sus lecturas. En la tubería: solo sus lecturas mientras se extrae agua caliente (en reposo la tubería toma la temperatura de la habitación), y una media muy lenta de todas hasta la primera extracción."
+        }
+      },
+      "reconfigure": {
+        "title": "Cambiar las entidades principales",
+        "description": "Selecciona las entidades principales del termo. Lo aprendido se conserva.",
+        "data": {
+          "temperature_sensor": "Temperatura del depósito",
+          "power_sensor": "Potencia del termo",
+          "heater_switch": "Interruptor de alimentación del termo",
+          "manual_mode_switch": "Modo manual del regulador",
+          "price_sensor": "Precio de compra de la electricidad"
+        },
+        "data_description": {
+          "temperature_sensor": "Sonda de temperatura en la parte alta del depósito.",
+          "power_sensor": "Potencia que consume el termo en cada momento.",
+          "heater_switch": "Interruptor que alimenta el termo (debe estar siempre encendido).",
+          "manual_mode_switch": "Interruptor que hace que el regulador caliente a plena potencia (p. ej. el modo manual de FreeDS).",
+          "price_sensor": "Sensor del precio de compra, p. ej. PVPC con los precios horarios de hoy y mañana como atributos."
+        }
+      }
+    },
+    "error": {
+      "entity_not_found": "No se encuentra la entidad.",
+      "invalid_unit": "La entidad tiene una unidad de medida no compatible.",
+      "invalid_state_class": "El sensor de energía debe tener la clase de estado 'total' o 'total_increasing'.",
+      "not_numeric": "El estado de la entidad no es un número."
+    },
+    "abort": {
+      "already_configured": "Este termo ya está configurado.",
+      "reconfigure_successful": "Se han actualizado las entidades principales."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opciones de TankWise",
+        "menu_options": {
+          "parameters": "Parámetros de la instalación",
+          "inputs": "Entradas",
+          "appointments": "Citas de agua caliente"
+        }
+      },
+      "parameters": {
+        "title": "Parámetros de la instalación",
+        "data": {
+          "volume": "Volumen del depósito",
+          "water_region": "Región del agua de red",
+          "probe_position": "Posición de la sonda",
+          "rescue": "Recarga de rescate dentro de los bloques de las citas",
+          "boost_as_shortage": "Contar el Boost como falta de agua"
+        },
+        "data_description": {
+          "water_region": "Se usa para estimar la temperatura del agua de red de cada día. Se puede fijar a mano con el número 'Temperatura del agua de red'.",
+          "probe_position": "Dónde está la sonda de temperatura. Arriba: ve el agua caliente que sale. Vaina del termostato: abajo, junto a la resistencia, donde entra el agua fría; sigue caliente durante los primeros litros de una extracción y cae de golpe cuando llega el frente frío, mucho antes de que se acabe el agua caliente de arriba. Con la vaina, las faltas de agua y el factor de aprovechamiento no se toman de la sonda, y con caudalímetro la sonda no corrige el balance de energía entre llenados.",
+          "rescue": "Si los litros útiles que quedan no cubren la demanda habitual que queda en un bloque, calentar solo la energía que falta dentro del bloque. Desactivada: modo estricto, nunca se calienta dentro de un bloque.",
+          "boost_as_shortage": "Desactivado por defecto: un Boost puede tener cualquier motivo y no cambia el perfil de uso. Activado, la previsión alrededor de la hora de cada Boost sube como tras una falta de agua."
+        },
+        "sections": {
+          "advanced": {
+            "name": "Opciones avanzadas",
+            "description": "Valores iniciales de lo que TankWise aprende y ajustes del perfil de uso. Los valores por defecto sirven para la mayoría de instalaciones.",
+            "data": {
+              "rated_power": "Potencia de calentamiento (valor inicial)",
+              "ambient_temperature": "Temperatura ambiente sin sensor",
+              "cutoff_temperature": "Temperatura de corte del termostato (valor inicial)",
+              "cutoff_power_threshold": "Umbral de potencia de corte del termostato",
+              "profile_mode": "Agrupar los días del perfil de uso",
+              "profile_days": "Días de cada tipo en el perfil de uso",
+              "regulator_margin": "Minutos antes de cortar el interruptor del termo",
+              "cutoff_calibration_days": "Días entre calibraciones del corte del termostato",
+              "probe_volume_below": "Volumen bajo la sonda",
+              "billing_day": "Día de inicio del periodo de facturación",
+              "energy_term_factor": "Factor del término de energía para el tope",
+              "usable_factor_default": "Factor de aprovechamiento por defecto"
+            },
+            "data_description": {
+              "rated_power": "Después se aprende del sensor de potencia.",
+              "cutoff_temperature": "Después se aprende de los cortes detectados.",
+              "profile_days": "Más días dan una previsión más estable cuando el uso cambia de un día a otro; menos días se adaptan antes.",
+              "regulator_margin": "Si el regulador sigue sin estar disponible este tiempo mientras TankWise lo tiene en manual (o la resistencia calienta fuera del plan), se abre el interruptor del termo como último recurso. Se vuelve a cerrar cuando el regulador vuelve.",
+              "cutoff_calibration_days": "Si no se ha visto un corte del termostato en estos días, la siguiente carga completa del plan sigue calentando (también de la red) hasta que corte el termostato, para volver a aprender el corte. 0: nunca.",
+              "probe_volume_below": "Con la sonda en la vaina del termostato: parte del depósito que queda por debajo, que el agua fría llena antes de llegar a la sonda (aproximadamente los litros extraídos tras un llenado antes de que la sonda empiece a bajar). La temperatura media nunca se considera menor que esa parte a la temperatura de red y el resto a la de la sonda.",
+              "billing_day": "Día del mes en que empieza el periodo de facturación de la luz (1: el mes natural). El tope de compensación automático suma la compensación y el término de energía desde ese día.",
+              "energy_term_factor": "Multiplica el término de energía calculado con el precio de compra, para el tope de compensación. 1,0: el precio de compra completo. Si tu factura limita la compensación al término de energía sin peajes ni cargos, calíbralo con una factura: término de energía de la factura ÷ el atributo «Término de energía sin el factor» del sensor Término de energía del periodo, en el mismo periodo de facturación.",
+              "usable_factor_default": "Parte de la energía sobre el agua de red que se puede aprovechar mientras no se ha aprendido, con la sonda en la vaina del termostato (que no permite aprenderlo). Con la sonda arriba se usa 1,0 hasta aprenderlo."
+            }
+          }
+        }
+      },
+      "inputs": {
+        "title": "Entradas recomendadas y opcionales",
+        "data": {
+          "energy_sensor": "Energía del termo",
+          "regulator_sensor": "Salida del regulador (%)",
+          "master_entity": "Regulador maestro del termo",
+          "occupancy_entity": "Casa ocupada",
+          "injection_price_sensor": "Precio de inyección a la red",
+          "grid_import_sensor": "Energía importada de la red",
+          "grid_export_sensor": "Energía exportada a la red",
+          "export_power_sensor": "Potencia exportada a la red ahora",
+          "ambient_sensor": "Temperatura ambiente junto al termo",
+          "workday_entity": "Sensor de días laborables",
+          "solar_forecast_entries": "Previsión de producción solar",
+          "regulator_output_switch": "Interruptor de salida del regulador",
+          "regulator_mode_entity": "Modo del regulador",
+          "regulator_active_modes": "Modos del regulador que calientan",
+          "regulator_uptime_sensor": "Tiempo encendido del regulador",
+          "regulator_restart_reason_sensor": "Motivo del último reinicio del regulador",
+          "hot_water_volume_sensor": "Caudalímetro de agua caliente (volumen)",
+          "hot_water_flow_sensor": "Caudal de agua caliente",
+          "outlet_temperature_sensor": "Temperatura de salida del agua caliente",
+          "mains_temperature_sensor": "Temperatura del agua fría",
+          "mains_sensor_placement": "Ubicación de la sonda de agua fría",
+          "maintenance_entity": "Entidad de mantenimiento",
+          "maintenance_margin": "Margen tras mantenimiento"
+        },
+        "data_description": {
+          "energy_sensor": "Recomendada. Energía acumulada del termo (total o total creciente). Sin ella se integra la potencia.",
+          "regulator_sensor": "Salida PWM del regulador (p. ej. FreeDS). Ayuda a distinguir un corte del termostato de una parada del regulador.",
+          "occupancy_entity": "Apagada, no se espera demanda y esos días no se aprenden.",
+          "ambient_sensor": "Temperatura de la estancia donde está el termo. Sin ella se usa el valor fijo de los parámetros.",
+          "workday_entity": "Sensor binario de la integración Workday. Con él, los festivos se aprenden aparte de los laborables y las citas se pueden fijar para laborables o festivos.",
+          "solar_forecast_entries": "Entradas de Forecast.Solar, Solcast u Open-Meteo Solar Forecast (varias se suman, p. ej. una por cada orientación del tejado). El plan cuenta con el excedente esperado: la previsión menos lo que consume la casa en cada hora, aprendido de la exportación a red.",
+          "regulator_output_switch": "Interruptor que habilita la salida del regulador ('PWM enabled' de FreeDS). Con él, cuando la inyección se paga más de lo que cuesta calentar después, TankWise lo apaga para vender el excedente; se vuelve a encender antes de cualquier calentamiento.",
+          "regulator_mode_entity": "Selector con el modo del regulador. Una caída de potencia mientras está en un modo que no calienta (o no disponible) no es un corte del termostato.",
+          "regulator_active_modes": "Modos del regulador que calientan. Por defecto, Auto y Manual.",
+          "regulator_uptime_sensor": "Tiempo encendido del regulador (s). Si baja, se ha reiniciado: una caída de potencia cerca de un reinicio no es un corte del termostato.",
+          "regulator_restart_reason_sensor": "Motivo del último reinicio del regulador. Si cambia, se ha reiniciado.",
+          "hot_water_volume_sensor": "Volumen acumulado de agua caliente que sale del termo (L o m³), de un caudalímetro a su salida. Con él, las extracciones se miden en litros en vez de estimarse con la sonda.",
+          "hot_water_flow_sensor": "Opcional. Caudal del mismo caudalímetro (p. ej. L/min): mientras es mayor que cero, la extracción sigue.",
+          "outlet_temperature_sensor": "Opcional, con el contador de agua caliente. Sonda en el tubo de agua caliente a la salida del termo (p. ej. una DS18B20 leída cada 5 s): la energía de cada litro es litros × (salida − red), sin el agua parada en el tubo al empezar una extracción; k_use se aprende con los litros extraídos hasta que la salida baja de la temperatura de ducha; una falta es la salida por debajo de la temperatura de confort mientras corre el agua.",
+          "mains_temperature_sensor": "Opcional. Temperatura del agua fría (aljibe o tubería de entrada): sustituye a la tabla por zonas. El número de temperatura de red, si se fija a mano, sigue mandando.",
+          "mains_sensor_placement": "En el aljibe: una media lenta de sus lecturas. En la tubería: solo sus lecturas mientras se extrae agua caliente (en reposo la tubería toma la temperatura de la habitación), y una media muy lenta de todas hasta la primera extracción.",
+          "maintenance_entity": "Script, input boolean, sensor binario o interruptor encendido durante el mantenimiento, por ejemplo el script que actualiza los dispositivos ESPHome (un script está encendido mientras se ejecuta). Mientras está encendida, y durante el margen posterior, TankWise mantiene su plan y sus seguridades pero no aprende nada (potencia, pérdidas, factor de capacidad, estratificación, cortes, demanda) ni cuenta nada contra el plan. Sin ella, un dispositivo de las entradas que se reinicia o deja de estar disponible menos de 15 minutos abre la misma ventana.",
+          "maintenance_margin": "Minutos que dura la ventana de mantenimiento después de que la entidad se apague, o de que un dispositivo vuelva o se reinicie: los dispositivos se reinician tras su actualización."
+        }
+      },
+      "appointments": {
+        "title": "Citas de agua caliente",
+        "description": "Horas a las que el agua caliente debe estar lista, con una cantidad mínima de agua (como máximo seis).",
+        "menu_options": {
+          "add_appointment": "Añadir una cita",
+          "edit_appointment": "Editar una cita",
+          "remove_appointment": "Eliminar citas"
+        }
+      },
+      "edit_appointment": {
+        "title": "Editar una cita",
+        "data": {
+          "appointment": "Cita"
+        }
+      },
+      "remove_appointment": {
+        "title": "Eliminar citas",
+        "data": {
+          "appointment": "Cita"
+        }
+      },
+      "appointment": {
+        "title": "Cita de agua caliente",
+        "data": {
+          "name": "Nombre",
+          "time": "Agua lista para",
+          "days": "Días",
+          "duration": "Duración del bloque",
+          "liters": "Agua mínima",
+          "enabled": "Activa"
+        },
+        "data_description": {
+          "liters": "Litros a la temperatura de ducha (40 °C por defecto) que deben estar disponibles al empezar el bloque para cubrirlo entero sin recalentar. El sensor 'litros sugeridos' muestra lo que suele usar el bloque.",
+          "days": "Laborables y festivos necesitan el sensor Workday.",
+          "duration": "Tiempo que dura el uso de agua caliente tras la cita (p. ej. 60 min para la ducha de la mañana, 180 min para las duchas de la tarde)."
+        }
+      }
+    },
+    "error": {
+      "entity_not_found": "No se encuentra la entidad.",
+      "invalid_unit": "La entidad tiene una unidad de medida no compatible.",
+      "invalid_state_class": "El sensor de energía debe tener la clase de estado 'total' o 'total_increasing'.",
+      "not_numeric": "El estado de la entidad no es un número.",
+      "no_days": "Elige al menos un día.",
+      "no_name": "Escribe un nombre."
+    },
+    "abort": {
+      "too_many_appointments": "Ya hay seis citas, el máximo."
+    }
+  },
+  "selector": {
+    "water_region": {
+      "options": {
+        "balearic_islands": "Islas Baleares",
+        "mainland": "Península (genérico)",
+        "canary_islands": "Islas Canarias"
+      }
+    },
+    "profile_mode": {
+      "options": {
+        "weekday": "Cada día de la semana por separado",
+        "workday_weekend": "Laborables y fines de semana/festivos",
+        "all": "Todos los días iguales"
+      }
+    },
+    "days": {
+      "options": {
+        "mon": "Lunes",
+        "tue": "Martes",
+        "wed": "Miércoles",
+        "thu": "Jueves",
+        "fri": "Viernes",
+        "sat": "Sábado",
+        "sun": "Domingo",
+        "workday": "Laborables",
+        "holiday": "Festivos y no laborables"
+      }
+    },
+    "reset_part": {
+      "options": {
+        "losses": "Pérdidas de calor",
+        "demand": "Perfil de uso",
+        "tank": "Termo nuevo (conserva el perfil de uso)",
+        "all": "Todo"
+      }
+    },
+    "probe_position": {
+      "options": {
+        "top": "Arriba del depósito",
+        "sheath": "Vaina del termostato (abajo)"
+      }
+    },
+    "mains_sensor_placement": {
+      "options": {
+        "cistern": "En el aljibe",
+        "pipe": "En la tubería de entrada"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "stored_energy": {
+        "name": "Energía almacenada"
+      },
+      "useful_energy": {
+        "name": "Energía útil"
+      },
+      "charge": {
+        "name": "Carga"
+      },
+      "available_liters": {
+        "name": "Agua caliente disponible",
+        "state_attributes": {
+          "shower_temperature": {
+            "name": "Temperatura de ducha"
+          },
+          "mains_water_temperature": {
+            "name": "Temperatura del agua de red"
+          },
+          "comfort_min_temperature": {
+            "name": "Temperatura mínima de confort"
+          },
+          "theoretical_liters": {
+            "name": "Litros teóricos (estratificación perfecta)"
+          },
+          "usable_factor": {
+            "name": "Factor de aprovechamiento"
+          },
+          "stratified": {
+            "name": "Estratificado"
+          },
+          "useful_floor_temperature": {
+            "name": "Útil hasta"
+          }
+        }
+      },
+      "tank_temperature": {
+        "name": "Temperatura modelada"
+      },
+      "outlet_temperature": {
+        "name": "Temperatura de salida estimada",
+        "state_attributes": {
+          "stratification_ratio": {
+            "name": "Proporción de estratificación"
+          },
+          "stratified": {
+            "name": "Estratificado"
+          },
+          "stratification_basis": {
+            "name": "Estratificación según",
+            "state": {
+              "outlet": "Sonda de salida",
+              "sheath_ratio": "Sonda en la vaina",
+              "probe_ratio": "Sonda"
+            }
+          },
+          "outlet_stratification_margin": {
+            "name": "Salida sobre la media"
+          }
+        }
+      },
+      "history_import": {
+        "name": "Importación del histórico",
+        "state": {
+          "pending": "Pendiente",
+          "waiting": "Esperando a la sonda y la potencia",
+          "running": "En curso",
+          "done": "Hecha",
+          "no_recorder": "Sin registro",
+          "no_history": "Sin histórico",
+          "empty": "No aprendió nada",
+          "failed": "Fallida"
+        },
+        "state_attributes": {
+          "finished": {
+            "name": "Terminada"
+          },
+          "start": {
+            "name": "Inicio"
+          },
+          "end": {
+            "name": "Fin"
+          },
+          "samples": {
+            "name": "Muestras"
+          },
+          "draws": {
+            "name": "Extracciones"
+          },
+          "calibrations": {
+            "name": "Cortes"
+          },
+          "days": {
+            "name": "Días"
+          },
+          "version": {
+            "name": "Versión"
+          },
+          "metered": {
+            "name": "Con contador"
+          },
+          "error": {
+            "name": "Error"
+          }
+        }
+      },
+      "model_status": {
+        "name": "Estado del modelo",
+        "state": {
+          "calibrated": "Calibrado",
+          "uncertain": "Incierto",
+          "learning": "Aprendiendo"
+        },
+        "state_attributes": {
+          "reason": {
+            "name": "Motivo",
+            "state": {
+              "calibrated": "Calibrado",
+              "never_calibrated": "Nunca ha calentado hasta el corte del termostato",
+              "data_gap": "Faltaron lecturas un tiempo: esperando un calentamiento hasta el corte",
+              "few_loss_windows": "Aún no hay suficientes reposos para medir las pérdidas",
+              "tank_reset": "Termo nuevo: aprendiéndolo hasta que caliente hasta el corte del termostato"
+            }
+          },
+          "missing": {
+            "name": "Falta"
+          },
+          "samples": {
+            "name": "Muestras"
+          },
+          "samples_needed": {
+            "name": "Muestras necesarias"
+          },
+          "uncertain_since": {
+            "name": "Incierto desde"
+          },
+          "last_calibration": {
+            "name": "Última calibración"
+          },
+          "calibration_count": {
+            "name": "Calibraciones"
+          }
+        }
+      },
+      "last_draw": {
+        "name": "Última extracción",
+        "state_attributes": {
+          "end": {
+            "name": "Fin"
+          },
+          "energy_kwh": {
+            "name": "Energía"
+          },
+          "start_temperature": {
+            "name": "Temperatura inicial"
+          },
+          "min_temperature": {
+            "name": "Temperatura mínima"
+          },
+          "shortage": {
+            "name": "Falta de agua caliente"
+          },
+          "while_heating": {
+            "name": "Durante un calentamiento"
+          },
+          "slow": {
+            "name": "Extracción lenta"
+          },
+          "reconciled": {
+            "name": "Corregida con el balance energético"
+          }
+        }
+      },
+      "water_shortages_7d": {
+        "name": "Faltas de agua caliente (7 días)"
+      },
+      "heat_loss_coefficient": {
+        "name": "Coeficiente de pérdidas",
+        "state_attributes": {
+          "learning_windows": {
+            "name": "Ventanas de aprendizaje"
+          },
+          "loss_power_w": {
+            "name": "Pérdidas actuales"
+          }
+        }
+      },
+      "heater_power": {
+        "name": "Potencia de calentamiento aprendida"
+      },
+      "cutoff_temperature": {
+        "name": "Temperatura de corte del termostato",
+        "state_attributes": {
+          "samples": {
+            "name": "Últimos cortes"
+          },
+          "last_cutoff": {
+            "name": "Último corte observado (calibración del corte)"
+          },
+          "heating_peak": {
+            "name": "Sonda más alta calentando"
+          },
+          "temperature_ceiling": {
+            "name": "Techo del modelo y del plan"
+          },
+          "calibration_due": {
+            "name": "Calibración pendiente"
+          },
+          "calibrating": {
+            "name": "Calibrando"
+          }
+        }
+      },
+      "capacity_factor": {
+        "name": "Factor de capacidad efectiva",
+        "state_attributes": {
+          "samples": {
+            "name": "Calentamientos"
+          }
+        }
+      },
+      "mains_water_temperature": {
+        "name": "Temperatura del agua de red",
+        "state_attributes": {
+          "source": {
+            "name": "Origen",
+            "state": {
+              "table": "Tabla regional",
+              "manual": "Manual",
+              "sensor": "Sonda"
+            }
+          }
+        }
+      },
+      "demand_today": {
+        "name": "Demanda de agua caliente hoy",
+        "state_attributes": {
+          "p50": {
+            "name": "Día habitual"
+          },
+          "remaining_p50": {
+            "name": "Resto de hoy (día habitual)"
+          },
+          "remaining_p90": {
+            "name": "Resto de hoy (día fuerte)"
+          },
+          "day_type": {
+            "name": "Tipo de día"
+          },
+          "observed_days": {
+            "name": "Días observados"
+          },
+          "profile_status": {
+            "name": "Estado del perfil",
+            "state": {
+              "learning": "Aprendiendo",
+              "ready": "Listo"
+            }
+          }
+        }
+      },
+      "demand_forecast": {
+        "name": "Previsión de demanda de agua caliente",
+        "state_attributes": {
+          "p50": {
+            "name": "Habitual"
+          },
+          "start": {
+            "name": "Inicio"
+          },
+          "end": {
+            "name": "Fin"
+          }
+        }
+      },
+      "appointment_suggested_liters": {
+        "name": "{appointment} litros sugeridos",
+        "state_attributes": {
+          "p50": {
+            "name": "Habitual"
+          },
+          "days": {
+            "name": "Días medidos"
+          }
+        }
+      },
+      "appointment_required_temperature": {
+        "name": "{appointment} temperatura necesaria",
+        "state_attributes": {
+          "liters": {
+            "name": "Litros a cubrir"
+          },
+          "liters_source": {
+            "name": "Origen de los litros",
+            "state": {
+              "minimum": "Mínimo de la cita",
+              "usage": "Uso habitual (P90)"
+            }
+          },
+          "cutoff_temperature": {
+            "name": "Corte del termostato"
+          },
+          "feasible": {
+            "name": "Alcanzable"
+          }
+        }
+      },
+      "plan": {
+        "name": "Plan de calentamiento",
+        "state_attributes": {
+          "mode": {
+            "name": "Modo"
+          },
+          "computed_at": {
+            "name": "Calculado a las"
+          },
+          "reason": {
+            "name": "Motivo"
+          },
+          "tomorrow_prices": {
+            "name": "Precios de mañana conocidos"
+          },
+          "deviations_today": {
+            "name": "Órdenes externas contra el plan hoy"
+          },
+          "grid_kwh": {
+            "name": "Energía de red"
+          },
+          "rescue_kwh": {
+            "name": "Energía de rescate"
+          },
+          "rescue_cost": {
+            "name": "Coste de rescate"
+          },
+          "at_risk": {
+            "name": "En riesgo"
+          },
+          "end": {
+            "name": "Plan hasta"
+          },
+          "heatings": {
+            "name": "Calentamientos"
+          },
+          "blocks": {
+            "name": "Citas"
+          },
+          "maintenance": {
+            "name": "Mantenimiento",
+            "state": {
+              "entity": "Entidad de mantenimiento",
+              "unavailable": "Dispositivo no disponible",
+              "restart": "Dispositivo reiniciado"
+            }
+          }
+        }
+      },
+      "next_heating": {
+        "name": "Próximo calentamiento",
+        "state_attributes": {
+          "end": {
+            "name": "Fin"
+          },
+          "duration_min": {
+            "name": "Duración"
+          },
+          "energy_kwh": {
+            "name": "Energía"
+          },
+          "cost": {
+            "name": "Coste"
+          },
+          "rescue": {
+            "name": "Recarga de rescate"
+          }
+        }
+      },
+      "cost_today": {
+        "name": "Coste del termo hoy"
+      },
+      "cost_month": {
+        "name": "Coste del termo este mes"
+      },
+      "planned_cost_today": {
+        "name": "Coste planificado hoy"
+      },
+      "planned_cost_month": {
+        "name": "Coste planificado este mes"
+      },
+      "estimated_savings_month": {
+        "name": "Ahorro estimado este mes"
+      },
+      "rescue_cost_month": {
+        "name": "Coste de las recargas de rescate este mes"
+      },
+      "compensation_period": {
+        "name": "Compensación de excedentes del periodo",
+        "state_attributes": {
+          "period_start": {
+            "name": "Inicio del periodo"
+          },
+          "period_end": {
+            "name": "Fin del periodo"
+          },
+          "projected_compensation": {
+            "name": "Compensación prevista"
+          },
+          "projected_energy_term": {
+            "name": "Término de energía previsto"
+          },
+          "margin_now": {
+            "name": "Margen hasta ahora"
+          },
+          "free_surplus": {
+            "name": "Excedente por encima del tope"
+          },
+          "hours_learned": {
+            "name": "Horas en que se basa la previsión"
+          },
+          "energy_term_factor": {
+            "name": "Factor del término de energía"
+          },
+          "energy_term_without_factor": {
+            "name": "Término de energía sin el factor"
+          }
+        }
+      },
+      "energy_term_period": {
+        "name": "Término de energía del periodo",
+        "state_attributes": {
+          "period_start": {
+            "name": "Inicio del periodo"
+          },
+          "period_end": {
+            "name": "Fin del periodo"
+          },
+          "projected_compensation": {
+            "name": "Compensación prevista"
+          },
+          "projected_energy_term": {
+            "name": "Término de energía previsto"
+          },
+          "margin_now": {
+            "name": "Margen hasta ahora"
+          },
+          "free_surplus": {
+            "name": "Excedente por encima del tope"
+          },
+          "hours_learned": {
+            "name": "Horas en que se basa la previsión"
+          },
+          "energy_term_factor": {
+            "name": "Factor del término de energía"
+          },
+          "energy_term_without_factor": {
+            "name": "Término de energía sin el factor"
+          }
+        }
+      },
+      "compensation_margin": {
+        "name": "Margen hasta el tope de compensación",
+        "state_attributes": {
+          "period_start": {
+            "name": "Inicio del periodo"
+          },
+          "period_end": {
+            "name": "Fin del periodo"
+          },
+          "projected_compensation": {
+            "name": "Compensación prevista"
+          },
+          "projected_energy_term": {
+            "name": "Término de energía previsto"
+          },
+          "margin_now": {
+            "name": "Margen hasta ahora"
+          },
+          "free_surplus": {
+            "name": "Excedente por encima del tope"
+          },
+          "hours_learned": {
+            "name": "Horas en que se basa la previsión"
+          },
+          "energy_term_factor": {
+            "name": "Factor del término de energía"
+          },
+          "energy_term_without_factor": {
+            "name": "Término de energía sin el factor"
+          }
+        }
+      },
+      "rescue_energy_month": {
+        "name": "Energía de las recargas de rescate este mes"
+      },
+      "appointment_predicted_temperature": {
+        "name": "{appointment} temperatura prevista",
+        "state_attributes": {
+          "start": {
+            "name": "Inicio del bloque"
+          },
+          "predicted_liters": {
+            "name": "Litros útiles previstos"
+          },
+          "required_temperature": {
+            "name": "Temperatura necesaria"
+          },
+          "rescue_kwh": {
+            "name": "Energía de rescate"
+          },
+          "rescue_cost": {
+            "name": "Coste de rescate"
+          },
+          "at_risk": {
+            "name": "En riesgo"
+          }
+        }
+      },
+      "power_request": {
+        "name": "Potencia de excedente pedida",
+        "state_attributes": {
+          "priority": {
+            "name": "Prioridad",
+            "state": {
+              "high": "Alta (la necesita el confort)",
+              "low": "Baja (llena el depósito)",
+              "none": "Ninguna"
+            }
+          }
+        }
+      },
+      "last_anti_legionella": {
+        "name": "Último ciclo antilegionela",
+        "state_attributes": {
+          "enabled": {
+            "name": "Activado"
+          },
+          "deadline": {
+            "name": "Fecha límite"
+          },
+          "planned_at": {
+            "name": "Previsto a las"
+          },
+          "planned_temperature": {
+            "name": "Temperatura prevista"
+          }
+        }
+      }
+    },
+    "number": {
+      "shower_temperature": {
+        "name": "Temperatura de ducha"
+      },
+      "comfort_min_temperature": {
+        "name": "Temperatura mínima de confort"
+      },
+      "mains_water_temperature": {
+        "name": "Temperatura del agua de red (0 = automática)"
+      },
+      "appointment_liters": {
+        "name": "{appointment} litros"
+      },
+      "reserve_liters": {
+        "name": "Reserva de agua caliente"
+      },
+      "surplus_value": {
+        "name": "Valor del excedente sin precio de inyección"
+      },
+      "max_temperature": {
+        "name": "Temperatura máxima de seguridad"
+      },
+      "boost_target": {
+        "name": "Objetivo del Boost"
+      },
+      "boost_duration": {
+        "name": "Duración máxima del Boost (0 = sin límite)"
+      }
+    },
+    "time": {
+      "appointment_time": {
+        "name": "{appointment} hora"
+      }
+    },
+    "switch": {
+      "appointment_enabled": {
+        "name": "{appointment} activa"
+      },
+      "compensation_cap": {
+        "name": "Tope de compensación de excedentes alcanzado"
+      },
+      "anti_legionella": {
+        "name": "Ciclo antilegionela"
+      }
+    },
+    "binary_sensor": {
+      "plan_at_risk": {
+        "name": "Plan en riesgo",
+        "state_attributes": {
+          "appointments": {
+            "name": "Citas en riesgo"
+          },
+          "cutoff_temperature": {
+            "name": "Corte del termostato"
+          },
+          "reasons": {
+            "name": "Motivos"
+          }
+        }
+      },
+      "planned_grid_heating": {
+        "name": "Calentamiento de red planificado",
+        "state_attributes": {
+          "rescue": {
+            "name": "Recarga de rescate"
+          },
+          "solar_allowed": {
+            "name": "Excedente permitido"
+          },
+          "grid_kwh": {
+            "name": "Energía de red"
+          }
+        }
+      },
+      "degraded_mode": {
+        "name": "Modo degradado",
+        "state_attributes": {
+          "reason": {
+            "name": "Motivo",
+            "state": {
+              "probe": "Temperatura del termo no disponible",
+              "no_plan": "Sin plan (faltan precios o el modelo del termo)"
+            }
+          },
+          "target_temperature": {
+            "name": "Temperatura objetivo"
+          },
+          "appointment": {
+            "name": "Cita"
+          },
+          "due": {
+            "name": "Agua lista a las"
+          },
+          "heating_from": {
+            "name": "Calentar desde"
+          }
+        }
+      },
+      "boost_active": {
+        "name": "Boost activo",
+        "state_attributes": {
+          "start": {
+            "name": "Inicio"
+          },
+          "target_temperature": {
+            "name": "Temperatura objetivo"
+          },
+          "expected_end": {
+            "name": "Fin previsto"
+          },
+          "deadline": {
+            "name": "Fin máximo"
+          },
+          "energy_kwh": {
+            "name": "Energía"
+          },
+          "cost": {
+            "name": "Coste"
+          }
+        }
+      },
+      "maintenance": {
+        "name": "Mantenimiento en curso",
+        "state_attributes": {
+          "source": {
+            "name": "Causa",
+            "state": {
+              "entity": "Entidad de mantenimiento",
+              "unavailable": "Dispositivo no disponible",
+              "restart": "Dispositivo reiniciado"
+            }
+          },
+          "until": {
+            "name": "Hasta"
+          },
+          "devices": {
+            "name": "Dispositivos"
+          }
+        }
+      }
+    },
+    "select": {
+      "mode": {
+        "name": "Modo",
+        "state": {
+          "auto": "Auto",
+          "eco": "Eco",
+          "comfort": "Confort",
+          "holiday": "Vacaciones",
+          "shadow": "Sombra",
+          "off": "Desactivado"
+        }
+      }
+    },
+    "button": {
+      "replan": {
+        "name": "Replanificar"
+      },
+      "reimport_history": {
+        "name": "Importar de nuevo el histórico"
+      },
+      "boost": {
+        "name": "Boost"
+      },
+      "cancel_boost": {
+        "name": "Cancelar Boost"
+      },
+      "reset_outlet_calibration": {
+        "name": "Reiniciar la calibración de la sonda de salida"
+      }
+    }
+  },
+  "issues": {
+    "missing_required_inputs": {
+      "title": "TankWise necesita más información",
+      "description": "La nueva versión de TankWise necesita algunas entidades que todavía no están configuradas en {name}: {inputs}.\n\nAbre **Ajustes → Dispositivos y servicios → TankWise**, elige **Reconfigurar** en {name} y selecciónalas."
+    },
+    "heater_switch_off": {
+      "title": "El interruptor del termo de {name} está apagado",
+      "description": "TankWise no puede calentar el agua mientras el interruptor de alimentación del termo esté apagado, y no lo enciende por su cuenta. Vuelve a encenderlo si no fue a propósito."
+    },
+    "regulator_lost": {
+      "title": "El regulador de {name} se desconecta a menudo",
+      "description": "TankWise ha tenido que abrir el interruptor del termo varias veces en la última semana porque el regulador (p. ej. FreeDS) dejó de estar disponible mientras calentaba. Revisa su conexión Wi-Fi y su alimentación."
+    },
+    "conflicting_automations": {
+      "title": "Otras automatizaciones controlan el termo de {name}",
+      "description": "En este modo TankWise controla el regulador y el interruptor del termo, pero estas automatizaciones activas también los cambian y se pelearían con él:\n\n{automations}\n\nDesactívalas (o vuelve a poner TankWise en modo Sombra). Para iniciar un Boost desde un pulsador, usa el blueprint de TankWise."
+    },
+    "flow_meter_suspect": {
+      "title": "El caudalímetro de {name} puede estar fallando",
+      "description": "Desde el {since} el caudalímetro de agua caliente cuenta mucho menos de lo que muestran las sondas (última comprobación: {counted} L contados donde se extrajeron al menos {expected} L). Puede estar perdiendo pulsos, p. ej. por un cable suelto de su módulo de pulsos.\n\nMientras tanto TankWise estima las extracciones con la sonda. Revisa el caudalímetro; este aviso desaparece solo cuando vuelve a contar bien. Si los datos de un intervalo están mal, llama a **tankwise.invalidate_flow_data** con ese intervalo."
+    }
+  },
+  "services": {
+    "reset_learning": {
+      "name": "Reiniciar el aprendizaje",
+      "description": "Olvida lo aprendido por TankWise: las pérdidas de calor, el perfil de uso, el termo (tras cambiarlo) o todo.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Termo",
+          "description": "Instancia de TankWise. Todas si se deja vacío."
+        },
+        "part": {
+          "name": "Qué olvidar",
+          "description": "Pérdidas de calor, perfil de uso, termo o todo. Termo: potencia de la resistencia, pérdidas, factores de capacidad y útil, cortes, estratificación y capa caliente; se conservan el perfil de uso, el modelo solar, la compensación, los precios y las citas, y una reimportación del histórico solo aprende el depósito desde ahora."
+        },
+        "volume": {
+          "name": "Volumen del termo nuevo",
+          "description": "Opcional, con la parte termo: sustituye al volumen de las opciones."
+        },
+        "rated_power": {
+          "name": "Potencia nominal del termo nuevo",
+          "description": "Opcional, con la parte termo: sustituye a la potencia nominal de las opciones (luego se aprende)."
+        },
+        "cutoff_temperature": {
+          "name": "Corte inicial del termo nuevo",
+          "description": "Opcional, con la parte termo: sustituye al corte inicial del termostato de las opciones (luego se aprende)."
+        }
+      }
+    },
+    "replan": {
+      "name": "Replanificar",
+      "description": "Calcula ahora el plan de calentamiento.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Termo",
+          "description": "Instancia de TankWise. Todas si se deja vacío."
+        }
+      }
+    },
+    "get_plan": {
+      "name": "Obtener el plan",
+      "description": "Devuelve el plan de calentamiento completo, franja a franja.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Termo",
+          "description": "Instancia de TankWise. Todas si se deja vacío."
+        }
+      }
+    },
+    "reimport_history": {
+      "name": "Importar de nuevo el histórico",
+      "description": "Vuelve a importar el histórico del recorder de los últimos días y lo combina con lo que TankWise ha aprendido (no se pierde nada de lo aprendido).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Termo",
+          "description": "Instancia de TankWise. Todas si se deja vacío."
+        }
+      }
+    },
+    "boost": {
+      "name": "Boost",
+      "description": "Calienta el agua ahora hasta una temperatura, o hasta la temperatura que da unos litros, sin mirar el plan ni el precio. Las seguridades se aplican siempre.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Termo",
+          "description": "Instancia de TankWise. Todas si se deja vacío."
+        },
+        "temperature": {
+          "name": "Temperatura",
+          "description": "Temperatura objetivo. Sin ella (y sin litros) se usa el número de objetivo del Boost."
+        },
+        "liters": {
+          "name": "Litros",
+          "description": "Litros a la temperatura de ducha que deben estar disponibles. Alternativa a la temperatura."
+        },
+        "duration": {
+          "name": "Duración",
+          "description": "Duración máxima en minutos (0: sin límite). Sin ella se usa el número de duración del Boost."
+        }
+      }
+    },
+    "cancel_boost": {
+      "name": "Cancelar Boost",
+      "description": "Cancela el Boost en curso.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Termo",
+          "description": "Instancia de TankWise. Todas si se deja vacío."
+        }
+      }
+    },
+    "discard_last_cutoff_sample": {
+      "name": "Descartar la última muestra de corte",
+      "description": "Olvida la última temperatura de corte del termostato aprendida (por ejemplo, una causada por un corte de alimentación) y vuelve a calcular el corte.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Termo",
+          "description": "Instancia de TankWise. Todas si se deja vacío."
+        }
+      }
+    },
+    "discard_cutoff_sample": {
+      "name": "Descartar una muestra de corte",
+      "description": "Olvida una temperatura de corte del termostato aprendida, indicada por su valor o su posición, y vuelve a calcular el corte. Las muestras aparecen en los diagnósticos.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Termo",
+          "description": "Instancia de TankWise. Todas si se deja vacío."
+        },
+        "value": {
+          "name": "Valor",
+          "description": "Temperatura de la muestra que se descarta; la más cercana, a menos de 0,5 °C."
+        },
+        "index": {
+          "name": "Posición",
+          "description": "Posición de la muestra: 0 es la más antigua y -1 la más reciente."
+        }
+      }
+    },
+    "reset_usable_factor": {
+      "name": "Reiniciar el factor de aprovechamiento",
+      "description": "Olvida el factor de aprovechamiento aprendido (k_use). Hasta que se aprenda de nuevo se usa el valor por defecto (el parámetro con la sonda en la vaina del termostato, 1,0 con la sonda arriba).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Termo",
+          "description": "Instancia de TankWise. Todas si se deja vacío."
+        }
+      }
+    },
+    "invalidate_flow_data": {
+      "name": "Invalidar datos del caudalímetro",
+      "description": "El caudalímetro de agua caliente no fue válido en un intervalo (p. ej. un cable suelto de su módulo de pulsos): sus extracciones salen del perfil de uso (se olvidan los días que toca), se deshacen las muestras de estratificación, k_use y pérdidas aprendidas en él, y desde ahora (también al reimportar el histórico) las extracciones de ese intervalo se estiman con la sonda y no se aprende nada de él.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Termo",
+          "description": "Instancia de TankWise. Todas si se deja vacío."
+        },
+        "start": {
+          "name": "Inicio",
+          "description": "Cuándo dejó de contar bien el caudalímetro (hora local)."
+        },
+        "end": {
+          "name": "Fin",
+          "description": "Cuándo se arregló (hora local)."
+        }
+      }
+    },
+    "reset_outlet_calibration": {
+      "name": "Reiniciar la calibración de la sonda de salida",
+      "description": "La sonda de salida se ha movido o cambiado: olvida la ganancia aprendida y sus muestras. La sonda no se usa (como si no la hubiera) hasta que vuelva a tener 2 muestras, de extracciones largas tras cortes del termostato; las lecturas anteriores al reinicio no se vuelven a usar, ni siquiera en una importación del historial.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Termo",
+          "description": "Instancia de TankWise. Todas si se deja vacío."
+        },
+        "immersion": {
+          "name": "Sonda de inmersión",
+          "description": "La sonda está en contacto directo con el agua: se da por calibrada al momento con ganancia 1,0. Sigue aprendiendo, y diagnostics avisa si las muestras se alejan de 1,0 más de un 5 %."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "entry_not_loaded": {
+      "message": "La instancia de TankWise {entry_id} no está cargada."
+    },
+    "boost_mode_off": {
+      "message": "No se puede iniciar un Boost con TankWise desactivado."
+    },
+    "cutoff_sample_not_found": {
+      "message": "Ninguna muestra de corte de {name} coincide. Muestras aprendidas: {samples} °C."
+    },
+    "invalid_interval": {
+      "message": "El fin tiene que ser posterior al inicio."
+    },
+    "history_import_running": {
+      "message": "Ya hay una importación del histórico en curso de {names}; espera a que termine (mira el sensor Importación del histórico)."
+    }
+  }
+}

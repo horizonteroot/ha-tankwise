@@ -1,0 +1,1226 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Water heater",
+        "description": "Select the main entities of your electric water heater and its regulator. TankWise will learn how the tank behaves and how hot water is used.",
+        "data": {
+          "name": "Name",
+          "temperature_sensor": "Tank temperature",
+          "power_sensor": "Water heater power",
+          "heater_switch": "Water heater power switch",
+          "manual_mode_switch": "Regulator manual mode",
+          "price_sensor": "Electricity purchase price"
+        },
+        "data_description": {
+          "temperature_sensor": "Temperature probe in the upper part of the tank.",
+          "power_sensor": "Power currently drawn by the water heater.",
+          "heater_switch": "Switch that feeds the water heater (it must always stay on).",
+          "manual_mode_switch": "Switch that makes the regulator heat at full power (e.g. FreeDS manual mode).",
+          "price_sensor": "Purchase price sensor, e.g. PVPC with the hourly prices of today and tomorrow as attributes."
+        }
+      },
+      "inputs": {
+        "title": "Recommended and optional inputs",
+        "description": "These inputs improve the learning and the plan. All of them can be changed later in the options.",
+        "data": {
+          "energy_sensor": "Water heater energy",
+          "regulator_sensor": "Regulator output (%)",
+          "master_entity": "Regulator is master of the water heater",
+          "occupancy_entity": "Home occupied",
+          "injection_price_sensor": "Grid injection price",
+          "grid_import_sensor": "Grid import energy",
+          "grid_export_sensor": "Grid export energy",
+          "export_power_sensor": "Current grid export power",
+          "ambient_sensor": "Ambient temperature around the tank",
+          "workday_entity": "Workday sensor",
+          "solar_forecast_entries": "Solar production forecast",
+          "regulator_output_switch": "Regulator output switch",
+          "regulator_mode_entity": "Regulator mode",
+          "regulator_active_modes": "Regulator heating modes",
+          "regulator_uptime_sensor": "Regulator uptime",
+          "regulator_restart_reason_sensor": "Regulator restart reason",
+          "hot_water_volume_sensor": "Hot water meter (volume)",
+          "hot_water_flow_sensor": "Hot water flow rate",
+          "outlet_temperature_sensor": "Hot water outlet temperature",
+          "mains_temperature_sensor": "Cold water temperature",
+          "mains_sensor_placement": "Cold water sensor location"
+        },
+        "data_description": {
+          "energy_sensor": "Recommended. Cumulative energy of the water heater (total or total increasing). Without it, the power is integrated.",
+          "regulator_sensor": "PWM output of the regulator (e.g. FreeDS). Helps to tell a thermostat cut-off from a regulator stop.",
+          "master_entity": "Entity that is on when the regulator controls the water heater.",
+          "occupancy_entity": "When off, no demand is expected and those days are not learned.",
+          "injection_price_sensor": "Recommended. Price paid for the energy exported to the grid.",
+          "grid_import_sensor": "Recommended. Total energy imported from the grid.",
+          "grid_export_sensor": "Recommended. Total energy exported to the grid.",
+          "export_power_sensor": "Recommended. Power being exported to the grid right now.",
+          "ambient_sensor": "Temperature of the room where the tank is. Without it, the fixed value of the options is used.",
+          "workday_entity": "Binary sensor of the Workday integration. With it, holidays are learned apart from workdays and appointments can be set for workdays or holidays.",
+          "solar_forecast_entries": "Forecast.Solar, Solcast or Open-Meteo Solar Forecast entries (several are summed, e.g. one per roof plane). The plan counts on the expected surplus: the forecast minus what the house uses at each hour, learned from the grid export.",
+          "regulator_output_switch": "Switch that enables the regulator output (FreeDS 'PWM enabled'). With it, when the injection price pays more than heating later costs, TankWise switches it off so the surplus is sold; it is switched on again before any heating.",
+          "regulator_mode_entity": "Select with the regulator mode. A power drop while it is in a mode that does not heat (or unavailable) is not a thermostat cut-off.",
+          "regulator_active_modes": "Modes of the regulator that heat. Default: Auto and Manual.",
+          "regulator_uptime_sensor": "Uptime of the regulator (s). A lower value means it restarted: a power drop around a restart is not a thermostat cut-off.",
+          "regulator_restart_reason_sensor": "Reason of the regulator's last restart. A new reason means it restarted.",
+          "hot_water_volume_sensor": "Cumulative volume of hot water leaving the tank (L or m³), from a meter at its outlet. With it, draws are measured in litres instead of estimated from the probe.",
+          "hot_water_flow_sensor": "Optional. Flow rate of the same meter (e.g. L/min): while it is above zero the draw is still running.",
+          "outlet_temperature_sensor": "Optional, with the hot water meter. Probe on the hot water pipe at the tank outlet (e.g. a DS18B20 read every 5 s): the energy of each litre is litres × (outlet − mains), skipping the water standing in the pipe at the start of a draw; k_use is learned from the litres drawn until the outlet falls below the shower temperature; a shortage is the outlet below the comfort temperature while water flows.",
+          "mains_temperature_sensor": "Optional. Temperature of the cold water (cistern or inlet pipe): it replaces the regional table. The mains water number, when set by hand, still wins.",
+          "mains_sensor_placement": "In the cistern: a slow mean of its readings. On the pipe: only its readings while hot water is drawn (the pipe takes the room temperature at rest), and a very slow mean of every reading until the first draw."
+        }
+      },
+      "reconfigure": {
+        "title": "Change the main entities",
+        "description": "Select the main entities of the water heater. The learned data is kept.",
+        "data": {
+          "temperature_sensor": "Tank temperature",
+          "power_sensor": "Water heater power",
+          "heater_switch": "Water heater power switch",
+          "manual_mode_switch": "Regulator manual mode",
+          "price_sensor": "Electricity purchase price"
+        },
+        "data_description": {
+          "temperature_sensor": "Temperature probe in the upper part of the tank.",
+          "power_sensor": "Power currently drawn by the water heater.",
+          "heater_switch": "Switch that feeds the water heater (it must always stay on).",
+          "manual_mode_switch": "Switch that makes the regulator heat at full power (e.g. FreeDS manual mode).",
+          "price_sensor": "Purchase price sensor, e.g. PVPC with the hourly prices of today and tomorrow as attributes."
+        }
+      }
+    },
+    "error": {
+      "entity_not_found": "Entity not found.",
+      "invalid_unit": "The entity has an unsupported unit of measurement.",
+      "invalid_state_class": "The energy sensor must have state class 'total' or 'total_increasing'.",
+      "not_numeric": "The entity state is not a number."
+    },
+    "abort": {
+      "already_configured": "This water heater is already configured.",
+      "reconfigure_successful": "The main entities have been updated."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "TankWise options",
+        "menu_options": {
+          "parameters": "Installation parameters",
+          "inputs": "Inputs",
+          "appointments": "Hot water appointments"
+        }
+      },
+      "parameters": {
+        "title": "Installation parameters",
+        "data": {
+          "volume": "Tank volume",
+          "water_region": "Mains water region",
+          "probe_position": "Probe position",
+          "rescue": "Rescue recharge inside appointment blocks",
+          "boost_as_shortage": "Count a boost as a hot water shortage"
+        },
+        "data_description": {
+          "water_region": "Used to estimate the mains water temperature of each day. It can be fixed by hand with the 'Mains water temperature' number.",
+          "probe_position": "Where the temperature probe is. Top: it sees the hot water leaving. Thermostat sheath: low in the tank, next to the element, where the cold water arrives; it stays hot during the first litres of a draw and falls quickly when the cold front reaches it, long before the hot water at the top runs out. With the sheath, shortages and the useful litres factor are not taken from the probe, and with a hot water meter the probe does not correct the energy balance between full charges.",
+          "rescue": "If the useful litres left do not cover the usual demand left in a block, heat only the missing energy inside the block. Off: strict mode, never heat inside a block.",
+          "boost_as_shortage": "Off by default: a boost can have any reason and does not change the usage profile. On, the forecast around the time of each boost is raised like after a shortage."
+        },
+        "sections": {
+          "advanced": {
+            "name": "Advanced options",
+            "description": "Initial values of what TankWise learns and settings of the usage profile. The defaults suit most installations.",
+            "data": {
+              "rated_power": "Heating power (initial value)",
+              "ambient_temperature": "Ambient temperature without sensor",
+              "cutoff_temperature": "Thermostat cut-off temperature (initial value)",
+              "cutoff_power_threshold": "Thermostat cut-off power threshold",
+              "profile_mode": "Group days of the usage profile",
+              "profile_days": "Days of each type in the usage profile",
+              "regulator_margin": "Minutes before cutting the heater switch",
+              "cutoff_calibration_days": "Days between thermostat cut-off calibrations",
+              "probe_volume_below": "Volume below the probe",
+              "billing_day": "Billing period start day",
+              "energy_term_factor": "Energy term factor for the compensation cap",
+              "usable_factor_default": "Default useful litres factor"
+            },
+            "data_description": {
+              "rated_power": "It is then learned from the power sensor.",
+              "cutoff_temperature": "It is then learned from the detected cut-offs.",
+              "profile_days": "More days give a steadier forecast when usage changes from one day to the next; fewer days adapt faster.",
+              "regulator_margin": "If the regulator stays unavailable this long while TankWise has it in manual mode (or the element heats outside the plan), the heater switch is opened as a last resort. It is closed again when the regulator comes back.",
+              "cutoff_calibration_days": "If no thermostat cut-off has been seen for this many days, the next planned full charge keeps heating (grid included) until the thermostat cuts, to learn the cut-off again. 0: never.",
+              "probe_volume_below": "With the probe in the thermostat's sheath: share of the tank below it, which the cold water fills before reaching the probe (about the litres drawn after a full charge before the probe starts to fall). The mean temperature is never taken below this share at the mains temperature and the rest at the probe's.",
+              "billing_day": "Day of the month the electricity billing period starts (1: the calendar month). The automatic compensation cap adds up the compensation and the energy term from this day.",
+              "energy_term_factor": "Multiplies the energy term computed with the purchase price, for the compensation cap. 1.0: the whole purchase price. If your bill caps the compensation at the energy term without tolls and charges, calibrate it with a bill: energy term of the bill ÷ the 'Energy term without the factor' attribute of the Energy term this period sensor, over the same billing period.",
+              "usable_factor_default": "Share of the energy above the mains water that is usable while none is learned, with the probe in the thermostat's sheath (it cannot teach it). With the probe at the top, 1.0 is used until it is learned."
+            }
+          }
+        }
+      },
+      "inputs": {
+        "title": "Recommended and optional inputs",
+        "data": {
+          "energy_sensor": "Water heater energy",
+          "regulator_sensor": "Regulator output (%)",
+          "master_entity": "Regulator is master of the water heater",
+          "occupancy_entity": "Home occupied",
+          "injection_price_sensor": "Grid injection price",
+          "grid_import_sensor": "Grid import energy",
+          "grid_export_sensor": "Grid export energy",
+          "export_power_sensor": "Current grid export power",
+          "ambient_sensor": "Ambient temperature around the tank",
+          "workday_entity": "Workday sensor",
+          "solar_forecast_entries": "Solar production forecast",
+          "regulator_output_switch": "Regulator output switch",
+          "regulator_mode_entity": "Regulator mode",
+          "regulator_active_modes": "Regulator heating modes",
+          "regulator_uptime_sensor": "Regulator uptime",
+          "regulator_restart_reason_sensor": "Regulator restart reason",
+          "hot_water_volume_sensor": "Hot water meter (volume)",
+          "hot_water_flow_sensor": "Hot water flow rate",
+          "outlet_temperature_sensor": "Hot water outlet temperature",
+          "mains_temperature_sensor": "Cold water temperature",
+          "mains_sensor_placement": "Cold water sensor location",
+          "maintenance_entity": "Maintenance entity",
+          "maintenance_margin": "Margin after maintenance"
+        },
+        "data_description": {
+          "energy_sensor": "Recommended. Cumulative energy of the water heater (total or total increasing). Without it, the power is integrated.",
+          "regulator_sensor": "PWM output of the regulator (e.g. FreeDS). Helps to tell a thermostat cut-off from a regulator stop.",
+          "occupancy_entity": "When off, no demand is expected and those days are not learned.",
+          "ambient_sensor": "Temperature of the room where the tank is. Without it, the fixed value of the parameters is used.",
+          "workday_entity": "Binary sensor of the Workday integration. With it, holidays are learned apart from workdays and appointments can be set for workdays or holidays.",
+          "solar_forecast_entries": "Forecast.Solar, Solcast or Open-Meteo Solar Forecast entries (several are summed, e.g. one per roof plane). The plan counts on the expected surplus: the forecast minus what the house uses at each hour, learned from the grid export.",
+          "regulator_output_switch": "Switch that enables the regulator output (FreeDS 'PWM enabled'). With it, when the injection price pays more than heating later costs, TankWise switches it off so the surplus is sold; it is switched on again before any heating.",
+          "regulator_mode_entity": "Select with the regulator mode. A power drop while it is in a mode that does not heat (or unavailable) is not a thermostat cut-off.",
+          "regulator_active_modes": "Modes of the regulator that heat. Default: Auto and Manual.",
+          "regulator_uptime_sensor": "Uptime of the regulator (s). A lower value means it restarted: a power drop around a restart is not a thermostat cut-off.",
+          "regulator_restart_reason_sensor": "Reason of the regulator's last restart. A new reason means it restarted.",
+          "hot_water_volume_sensor": "Cumulative volume of hot water leaving the tank (L or m³), from a meter at its outlet. With it, draws are measured in litres instead of estimated from the probe.",
+          "hot_water_flow_sensor": "Optional. Flow rate of the same meter (e.g. L/min): while it is above zero the draw is still running.",
+          "outlet_temperature_sensor": "Optional, with the hot water meter. Probe on the hot water pipe at the tank outlet (e.g. a DS18B20 read every 5 s): the energy of each litre is litres × (outlet − mains), skipping the water standing in the pipe at the start of a draw; k_use is learned from the litres drawn until the outlet falls below the shower temperature; a shortage is the outlet below the comfort temperature while water flows.",
+          "mains_temperature_sensor": "Optional. Temperature of the cold water (cistern or inlet pipe): it replaces the regional table. The mains water number, when set by hand, still wins.",
+          "mains_sensor_placement": "In the cistern: a slow mean of its readings. On the pipe: only its readings while hot water is drawn (the pipe takes the room temperature at rest), and a very slow mean of every reading until the first draw.",
+          "maintenance_entity": "Script, input boolean, binary sensor or switch that is on during maintenance, for example the script that updates the ESPHome devices (a script is on while it runs). While it is on, and for the margin after, TankWise keeps its plan and its safeties but learns nothing (heater power, losses, capacity factor, stratification, cut-offs, demand) and counts nothing against the plan. Without it, a device of the inputs that restarts or is unavailable for less than 15 minutes opens the same window.",
+          "maintenance_margin": "Minutes the maintenance window lasts after the entity goes off, or after a device comes back or restarts: devices reboot after their update."
+        }
+      },
+      "appointments": {
+        "title": "Hot water appointments",
+        "description": "Times when hot water must be ready, with a minimum amount of water (at most six).",
+        "menu_options": {
+          "add_appointment": "Add an appointment",
+          "edit_appointment": "Edit an appointment",
+          "remove_appointment": "Remove appointments"
+        }
+      },
+      "edit_appointment": {
+        "title": "Edit an appointment",
+        "data": {
+          "appointment": "Appointment"
+        }
+      },
+      "remove_appointment": {
+        "title": "Remove appointments",
+        "data": {
+          "appointment": "Appointment"
+        }
+      },
+      "appointment": {
+        "title": "Hot water appointment",
+        "data": {
+          "name": "Name",
+          "time": "Hot water ready by",
+          "days": "Days",
+          "duration": "Block duration",
+          "liters": "Minimum water",
+          "enabled": "Active"
+        },
+        "data_description": {
+          "liters": "Litres at the shower temperature (40 °C by default) that must be available when the block starts to cover the whole block without reheating. The 'suggested litres' sensor shows what the block usually uses.",
+          "days": "Workdays and holidays need the Workday sensor.",
+          "duration": "Time the hot water use lasts after the appointment (e.g. 60 min for a morning shower, 180 min for the evening showers)."
+        }
+      }
+    },
+    "error": {
+      "entity_not_found": "Entity not found.",
+      "invalid_unit": "The entity has an unsupported unit of measurement.",
+      "invalid_state_class": "The energy sensor must have state class 'total' or 'total_increasing'.",
+      "not_numeric": "The entity state is not a number.",
+      "no_days": "Choose at least one day.",
+      "no_name": "Enter a name."
+    },
+    "abort": {
+      "too_many_appointments": "There are already six appointments, the maximum."
+    }
+  },
+  "selector": {
+    "water_region": {
+      "options": {
+        "balearic_islands": "Balearic Islands",
+        "mainland": "Mainland Spain (generic)",
+        "canary_islands": "Canary Islands"
+      }
+    },
+    "profile_mode": {
+      "options": {
+        "weekday": "Each day of the week apart",
+        "workday_weekend": "Workdays and weekends/holidays",
+        "all": "All days alike"
+      }
+    },
+    "days": {
+      "options": {
+        "mon": "Monday",
+        "tue": "Tuesday",
+        "wed": "Wednesday",
+        "thu": "Thursday",
+        "fri": "Friday",
+        "sat": "Saturday",
+        "sun": "Sunday",
+        "workday": "Workdays",
+        "holiday": "Holidays and non-working days"
+      }
+    },
+    "reset_part": {
+      "options": {
+        "losses": "Heat losses",
+        "demand": "Usage profile",
+        "tank": "New water heater (keeps the usage profile)",
+        "all": "Everything"
+      }
+    },
+    "probe_position": {
+      "options": {
+        "top": "Top of the tank",
+        "sheath": "Thermostat sheath (low)"
+      }
+    },
+    "mains_sensor_placement": {
+      "options": {
+        "cistern": "In the cistern",
+        "pipe": "On the inlet pipe"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "stored_energy": {
+        "name": "Stored energy"
+      },
+      "useful_energy": {
+        "name": "Useful energy"
+      },
+      "charge": {
+        "name": "Charge"
+      },
+      "available_liters": {
+        "name": "Hot water available",
+        "state_attributes": {
+          "shower_temperature": {
+            "name": "Shower temperature"
+          },
+          "mains_water_temperature": {
+            "name": "Mains water temperature"
+          },
+          "comfort_min_temperature": {
+            "name": "Minimum comfort temperature"
+          },
+          "theoretical_liters": {
+            "name": "Theoretical litres (perfect stratification)"
+          },
+          "usable_factor": {
+            "name": "Usable factor"
+          },
+          "stratified": {
+            "name": "Stratified"
+          },
+          "useful_floor_temperature": {
+            "name": "Useful down to"
+          }
+        }
+      },
+      "tank_temperature": {
+        "name": "Modelled temperature"
+      },
+      "outlet_temperature": {
+        "name": "Estimated outlet temperature",
+        "state_attributes": {
+          "stratification_ratio": {
+            "name": "Stratification ratio"
+          },
+          "stratified": {
+            "name": "Stratified"
+          },
+          "stratification_basis": {
+            "name": "Stratification from",
+            "state": {
+              "outlet": "Outlet probe",
+              "sheath_ratio": "Probe in the sheath",
+              "probe_ratio": "Probe"
+            }
+          },
+          "outlet_stratification_margin": {
+            "name": "Outlet over the mean"
+          }
+        }
+      },
+      "history_import": {
+        "name": "History import",
+        "state": {
+          "pending": "Pending",
+          "waiting": "Waiting for the probe and the power",
+          "running": "Running",
+          "done": "Done",
+          "no_recorder": "No recorder",
+          "no_history": "No history",
+          "empty": "Nothing learned",
+          "failed": "Failed"
+        },
+        "state_attributes": {
+          "finished": {
+            "name": "Finished"
+          },
+          "start": {
+            "name": "Start"
+          },
+          "end": {
+            "name": "End"
+          },
+          "samples": {
+            "name": "Samples"
+          },
+          "draws": {
+            "name": "Draws"
+          },
+          "calibrations": {
+            "name": "Cut-offs"
+          },
+          "days": {
+            "name": "Days"
+          },
+          "version": {
+            "name": "Version"
+          },
+          "metered": {
+            "name": "Metered"
+          },
+          "error": {
+            "name": "Error"
+          }
+        }
+      },
+      "model_status": {
+        "name": "Model status",
+        "state": {
+          "calibrated": "Calibrated",
+          "uncertain": "Uncertain",
+          "learning": "Learning"
+        },
+        "state_attributes": {
+          "reason": {
+            "name": "Reason",
+            "state": {
+              "calibrated": "Calibrated",
+              "never_calibrated": "Never heated to the thermostat cut-off",
+              "data_gap": "Readings missing for a while: waiting for a heating to the cut-off",
+              "few_loss_windows": "Not enough rest periods to measure the heat losses",
+              "tank_reset": "New water heater: learning it until it heats to the thermostat cut-off"
+            }
+          },
+          "missing": {
+            "name": "Missing"
+          },
+          "samples": {
+            "name": "Samples"
+          },
+          "samples_needed": {
+            "name": "Samples needed"
+          },
+          "uncertain_since": {
+            "name": "Uncertain since"
+          },
+          "last_calibration": {
+            "name": "Last calibration"
+          },
+          "calibration_count": {
+            "name": "Calibrations"
+          }
+        }
+      },
+      "last_draw": {
+        "name": "Last draw",
+        "state_attributes": {
+          "end": {
+            "name": "End"
+          },
+          "energy_kwh": {
+            "name": "Energy"
+          },
+          "start_temperature": {
+            "name": "Start temperature"
+          },
+          "min_temperature": {
+            "name": "Minimum temperature"
+          },
+          "shortage": {
+            "name": "Hot water shortage"
+          },
+          "while_heating": {
+            "name": "While heating"
+          },
+          "slow": {
+            "name": "Slow draw"
+          },
+          "reconciled": {
+            "name": "Corrected by the energy balance"
+          }
+        }
+      },
+      "water_shortages_7d": {
+        "name": "Hot water shortages (7 days)"
+      },
+      "heat_loss_coefficient": {
+        "name": "Heat loss coefficient",
+        "state_attributes": {
+          "learning_windows": {
+            "name": "Learning windows"
+          },
+          "loss_power_w": {
+            "name": "Current losses"
+          }
+        }
+      },
+      "heater_power": {
+        "name": "Learned heating power"
+      },
+      "cutoff_temperature": {
+        "name": "Thermostat cut-off temperature",
+        "state_attributes": {
+          "samples": {
+            "name": "Recent cut-offs"
+          },
+          "last_cutoff": {
+            "name": "Last cut-off seen"
+          },
+          "heating_peak": {
+            "name": "Highest probe while heating"
+          },
+          "temperature_ceiling": {
+            "name": "Ceiling of the model and the plan"
+          },
+          "calibration_due": {
+            "name": "Calibration due"
+          },
+          "calibrating": {
+            "name": "Calibrating"
+          }
+        }
+      },
+      "capacity_factor": {
+        "name": "Effective capacity factor",
+        "state_attributes": {
+          "samples": {
+            "name": "Heating episodes"
+          }
+        }
+      },
+      "mains_water_temperature": {
+        "name": "Mains water temperature",
+        "state_attributes": {
+          "source": {
+            "name": "Source",
+            "state": {
+              "table": "Regional table",
+              "manual": "Manual",
+              "sensor": "Sensor"
+            }
+          }
+        }
+      },
+      "demand_today": {
+        "name": "Hot water demand today",
+        "state_attributes": {
+          "p50": {
+            "name": "Usual day"
+          },
+          "remaining_p50": {
+            "name": "Rest of today (usual day)"
+          },
+          "remaining_p90": {
+            "name": "Rest of today (strong day)"
+          },
+          "day_type": {
+            "name": "Day type"
+          },
+          "observed_days": {
+            "name": "Observed days"
+          },
+          "profile_status": {
+            "name": "Profile status",
+            "state": {
+              "learning": "Learning",
+              "ready": "Ready"
+            }
+          }
+        }
+      },
+      "demand_forecast": {
+        "name": "Hot water demand forecast",
+        "state_attributes": {
+          "p50": {
+            "name": "Usual"
+          },
+          "start": {
+            "name": "Start"
+          },
+          "end": {
+            "name": "End"
+          }
+        }
+      },
+      "appointment_suggested_liters": {
+        "name": "{appointment} suggested litres",
+        "state_attributes": {
+          "p50": {
+            "name": "Usual"
+          },
+          "days": {
+            "name": "Days measured"
+          }
+        }
+      },
+      "appointment_required_temperature": {
+        "name": "{appointment} required temperature",
+        "state_attributes": {
+          "liters": {
+            "name": "Litres to cover"
+          },
+          "liters_source": {
+            "name": "Litres from",
+            "state": {
+              "minimum": "Minimum of the appointment",
+              "usage": "Usual use (P90)"
+            }
+          },
+          "cutoff_temperature": {
+            "name": "Thermostat cut-off"
+          },
+          "feasible": {
+            "name": "Reachable"
+          }
+        }
+      },
+      "plan": {
+        "name": "Heating plan",
+        "state_attributes": {
+          "mode": {
+            "name": "Mode"
+          },
+          "computed_at": {
+            "name": "Computed at"
+          },
+          "reason": {
+            "name": "Reason"
+          },
+          "tomorrow_prices": {
+            "name": "Tomorrow's prices known"
+          },
+          "deviations_today": {
+            "name": "External orders against the plan today"
+          },
+          "grid_kwh": {
+            "name": "Grid energy"
+          },
+          "rescue_kwh": {
+            "name": "Rescue energy"
+          },
+          "rescue_cost": {
+            "name": "Rescue cost"
+          },
+          "at_risk": {
+            "name": "At risk"
+          },
+          "end": {
+            "name": "Plan until"
+          },
+          "heatings": {
+            "name": "Heatings"
+          },
+          "blocks": {
+            "name": "Appointments"
+          },
+          "maintenance": {
+            "name": "Maintenance",
+            "state": {
+              "entity": "Maintenance entity",
+              "unavailable": "Device unavailable",
+              "restart": "Device restarted"
+            }
+          }
+        }
+      },
+      "next_heating": {
+        "name": "Next heating",
+        "state_attributes": {
+          "end": {
+            "name": "End"
+          },
+          "duration_min": {
+            "name": "Duration"
+          },
+          "energy_kwh": {
+            "name": "Energy"
+          },
+          "cost": {
+            "name": "Cost"
+          },
+          "rescue": {
+            "name": "Rescue recharge"
+          }
+        }
+      },
+      "cost_today": {
+        "name": "Water heater cost today"
+      },
+      "cost_month": {
+        "name": "Water heater cost this month"
+      },
+      "planned_cost_today": {
+        "name": "Planned cost today"
+      },
+      "planned_cost_month": {
+        "name": "Planned cost this month"
+      },
+      "estimated_savings_month": {
+        "name": "Estimated savings this month"
+      },
+      "rescue_cost_month": {
+        "name": "Rescue recharges cost this month"
+      },
+      "compensation_period": {
+        "name": "Surplus compensation this period",
+        "state_attributes": {
+          "period_start": {
+            "name": "Period start"
+          },
+          "period_end": {
+            "name": "Period end"
+          },
+          "projected_compensation": {
+            "name": "Projected compensation"
+          },
+          "projected_energy_term": {
+            "name": "Projected energy term"
+          },
+          "margin_now": {
+            "name": "Margin so far"
+          },
+          "free_surplus": {
+            "name": "Surplus over the cap"
+          },
+          "hours_learned": {
+            "name": "Hours behind the projection"
+          },
+          "energy_term_factor": {
+            "name": "Energy term factor"
+          },
+          "energy_term_without_factor": {
+            "name": "Energy term without the factor"
+          }
+        }
+      },
+      "energy_term_period": {
+        "name": "Energy term this period",
+        "state_attributes": {
+          "period_start": {
+            "name": "Period start"
+          },
+          "period_end": {
+            "name": "Period end"
+          },
+          "projected_compensation": {
+            "name": "Projected compensation"
+          },
+          "projected_energy_term": {
+            "name": "Projected energy term"
+          },
+          "margin_now": {
+            "name": "Margin so far"
+          },
+          "free_surplus": {
+            "name": "Surplus over the cap"
+          },
+          "hours_learned": {
+            "name": "Hours behind the projection"
+          },
+          "energy_term_factor": {
+            "name": "Energy term factor"
+          },
+          "energy_term_without_factor": {
+            "name": "Energy term without the factor"
+          }
+        }
+      },
+      "compensation_margin": {
+        "name": "Compensation cap margin",
+        "state_attributes": {
+          "period_start": {
+            "name": "Period start"
+          },
+          "period_end": {
+            "name": "Period end"
+          },
+          "projected_compensation": {
+            "name": "Projected compensation"
+          },
+          "projected_energy_term": {
+            "name": "Projected energy term"
+          },
+          "margin_now": {
+            "name": "Margin so far"
+          },
+          "free_surplus": {
+            "name": "Surplus over the cap"
+          },
+          "hours_learned": {
+            "name": "Hours behind the projection"
+          },
+          "energy_term_factor": {
+            "name": "Energy term factor"
+          },
+          "energy_term_without_factor": {
+            "name": "Energy term without the factor"
+          }
+        }
+      },
+      "rescue_energy_month": {
+        "name": "Rescue recharges energy this month"
+      },
+      "appointment_predicted_temperature": {
+        "name": "{appointment} predicted temperature",
+        "state_attributes": {
+          "start": {
+            "name": "Block start"
+          },
+          "predicted_liters": {
+            "name": "Predicted useful litres"
+          },
+          "required_temperature": {
+            "name": "Required temperature"
+          },
+          "rescue_kwh": {
+            "name": "Rescue energy"
+          },
+          "rescue_cost": {
+            "name": "Rescue cost"
+          },
+          "at_risk": {
+            "name": "At risk"
+          }
+        }
+      },
+      "power_request": {
+        "name": "Requested surplus power",
+        "state_attributes": {
+          "priority": {
+            "name": "Priority",
+            "state": {
+              "high": "High (comfort needs it)",
+              "low": "Low (fills the tank)",
+              "none": "None"
+            }
+          }
+        }
+      },
+      "last_anti_legionella": {
+        "name": "Last anti-legionella cycle",
+        "state_attributes": {
+          "enabled": {
+            "name": "Enabled"
+          },
+          "deadline": {
+            "name": "Deadline"
+          },
+          "planned_at": {
+            "name": "Planned at"
+          },
+          "planned_temperature": {
+            "name": "Planned temperature"
+          }
+        }
+      }
+    },
+    "number": {
+      "shower_temperature": {
+        "name": "Shower temperature"
+      },
+      "comfort_min_temperature": {
+        "name": "Minimum comfort temperature"
+      },
+      "mains_water_temperature": {
+        "name": "Mains water temperature (0 = automatic)"
+      },
+      "appointment_liters": {
+        "name": "{appointment} litres"
+      },
+      "reserve_liters": {
+        "name": "Hot water reserve"
+      },
+      "surplus_value": {
+        "name": "Surplus value without injection price"
+      },
+      "max_temperature": {
+        "name": "Safety maximum temperature"
+      },
+      "boost_target": {
+        "name": "Boost target"
+      },
+      "boost_duration": {
+        "name": "Boost maximum duration (0 = no limit)"
+      }
+    },
+    "time": {
+      "appointment_time": {
+        "name": "{appointment} time"
+      }
+    },
+    "switch": {
+      "appointment_enabled": {
+        "name": "{appointment} active"
+      },
+      "compensation_cap": {
+        "name": "Surplus compensation cap reached"
+      },
+      "anti_legionella": {
+        "name": "Anti-legionella cycle"
+      }
+    },
+    "binary_sensor": {
+      "plan_at_risk": {
+        "name": "Plan at risk",
+        "state_attributes": {
+          "appointments": {
+            "name": "Appointments at risk"
+          },
+          "cutoff_temperature": {
+            "name": "Thermostat cut-off"
+          },
+          "reasons": {
+            "name": "Reasons"
+          }
+        }
+      },
+      "planned_grid_heating": {
+        "name": "Planned grid heating",
+        "state_attributes": {
+          "rescue": {
+            "name": "Rescue recharge"
+          },
+          "solar_allowed": {
+            "name": "Surplus allowed"
+          },
+          "grid_kwh": {
+            "name": "Grid energy"
+          }
+        }
+      },
+      "degraded_mode": {
+        "name": "Degraded mode",
+        "state_attributes": {
+          "reason": {
+            "name": "Reason",
+            "state": {
+              "probe": "Tank temperature not available",
+              "no_plan": "No plan (prices or tank model missing)"
+            }
+          },
+          "target_temperature": {
+            "name": "Target temperature"
+          },
+          "appointment": {
+            "name": "Appointment"
+          },
+          "due": {
+            "name": "Water ready at"
+          },
+          "heating_from": {
+            "name": "Heating from"
+          }
+        }
+      },
+      "boost_active": {
+        "name": "Boost active",
+        "state_attributes": {
+          "start": {
+            "name": "Start"
+          },
+          "target_temperature": {
+            "name": "Target temperature"
+          },
+          "expected_end": {
+            "name": "Expected end"
+          },
+          "deadline": {
+            "name": "Maximum end"
+          },
+          "energy_kwh": {
+            "name": "Energy"
+          },
+          "cost": {
+            "name": "Cost"
+          }
+        }
+      },
+      "maintenance": {
+        "name": "Maintenance in progress",
+        "state_attributes": {
+          "source": {
+            "name": "Cause",
+            "state": {
+              "entity": "Maintenance entity",
+              "unavailable": "Device unavailable",
+              "restart": "Device restarted"
+            }
+          },
+          "until": {
+            "name": "Until"
+          },
+          "devices": {
+            "name": "Devices"
+          }
+        }
+      }
+    },
+    "select": {
+      "mode": {
+        "name": "Mode",
+        "state": {
+          "auto": "Auto",
+          "eco": "Eco",
+          "comfort": "Comfort",
+          "holiday": "Holiday",
+          "shadow": "Shadow",
+          "off": "Off"
+        }
+      }
+    },
+    "button": {
+      "replan": {
+        "name": "Replan"
+      },
+      "reimport_history": {
+        "name": "Import history again"
+      },
+      "boost": {
+        "name": "Boost"
+      },
+      "cancel_boost": {
+        "name": "Cancel boost"
+      },
+      "reset_outlet_calibration": {
+        "name": "Reset outlet probe calibration"
+      }
+    }
+  },
+  "issues": {
+    "missing_required_inputs": {
+      "title": "TankWise needs more information",
+      "description": "The new version of TankWise needs some entities that are not configured yet for {name}: {inputs}.\n\nOpen **Settings → Devices & services → TankWise**, choose **Reconfigure** on {name} and select them."
+    },
+    "heater_switch_off": {
+      "title": "The water heater switch of {name} is off",
+      "description": "TankWise cannot heat the water while the water heater power switch is off, and it does not switch it on by itself. Switch it on again if it was not on purpose."
+    },
+    "regulator_lost": {
+      "title": "The regulator of {name} keeps disconnecting",
+      "description": "TankWise had to open the water heater switch several times in the last week because the regulator (e.g. FreeDS) became unavailable while heating. Check its Wi-Fi connection and power supply."
+    },
+    "conflicting_automations": {
+      "title": "Other automations control the water heater of {name}",
+      "description": "TankWise controls the regulator and the water heater switch in this mode, but these enabled automations switch them too and would fight it:\n\n{automations}\n\nDisable them (or switch TankWise back to shadow mode). To start a boost from a push button, use the TankWise blueprint instead."
+    },
+    "flow_meter_suspect": {
+      "title": "The hot water meter of {name} may be failing",
+      "description": "Since {since} the hot water meter counts much less than the probes show (last check: {counted} L counted where at least {expected} L were drawn). It may have lost pulses, e.g. a loose wire of its pulse module.\n\nMeanwhile TankWise estimates the draws from the probe. Check the meter; this warning goes away by itself when it counts well again. If its data of an interval are wrong, call **tankwise.invalidate_flow_data** with that interval."
+    }
+  },
+  "services": {
+    "reset_learning": {
+      "name": "Reset learning",
+      "description": "Forgets what TankWise has learned: the heat losses, the usage profile, the water heater (after replacing it) or everything.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Water heater",
+          "description": "TankWise instance. All of them if empty."
+        },
+        "part": {
+          "name": "What to forget",
+          "description": "Heat losses, usage profile, water heater or everything. Water heater: heater power, losses, capacity and usable factors, cut-offs, stratification and hot layer; the usage profile, the solar model, the compensation, the prices and the appointments are kept, and a history import learns the tank only from now on."
+        },
+        "volume": {
+          "name": "Volume of the new water heater",
+          "description": "Optional, with part water heater: replaces the volume of the options."
+        },
+        "rated_power": {
+          "name": "Rated power of the new water heater",
+          "description": "Optional, with part water heater: replaces the rated power of the options (then learned)."
+        },
+        "cutoff_temperature": {
+          "name": "Initial cut-off of the new water heater",
+          "description": "Optional, with part water heater: replaces the initial thermostat cut-off of the options (then learned)."
+        }
+      }
+    },
+    "replan": {
+      "name": "Replan",
+      "description": "Computes the heating plan now.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Water heater",
+          "description": "TankWise instance. All of them if empty."
+        }
+      }
+    },
+    "get_plan": {
+      "name": "Get plan",
+      "description": "Returns the whole heating plan, slot by slot.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Water heater",
+          "description": "TankWise instance. All of them if empty."
+        }
+      }
+    },
+    "reimport_history": {
+      "name": "Import history again",
+      "description": "Imports the recorder history of the last days again and merges it with what TankWise has learned (nothing learned is lost).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Water heater",
+          "description": "TankWise instance. All of them if empty."
+        }
+      }
+    },
+    "boost": {
+      "name": "Boost",
+      "description": "Heats the water now up to a temperature, or up to the temperature that gives some litres, whatever the plan and the price. The safeties always apply.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Water heater",
+          "description": "TankWise instance. All of them if empty."
+        },
+        "temperature": {
+          "name": "Temperature",
+          "description": "Target temperature. Without it (and without litres) the boost target number is used."
+        },
+        "liters": {
+          "name": "Litres",
+          "description": "Litres at the shower temperature that must be available. Alternative to the temperature."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "Maximum duration in minutes (0: no limit). Without it the boost duration number is used."
+        }
+      }
+    },
+    "cancel_boost": {
+      "name": "Cancel boost",
+      "description": "Cancels the boost in progress.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Water heater",
+          "description": "TankWise instance. All of them if empty."
+        }
+      }
+    },
+    "discard_last_cutoff_sample": {
+      "name": "Discard the last cut-off sample",
+      "description": "Forgets the last learned thermostat cut-off temperature (for example one caused by a power cut) and computes the cut-off again.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Water heater",
+          "description": "TankWise instance. All of them if empty."
+        }
+      }
+    },
+    "discard_cutoff_sample": {
+      "name": "Discard a cut-off sample",
+      "description": "Forgets one learned thermostat cut-off temperature, given by its value or its position, and computes the cut-off again. The samples are listed in the diagnostics.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Water heater",
+          "description": "TankWise instance. All of them if empty."
+        },
+        "value": {
+          "name": "Value",
+          "description": "Temperature of the sample to discard; the closest one within 0.5 °C."
+        },
+        "index": {
+          "name": "Position",
+          "description": "Position of the sample, 0 being the oldest and -1 the newest."
+        }
+      }
+    },
+    "reset_usable_factor": {
+      "name": "Reset the useful litres factor",
+      "description": "Forgets the learned useful litres factor (k_use). Until it is learned again, the default is used (the parameter with the probe in the thermostat's sheath, 1.0 with the probe at the top).",
+      "fields": {
+        "config_entry_id": {
+          "name": "Water heater",
+          "description": "TankWise instance. All of them if empty."
+        }
+      }
+    },
+    "invalidate_flow_data": {
+      "name": "Invalidate hot water meter data",
+      "description": "The hot water meter was not valid in an interval (e.g. a loose wire of its pulse module): its draws leave the usage profile (the days it touches are forgotten), the stratification, k_use and heat loss samples learned in it are taken back, and from now on (also in a history import) the draws in it are estimated from the probe and nothing is learned there.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Water heater",
+          "description": "TankWise instance. All of them if empty."
+        },
+        "start": {
+          "name": "Start",
+          "description": "When the meter stopped counting well (local time)."
+        },
+        "end": {
+          "name": "End",
+          "description": "When it was repaired (local time)."
+        }
+      }
+    },
+    "reset_outlet_calibration": {
+      "name": "Reset outlet probe calibration",
+      "description": "The outlet probe was moved or replaced: forgets the learned gain and its samples. The probe is not used (as if there were none) until it has 2 samples again, from long draws after thermostat cut-offs; the readings before the reset are never used again, not even by a history import.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Water heater",
+          "description": "TankWise instance. All of them if empty."
+        },
+        "immersion": {
+          "name": "Immersion probe",
+          "description": "The probe is in direct contact with the water: it is taken as calibrated at once with a gain of 1.0. It keeps learning, and diagnostics warn if the samples stray from 1.0 by more than 5 %."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "entry_not_loaded": {
+      "message": "The TankWise instance {entry_id} is not loaded."
+    },
+    "boost_mode_off": {
+      "message": "A boost cannot start while TankWise is off."
+    },
+    "cutoff_sample_not_found": {
+      "message": "No cut-off sample of {name} matches. Learned samples: {samples} °C."
+    },
+    "invalid_interval": {
+      "message": "The end must be after the start."
+    },
+    "history_import_running": {
+      "message": "A history import of {names} is already running; wait until it ends (see the History import sensor)."
+    }
+  }
+}

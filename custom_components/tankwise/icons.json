@@ -1,0 +1,260 @@
+{
+  "entity": {
+    "sensor": {
+      "history_import": {
+        "default": "mdi:database-import"
+      },
+      "stored_energy": {
+        "default": "mdi:water-boiler"
+      },
+      "useful_energy": {
+        "default": "mdi:water-boiler"
+      },
+      "charge": {
+        "default": "mdi:water-percent"
+      },
+      "available_liters": {
+        "default": "mdi:shower-head"
+      },
+      "tank_temperature": {
+        "default": "mdi:thermometer-water"
+      },
+      "outlet_temperature": {
+        "default": "mdi:water-thermometer-outline"
+      },
+      "model_status": {
+        "default": "mdi:check-circle-outline",
+        "state": {
+          "uncertain": "mdi:help-circle-outline",
+          "learning": "mdi:school-outline"
+        }
+      },
+      "last_draw": {
+        "default": "mdi:water-pump"
+      },
+      "water_shortages_7d": {
+        "default": "mdi:water-alert"
+      },
+      "heat_loss_coefficient": {
+        "default": "mdi:thermometer-minus"
+      },
+      "heater_power": {
+        "default": "mdi:heating-coil"
+      },
+      "cutoff_temperature": {
+        "default": "mdi:thermostat"
+      },
+      "capacity_factor": {
+        "default": "mdi:gauge"
+      },
+      "mains_water_temperature": {
+        "default": "mdi:water-thermometer"
+      },
+      "demand_today": {
+        "default": "mdi:water-sync"
+      },
+      "demand_forecast": {
+        "default": "mdi:chart-bell-curve"
+      },
+      "appointment_suggested_liters": {
+        "default": "mdi:water-check"
+      },
+      "appointment_required_temperature": {
+        "default": "mdi:thermometer-chevron-up"
+      },
+      "plan": {
+        "default": "mdi:calendar-clock"
+      },
+      "next_heating": {
+        "default": "mdi:clock-start"
+      },
+      "cost_today": {
+        "default": "mdi:cash"
+      },
+      "cost_month": {
+        "default": "mdi:cash-multiple"
+      },
+      "planned_cost_today": {
+        "default": "mdi:cash-clock"
+      },
+      "planned_cost_month": {
+        "default": "mdi:cash-clock"
+      },
+      "estimated_savings_month": {
+        "default": "mdi:piggy-bank-outline"
+      },
+      "rescue_cost_month": {
+        "default": "mdi:lifebuoy"
+      },
+      "compensation_period": {
+        "default": "mdi:transmission-tower-export"
+      },
+      "energy_term_period": {
+        "default": "mdi:transmission-tower-import"
+      },
+      "compensation_margin": {
+        "default": "mdi:scale-balance"
+      },
+      "rescue_energy_month": {
+        "default": "mdi:lifebuoy"
+      },
+      "appointment_predicted_temperature": {
+        "default": "mdi:thermometer-check"
+      },
+      "power_request": {
+        "default": "mdi:solar-power-variant"
+      },
+      "last_anti_legionella": {
+        "default": "mdi:bacteria-outline"
+      }
+    },
+    "number": {
+      "shower_temperature": {
+        "default": "mdi:shower"
+      },
+      "comfort_min_temperature": {
+        "default": "mdi:thermometer-low"
+      },
+      "mains_water_temperature": {
+        "default": "mdi:water-thermometer-outline"
+      },
+      "appointment_liters": {
+        "default": "mdi:cup-water"
+      },
+      "reserve_liters": {
+        "default": "mdi:water-plus"
+      },
+      "surplus_value": {
+        "default": "mdi:solar-power"
+      },
+      "max_temperature": {
+        "default": "mdi:thermometer-alert"
+      },
+      "boost_target": {
+        "default": "mdi:thermometer-chevron-up"
+      },
+      "boost_duration": {
+        "default": "mdi:timer-outline"
+      }
+    },
+    "time": {
+      "appointment_time": {
+        "default": "mdi:clock-time-four-outline"
+      }
+    },
+    "switch": {
+      "appointment_enabled": {
+        "default": "mdi:calendar-check",
+        "state": {
+          "off": "mdi:calendar-remove"
+        }
+      },
+      "compensation_cap": {
+        "default": "mdi:cash-check"
+      },
+      "anti_legionella": {
+        "default": "mdi:bacteria-outline",
+        "state": {
+          "off": "mdi:bacteria"
+        }
+      }
+    },
+    "binary_sensor": {
+      "plan_at_risk": {
+        "default": "mdi:water-check",
+        "state": {
+          "on": "mdi:water-alert"
+        }
+      },
+      "planned_grid_heating": {
+        "default": "mdi:transmission-tower",
+        "state": {
+          "off": "mdi:transmission-tower-off"
+        }
+      },
+      "degraded_mode": {
+        "default": "mdi:robot-outline",
+        "state": {
+          "on": "mdi:robot-confused-outline"
+        }
+      },
+      "boost_active": {
+        "default": "mdi:fire-off",
+        "state": {
+          "on": "mdi:fire"
+        }
+      },
+      "maintenance": {
+        "default": "mdi:wrench-clock",
+        "state": {
+          "on": "mdi:wrench-cog"
+        }
+      }
+    },
+    "select": {
+      "mode": {
+        "default": "mdi:cog-outline",
+        "state": {
+          "auto": "mdi:auto-mode",
+          "eco": "mdi:leaf",
+          "comfort": "mdi:sofa-outline",
+          "holiday": "mdi:airplane",
+          "shadow": "mdi:eye-outline",
+          "off": "mdi:power"
+        }
+      }
+    },
+    "button": {
+      "replan": {
+        "default": "mdi:calendar-refresh"
+      },
+      "reimport_history": {
+        "default": "mdi:database-import"
+      },
+      "boost": {
+        "default": "mdi:fire"
+      },
+      "cancel_boost": {
+        "default": "mdi:fire-off"
+      },
+      "reset_outlet_calibration": {
+        "default": "mdi:thermometer-probe"
+      }
+    }
+  },
+  "services": {
+    "reset_learning": {
+      "service": "mdi:restore"
+    },
+    "replan": {
+      "service": "mdi:calendar-refresh"
+    },
+    "get_plan": {
+      "service": "mdi:calendar-text"
+    },
+    "reimport_history": {
+      "service": "mdi:database-import"
+    },
+    "boost": {
+      "service": "mdi:fire"
+    },
+    "cancel_boost": {
+      "service": "mdi:fire-off"
+    },
+    "discard_last_cutoff_sample": {
+      "service": "mdi:thermometer-off"
+    },
+    "discard_cutoff_sample": {
+      "service": "mdi:thermometer-minus"
+    },
+    "reset_usable_factor": {
+      "service": "mdi:water-sync"
+    },
+    "invalidate_flow_data": {
+      "service": "mdi:water-remove"
+    },
+    "reset_outlet_calibration": {
+      "service": "mdi:thermometer-probe"
+    }
+  }
+}

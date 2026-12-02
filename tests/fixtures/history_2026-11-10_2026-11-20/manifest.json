@@ -1,0 +1,112 @@
+{
+  "start": "2026-11-10",
+  "end": "2026-11-20",
+  "time_zone": "Europe/Madrid",
+  "exported": "2026-11-20T15:11:54+00:00",
+  "roles": {
+    "temperature": {
+      "entity_id": "sensor.water_heater_temperature",
+      "unit": "°C",
+      "states": 10537,
+      "first": "2026-11-10T03:12:09.811896+00:00",
+      "last": "2026-11-20T15:07:00.316654+00:00",
+      "attributes": false
+    },
+    "power": {
+      "entity_id": "sensor.water_heater_power",
+      "unit": "W",
+      "states": 25814,
+      "first": "2026-11-10T03:12:00.248457+00:00",
+      "last": "2026-11-20T15:08:00.217518+00:00",
+      "attributes": false
+    },
+    "energy": {
+      "entity_id": "sensor.water_heater_energy",
+      "unit": "kWh",
+      "states": 13789,
+      "first": "2026-11-10T03:12:00.248791+00:00",
+      "last": "2026-11-20T15:11:00.219779+00:00",
+      "attributes": false
+    },
+    "heater_switch": {
+      "entity_id": "switch.water_heater",
+      "unit": null,
+      "states": 31,
+      "first": "2026-11-10T19:41:19.966507+00:00",
+      "last": "2026-11-20T06:12:00.549867+00:00",
+      "attributes": false
+    },
+    "manual_mode": {
+      "entity_id": "switch.freeds_pwm_manual_mode",
+      "unit": null,
+      "states": 98,
+      "first": "2026-11-10T04:00:00.618627+00:00",
+      "last": "2026-11-20T14:40:09.881247+00:00",
+      "attributes": false
+    },
+    "regulator": {
+      "entity_id": "sensor.freeds_pwm",
+      "unit": "%",
+      "states": 22730,
+      "first": "2026-11-10T04:00:00.618292+00:00",
+      "last": "2026-11-20T15:07:37.932555+00:00",
+      "attributes": false
+    },
+    "master": {
+      "entity_id": "input_boolean.freeds_master",
+      "unit": null,
+      "states": 11,
+      "first": "2026-11-10T19:41:04.308800+00:00",
+      "last": "2026-11-19T23:00:00+00:00",
+      "attributes": false
+    },
+    "occupancy": {
+      "entity_id": "input_boolean.home_occupied",
+      "unit": null,
+      "states": 11,
+      "first": "2026-11-10T19:41:04.309577+00:00",
+      "last": "2026-11-19T23:00:00+00:00",
+      "attributes": false
+    },
+    "price": {
+      "entity_id": "sensor.pvpc",
+      "unit": "€/kWh",
+      "states": 276,
+      "first": "2026-11-10T04:00:00.142422+00:00",
+      "last": "2026-11-20T15:00:00.335301+00:00",
+      "attributes": true
+    },
+    "injection_price": {
+      "entity_id": "sensor.esios_injection_price",
+      "unit": "€/kWh",
+      "states": 275,
+      "first": "2026-11-10T04:00:00.183182+00:00",
+      "last": "2026-11-20T15:00:00.456689+00:00",
+      "attributes": true
+    },
+    "grid_import": {
+      "entity_id": "sensor.main_meter_phase_a_total_active_energy",
+      "unit": "kWh",
+      "states": 13242,
+      "first": "2026-11-10T03:12:01.352221+00:00",
+      "last": "2026-11-20T15:11:01.001997+00:00",
+      "attributes": false
+    },
+    "grid_export": {
+      "entity_id": "sensor.main_meter_phase_a_total_active_returned_energy",
+      "unit": "kWh",
+      "states": 3253,
+      "first": "2026-11-10T08:15:00.481334+00:00",
+      "last": "2026-11-20T15:04:00.959691+00:00",
+      "attributes": false
+    },
+    "export_power": {
+      "entity_id": "sensor.meter_export_to_grid",
+      "unit": "W",
+      "states": 61372,
+      "first": "2026-11-10T08:14:55.438796+00:00",
+      "last": "2026-11-20T15:04:57.895039+00:00",
+      "attributes": false
+    }
+  }
+}
