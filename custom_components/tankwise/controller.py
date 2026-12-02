@@ -415,13 +415,21 @@ class TankWiseController:
                 float(liters),
                 volume_l=params.volume_l,
                 comfort_temperature=(
-                    data.tank.useful_floor_temperature
+                    (
+                        data.tank.mains_temperature
+                        if data.tank.stratified
+                        else data.tank.useful_floor_temperature
+                    )
                     if data
                     else params.comfort_min_temperature
                 ),
                 shower_temperature=params.shower_temperature,
                 mains_temperature=params.mains_temperature,
                 usable_factor=data.tank.usable_factor if data else 1.0,
+                minimum_temperature=params.useful_threshold
+                + data.tank.margin_temperature
+                if data and data.tank.stratified
+                else None,
             )
         else:
             target = coordinator.settings[SETTING_BOOST_TARGET]

@@ -127,9 +127,12 @@ def test_probe_in_the_sheath_is_not_the_outlet() -> None:
     assert late and all(draw.start_temperature > 60 for draw in late)
     # The probe reads 32 °C; the hot layer at the top is still there.
     assert state.probe_temperature == pytest.approx(32.0, abs=0.5)
-    assert state.outlet_temperature is not None and state.outlet_temperature > 60
+    # (A little less than at the end of the draws: at rest the hot layer
+    # mixes slowly with the cold water below it, 0.16.4.)
+    assert state.outlet_temperature is not None and state.outlet_temperature > 59.5
     # The model follows the metered energy, not the probe: some 55-70 L left.
-    assert 50 <= state.liters_available <= 75
+    # (Only the layers 2 °C above the shower temperature count, 0.16.4.)
+    assert 40 <= state.liters_available <= 75
     # k_use is not learned from the probe crossing the comfort temperature.
     assert model.usable_factor == pytest.approx(0.892)
 
@@ -213,11 +216,15 @@ def test_partial_heating_stays_below_a_hotter_layer() -> None:
     assert after.calibration_count == 2  # no cut-off
     gained = after.equivalent_temperature - start.equivalent_temperature
     assert gained == pytest.approx(0.9 * 1.0 / SHEATH.heat_capacity, abs=0.5)
-    assert after.outlet_temperature == pytest.approx(50.0, abs=0.5)  # only losses
-    # The litres follow the energy: k_use (default 0.85) x k_cap x 1 kWh.
+    # Not raised by a partial heating: only the losses and, at rest, the
+    # slow mixing with the water below it (0.16.4) lower it.
+    assert 47.5 <= after.outlet_temperature <= 50.0
+    # The litres grow more than the energy alone (k_use 0.85 x k_cap x
+    # 1 kWh): the heating lifts tepid layers above the comfort temperature,
+    # which were not useful before (0.16.4).
     added = after.liters_available - start.liters_available
-    expected = 0.85 * 0.9 * 1.0 / (0.001163 * (40 - SHEATH.mains_temperature))
-    assert added == pytest.approx(expected, rel=0.08)
+    energy_only = 0.85 * 0.9 * 1.0 / (0.001163 * (40 - SHEATH.mains_temperature))
+    assert added > energy_only
 
 
 def test_heating_past_the_hot_layer_raises_it() -> None:
@@ -278,7 +285,9 @@ def test_draws_never_take_the_mean_below_the_probe_bound() -> None:
     assert floor == pytest.approx(23.3, abs=0.05)
     assert state.equivalent_temperature == pytest.approx(floor, abs=0.1)
     assert state.outlet_temperature >= 27.5
-    assert state.liters_available > 30  # it was 8 L with the model at 16 °C
+    # It was 8 L with the model at 16 °C. Only the layers 2 °C above the
+    # shower temperature count (0.16.4): the profile from the 60 °C top down.
+    assert state.liters_available > 15
 
 
 def test_the_mean_may_be_below_a_probe_the_cold_front_has_not_reached() -> None:

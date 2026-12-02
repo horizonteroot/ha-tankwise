@@ -1,0 +1,136 @@
+{
+  "start": "2026-11-28",
+  "end": "2026-12-02",
+  "time_zone": "Europe/Madrid",
+  "exported": "2026-12-02T21:38:57+00:00",
+  "roles": {
+    "temperature": {
+      "entity_id": "sensor.water_heater_temperature",
+      "unit": "°C",
+      "states": 10043,
+      "first": "2026-11-27T23:00:00+00:00",
+      "last": "2026-12-02T21:37:26.416875+00:00",
+      "attributes": false
+    },
+    "power": {
+      "entity_id": "sensor.water_heater_power",
+      "unit": "W",
+      "states": 24477,
+      "first": "2026-11-27T23:00:00+00:00",
+      "last": "2026-12-02T21:38:30.352504+00:00",
+      "attributes": false
+    },
+    "energy": {
+      "entity_id": "sensor.water_heater_energy",
+      "unit": "kWh",
+      "states": 1273,
+      "first": "2026-11-27T23:00:00+00:00",
+      "last": "2026-12-02T12:55:00.150625+00:00",
+      "attributes": false
+    },
+    "heater_switch": {
+      "entity_id": "switch.water_heater",
+      "unit": null,
+      "states": 39,
+      "first": "2026-11-27T23:00:00+00:00",
+      "last": "2026-12-01T23:00:00+00:00",
+      "attributes": false
+    },
+    "regulator": {
+      "entity_id": "sensor.diverter_setpoint",
+      "unit": "%",
+      "states": 3447,
+      "first": "2026-11-27T23:00:00+00:00",
+      "last": "2026-12-02T21:31:55.158914+00:00",
+      "attributes": false
+    },
+    "master": {
+      "entity_id": "input_boolean.diverter_master",
+      "unit": null,
+      "states": 5,
+      "first": "2026-11-27T23:00:00+00:00",
+      "last": "2026-12-01T23:00:00+00:00",
+      "attributes": false
+    },
+    "occupancy": {
+      "entity_id": "input_boolean.house_occupied",
+      "unit": null,
+      "states": 5,
+      "first": "2026-11-27T23:00:00+00:00",
+      "last": "2026-12-01T23:00:00+00:00",
+      "attributes": false
+    },
+    "workday": {
+      "entity_id": "binary_sensor.workday",
+      "unit": null,
+      "states": 7,
+      "first": "2026-11-27T23:00:00+00:00",
+      "last": "2026-12-01T23:00:00+00:00",
+      "attributes": false
+    },
+    "ambient": {
+      "entity_id": "sensor.boiler_room_temperature",
+      "unit": "°C",
+      "states": 4364,
+      "first": "2026-11-27T23:00:00+00:00",
+      "last": "2026-12-02T21:33:21.343456+00:00",
+      "attributes": false
+    },
+    "regulator_mode": {
+      "entity_id": "select.diverter_mode",
+      "unit": null,
+      "states": 107,
+      "first": "2026-11-27T23:00:00+00:00",
+      "last": "2026-12-02T21:31:55.278142+00:00",
+      "attributes": false
+    },
+    "regulator_uptime": {
+      "entity_id": "sensor.diverter_uptime",
+      "unit": "s",
+      "states": 6352,
+      "first": "2026-11-27T23:00:00+00:00",
+      "last": "2026-12-02T21:37:57.211171+00:00",
+      "attributes": false
+    },
+    "regulator_restart_reason": {
+      "entity_id": "sensor.diverter_restart_reason",
+      "unit": null,
+      "states": 50,
+      "first": "2026-11-27T23:00:00+00:00",
+      "last": "2026-12-02T21:31:55.190216+00:00",
+      "attributes": false
+    },
+    "regulator_output": {
+      "entity_id": "switch.diverter_output",
+      "unit": null,
+      "states": 27,
+      "first": "2026-11-27T23:00:00+00:00",
+      "last": "2026-12-01T23:00:00+00:00",
+      "attributes": false
+    },
+    "hot_water_volume": {
+      "entity_id": "sensor.hot_water_meter_total",
+      "unit": "L",
+      "states": 484,
+      "first": "2026-11-27T23:00:00+00:00",
+      "last": "2026-12-02T21:31:55.087642+00:00",
+      "attributes": false
+    },
+    "hot_water_flow": {
+      "entity_id": "sensor.hot_water_meter_flow",
+      "unit": "L/min",
+      "states": 472,
+      "first": "2026-11-27T23:00:00+00:00",
+      "last": "2026-12-02T21:31:55.087135+00:00",
+      "attributes": false
+    },
+    "outlet_temperature": {
+      "entity_id": "sensor.hot_water_outlet_temperature",
+      "unit": "°C",
+      "states": 30959,
+      "first": "2026-11-28T22:34:09.593461+00:00",
+      "last": "2026-12-02T21:38:48.206891+00:00",
+      "attributes": false
+    }
+  }
+}

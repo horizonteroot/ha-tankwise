@@ -294,6 +294,7 @@ def required_temperature(
     shower_temperature: float,
     mains_temperature: float,
     usable_factor: float,
+    minimum_temperature: float | None = None,
 ) -> float:
     """Return the tank temperature that gives ``liters`` useful litres.
 
@@ -301,9 +302,14 @@ def required_temperature(
     (T_shower - T_mains). ``comfort_temperature`` is the useful floor: the
     comfort temperature of a mixed tank, or the mains water when the tank is
     stratified (the useful energy is then k_use times the energy above it).
+    ``minimum_temperature`` (stratified, 0.16.4): the comfort temperature; a
+    heated tank is uniform above the element, so no water below it is useful.
     """
     span = max(0.0, shower_temperature - mains_temperature)
-    return comfort_temperature + liters * span / (volume_l * usable_factor)
+    needed = comfort_temperature + liters * span / (volume_l * usable_factor)
+    if minimum_temperature is not None and liters > 0:
+        needed = max(needed, minimum_temperature + 0.1)
+    return needed
 
 
 def appointment_requirement(
@@ -316,6 +322,7 @@ def appointment_requirement(
     mains_temperature: float,
     usable_factor: float,
     max_temperature: float,
+    minimum_temperature: float | None = None,
 ) -> AppointmentRequirement:
     """Litres and temperature needed at the start of the appointment block.
 
@@ -337,6 +344,7 @@ def appointment_requirement(
         shower_temperature=shower_temperature,
         mains_temperature=mains_temperature,
         usable_factor=usable_factor,
+        minimum_temperature=minimum_temperature,
     )
     return AppointmentRequirement(
         liters=liters,

@@ -55,10 +55,16 @@ async def test_stratified_tank_in_home_assistant(
     mains = coordinator.data.tank.mains_temperature
     available = hass.states.get(AVAILABLE)
     assert available.attributes["stratified"] is True
-    assert available.attributes["useful_floor_temperature"] == round(mains, 1)
-    # The plan counts the energy down to the mains water.
+    # 0.16.4: the layers 2 °C above the shower temperature are useful.
+    assert available.attributes["useful_floor_temperature"] == 42.0
+    assert available.attributes["top_temperature"] > 44.3
+    # The plan: the energy floor at the mains water, the useful litres from
+    # the layers above comfort, with the hot layer above the mean.
     assert build.called
     assert build.call_args.kwargs["comfort_temperature"] == pytest.approx(mains)
+    assert build.call_args.kwargs["stratified"] is True
+    assert build.call_args.kwargs["comfort_min_temperature"] == 42.0
+    assert build.call_args.kwargs["top_excess"] > 0
 
     outlet = hass.states.get(OUTLET)
     tank = coordinator.data.tank

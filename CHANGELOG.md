@@ -7,6 +7,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.4] - 2026-12-02
+
+### Fixed
+
+- Hot water available overestimated a tepid stratified tank. It counted all
+  the energy above the mains water: on 2/12 at 04:00 (mean 32.6 °C) it showed
+  62 L, and the morning had five shortages with almost every draw below
+  38 °C. The useful litres now come from a layered profile (the mean, the
+  water at the top and the mains water): only the layers at least 2 °C above
+  the shower temperature count (a layer below it cannot give a shower at it,
+  and the pipe loses some; new advanced option *Useful water margin over the
+  shower temperature*), as litres at the shower temperature, times `k_use`.
+  A tank above it gives the same litres as before; the tepid one of 2/12 at
+  04:00, none (about 1 L was served above 38 °C). Shortages are still the
+  outlet below the comfort temperature. The total energy, the plan's costs
+  and the stored state do not change.
+- The hot layer at the top only cooled by the losses; at rest it also mixes
+  with the water below it. The evening's 50 °C over a 34 °C mean was about
+  39 °C by morning. The time constant starts at 6 h and is learned from the
+  outlet across quiet stretches (3 h or more without draws or heating: its
+  excess over the mean at the end of a draw and at the next one), as the
+  average of the last five, between 2 and 24 h, outliers dropped.
+- The plan, the appointments and the boost in litres counted the same
+  energy above the mains water. They now require the useful litres of the
+  layers above that threshold (a uniform tank above it after a heating).
+
+### Added
+
+- `k_use` is learned from every draw measured at the outlet: the shower
+  litres it served above the useful threshold against the useful litres
+  of the profile when it started (above the same threshold). A shortage gives
+  the exact value, a draw
+  that did not run out a lower bound. Draws of 1-2 L (the pipe's water),
+  draws while heating and estimated ones teach nothing. Before, only draws of
+  20 % of the volume whose outlet had been at the shower temperature taught
+  it, so the shortages of 2/12 taught nothing; samples of that basis are
+  dropped (and learned again by a history import).
+- Margin after shortages: a shortage session adds 10 L to every requirement
+  of the plan and 2 °C to the temperature its useful layers must reach (up
+  to 30 L and 6 °C; litres alone would not help a tank just above the
+  threshold); three draws of 10 L or more in a row without a shortage take a
+  step back. Attributes `top_temperature`, `shortage_margin_liters` and
+  `shortage_margin_temperature` of hot water available; `mixing_tau_hours`
+  and the samples `usable_bounds` and `mixing` in the model status; the
+  margin and the mixing in the diagnostics.
+- Compatibility test with the config entry and store saved by 0.16.3 (and
+  0.16.2): no migration, nothing calibrated lost (UA, cut-off, outlet gain,
+  demand profile); the store only gains the new keys, empty.
+
 ## [0.16.3] - 2026-12-02
 
 ### Changed
@@ -1080,5 +1129,6 @@ and the heating plan will follow.
 - The output contract entities (energy needed, deadline, grid allowed,
   requested power and urgency) arrive in a later release.
 
-[Unreleased]: https://github.com/horizonteroot/ha-tankwise/compare/v0.16.3...HEAD
+[Unreleased]: https://github.com/horizonteroot/ha-tankwise/compare/v0.16.4...HEAD
+[0.16.4]: https://github.com/horizonteroot/ha-tankwise/compare/v0.16.3...v0.16.4
 [0.16.3]: https://github.com/horizonteroot/ha-tankwise/releases/tag/v0.16.3

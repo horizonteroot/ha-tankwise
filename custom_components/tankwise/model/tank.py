@@ -42,6 +42,7 @@ from typing import Any
 
 from .meter_check import MeterCheck
 from .outlet_calibration import OutletCalibration
+from .profile import TOP_MIXING_TAU, useful_liters as profile_useful_liters
 from .signal import ProbeFilter, theil_sen
 
 STORAGE_FORMAT = 2
@@ -162,6 +163,11 @@ MAX_RECONCILIATIONS = 20
 # then); it was 1.00 (median) on the reference installation.
 DEFAULT_USABLE_FACTOR = 1.0
 MIN_USABLE_FACTOR = 0.5
+# Useful layers: at least this much above the shower temperature (°C): the
+# pipe loses some on the way (0.16.4). On 2/12 at 04:00 (top 39.9 °C) 0 and 2
+# both gave 0 L (about 1 L was served above 38 °C); 2 keeps the plan from
+# aiming at a tank at exactly the shower temperature.
+DEFAULT_USEFUL_MARGIN = 2.0
 MAX_USABLE_FACTOR = 1.5
 MAX_USABLE_SAMPLES = 10
 # k_use at the outlet probe. The water standing in the pipe leaves first,
@@ -181,6 +187,46 @@ MIN_OUTLET_USABLE_SAMPLES = 3
 # 3: the outlet readings are corrected by its calibration (0.15.2); samples
 # learned from raw readings are forgotten (k_use and outlet stratification).
 OUTLET_USABLE_FORMAT = 3
+# k_use at the outlet (0.16.4): each draw compares the litres it served above
+# the comfort temperature (as shower litres) with those the layered profile
+# held when it started (k_use = 1). A draw whose outlet fell below comfort
+# (or never reached it past the pipe's water) gives the exact value; one that
+# did not, only a lower bound. Samples of the former basis (litres until the
+# outlet fell below the shower temperature, over the energy above the mains
+# water) are forgotten.
+OUTLET_USABLE_BASIS = 2
+# Draws this small are the pipe's water, not the tank's: nothing learned.
+OUTLET_SAMPLE_MIN_L = 3.0
+# Litres in a row below comfort (after it was reached) that make a fall.
+OUTLET_FALL_LITERS = 2.0
+MAX_USABLE_BOUNDS = 10
+# Lower bounds raise k_use from this many on (the second highest is used, so
+# one false reading does not).
+MIN_USABLE_BOUNDS = 2
+# Margin of the plan after shortages: each shortage session (shortages within
+# this time count once) adds a step, up to a maximum; this many draws in a row
+# of at least this size without a shortage take a step back.
+SHORTAGE_MARGIN_STEP_L = 10.0
+# ... and raises the temperature the plan requires of the useful layers by
+# this much (litres alone do not help when a tank just above the comfort
+# temperature already holds them, lukewarm).
+SHORTAGE_MARGIN_STEP_C = 2.0
+MAX_SHORTAGE_MARGIN_LEVEL = 3
+SHORTAGE_SESSION = timedelta(hours=3)
+CLEAN_USES_TO_LOWER = 3
+CLEAN_USE_MIN_L = 10.0
+# Mixing of the hot layer at rest, learned (0.16.4): the outlet's excess over
+# the mean at the end of a draw (the new top) against its excess at the next
+# draw (the hottest water it gives), across a quiet stretch (no draw and no
+# heating) of at least this long. tau = hours / ln(excess before / after).
+MIXING_MIN_REST = timedelta(hours=3)
+MIXING_MIN_EXCESS = 3.0  # °C over the mean after the draw: else too little to tell
+MIXING_MIN_RESIDUAL = 0.5  # °C over the mean at the next draw
+MIXING_TAU_RANGE = (2.0, 24.0)  # h
+MAX_MIXING_SAMPLES = 5  # moving average of the last ones
+# From this many samples on, one outside this ratio of the average is dropped.
+MIXING_OUTLIER_FROM = 3
+MIXING_OUTLIER_RATIO = 2.0
 MIN_USABLE_PREDICTED_L = 5.0
 MAX_CONSUMPTIONS = 200
 # A draw is a shortage only if the probe went this far below the comfort
@@ -392,6 +438,16 @@ class TankParams:
     # Share of the volume below a probe in the sheath: the cold water fills it
     # before reaching the probe (24/11: about 30 L of 100 L).
     probe_volume_below: float = 0.3
+    # Useful water (stratified, 0.16.4): layers at least this much above the
+    # shower temperature (a layer below it cannot give a shower at it, and the
+    # pipe loses some on the way). Shortages are still the outlet below the
+    # comfort temperature.
+    useful_margin: float = DEFAULT_USEFUL_MARGIN
+
+    @property
+    def useful_threshold(self) -> float:
+        """Temperature above which a layer of a stratified tank is useful."""
+        return self.shower_temperature + self.useful_margin
 
     @property
     def heat_capacity(self) -> float:
@@ -841,6 +897,15 @@ class TankState:
     last_cutoff: datetime | None = None
     heating_peak: float | None = None
     temperature_ceiling: float | None = None
+    # Water at the top (what leaves first) and the profile's useful layers;
+    # margin of the plan after shortages; lower bounds of k_use (0.16.4).
+    top_temperature: float | None = None
+    margin_liters: float = 0.0
+    margin_temperature: float = 0.0
+    usable_bounds: int = 0
+    # Time constant of the mixing of the hot layer at rest, and its samples.
+    mixing_tau_hours: float = 6.0
+    mixing_samples: int = 0
 
     def loss_power_w(self, ambient_temperature: float) -> float | None:
         """Return the current standing loss in W."""
@@ -902,6 +967,17 @@ class _MeterDraw:
     outlet_below_streak: int = 0
     outlet_fall_liters: float | None = None  # at the first reading below
     outlet_seen: datetime | None = None
+    # k_use (0.16.4): useful litres of the profile when it started (k = 1),
+    # shower litres served above comfort, the highest settled reading, and
+    # whether the outlet fell below comfort after reaching it.
+    start_useful: float | None = None
+    served_liters: float = 0.0
+    outlet_peak: float | None = None
+    comfort_fell: bool = False
+    below_comfort_liters: float = 0.0
+    # Mixing at rest: the end of the previous draw (time, top, mean) when the
+    # stretch since then was quiet and long enough.
+    mixing_anchor: tuple[datetime, float, float] | None = None
 
 
 @dataclass(slots=True)
@@ -1083,6 +1159,18 @@ class TankModel:
         # k_use measured by an outlet probe (useful litres until the outlet
         # falls below the shower temperature): preferred to the old samples.
         self._outlet_usable_samples: list[float] = []
+        # Lower bounds of k_use: draws that did not run out (0.16.4).
+        self._usable_bounds: list[float] = []
+        # Margin of the plan after shortages (steps), clean draws since the
+        # last change, and the last shortage that raised it.
+        self._margin_level = 0
+        self._clean_uses = 0
+        self._last_margin_raise: datetime | None = None
+        # Time constant of the mixing at rest, learned (h), and the last
+        # sample refused; runtime: the end of the last draw, if quiet since.
+        self._mixing_samples: list[float] = []
+        self.last_mixing_rejection: dict[str, Any] | None = None
+        self._mixing_anchor: tuple[datetime, float, float] | None = None
         # Runtime: outlet k_use samples of an old format forgotten on load.
         self.discarded_outlet_usable = 0
         # When each learning sample was taken (None: before 0.14.1), so that
@@ -1175,8 +1263,100 @@ class TankModel:
         """
         samples = self._outlet_usable_in_use() or self._usable_samples
         if not samples:
-            return DEFAULT_USABLE_FACTOR
-        return _clamp(median(samples), MIN_USABLE_FACTOR, MAX_USABLE_FACTOR)
+            return self._with_bounds(DEFAULT_USABLE_FACTOR)
+        return self._with_bounds(
+            _clamp(median(samples), MIN_USABLE_FACTOR, MAX_USABLE_FACTOR)
+        )
+
+    def _with_bounds(self, factor: float) -> float:
+        """Raise k_use to what draws that did not run out proved.
+
+        The second highest bound, so that one false reading does not.
+        """
+        if len(self._usable_bounds) < MIN_USABLE_BOUNDS:
+            return factor
+        bound = sorted(self._usable_bounds)[-2]
+        return _clamp(max(factor, bound), MIN_USABLE_FACTOR, MAX_USABLE_FACTOR)
+
+    @property
+    def usable_bounds(self) -> list[float]:
+        """Lower bounds of k_use from draws that did not run out, oldest first."""
+        return list(self._usable_bounds)
+
+    @property
+    def margin_liters(self) -> float:
+        """Litres the plan adds to every requirement after recent shortages."""
+        return self._margin_level * SHORTAGE_MARGIN_STEP_L
+
+    @property
+    def mixing_tau_hours(self) -> float:
+        """Time constant of the mixing of the hot layer at rest (h)."""
+        if not self._mixing_samples:
+            return TOP_MIXING_TAU.total_seconds() / 3600
+        return sum(self._mixing_samples) / len(self._mixing_samples)
+
+    @property
+    def mixing_samples(self) -> list[float]:
+        """Learned mixing time constants (h), oldest first."""
+        return list(self._mixing_samples)
+
+    def _learn_mixing(self, draw: _MeterDraw) -> None:
+        """Mixing time constant from a draw after a quiet stretch."""
+        anchor = draw.mixing_anchor
+        if (
+            anchor is None
+            or draw.outlet_peak is None
+            or draw.start_equivalent is None
+            or draw.heating
+            or draw.estimated
+            or draw.liters < OUTLET_SAMPLE_MIN_L
+        ):
+            return
+        when, top, mean = anchor
+        hours = (draw.start - when).total_seconds() / 3600
+        before = top - mean
+        after = draw.outlet_peak - draw.start_equivalent
+        details = {
+            "time": draw.start.isoformat(),
+            "hours": round(hours, 2),
+            "excess_before": round(before, 2),
+            "excess_after": round(after, 2),
+        }
+        reason = None
+        if before < MIXING_MIN_EXCESS:
+            reason = "small_excess"
+        elif after < MIXING_MIN_RESIDUAL or after >= before:
+            reason = "no_decay" if after >= before else "mixed"
+        if reason is None:
+            tau = _clamp(hours / math.log(before / after), *MIXING_TAU_RANGE)
+            details["tau_hours"] = round(tau, 2)
+            current = self.mixing_tau_hours
+            if len(self._mixing_samples) >= MIXING_OUTLIER_FROM and not (
+                current / MIXING_OUTLIER_RATIO <= tau <= current * MIXING_OUTLIER_RATIO
+            ):
+                reason = "outlier"
+        if reason is not None:
+            self.last_mixing_rejection = {"reason": reason, **details}
+            return
+        self._mixing_samples.append(tau)
+        del self._mixing_samples[:-MAX_MIXING_SAMPLES]
+
+    @property
+    def margin_temperature(self) -> float:
+        """Degrees the plan adds to the comfort temperature after shortages."""
+        return self._margin_level * SHORTAGE_MARGIN_STEP_C
+
+    @property
+    def margin_state(self) -> dict[str, Any]:
+        """Margin after shortages: level, clean draws, last raise."""
+        return {
+            "level": self._margin_level,
+            "liters": self.margin_liters,
+            "temperature": self.margin_temperature,
+            "clean_uses": self._clean_uses,
+            "clean_uses_to_lower": CLEAN_USES_TO_LOWER,
+            "last_raise": _iso(self._last_margin_raise),
+        }
 
     def _outlet_usable_in_use(self) -> list[float]:
         """Outlet k_use samples, once there are enough of them to be used."""
@@ -1203,13 +1383,14 @@ class TankModel:
         """
         if self._outlet_usable_in_use() or self._usable_samples or params.probe_at_top:
             return self.usable_factor
-        return params.usable_factor_default
+        return self._with_bounds(params.usable_factor_default)
 
     def reset_usable_factor(self) -> int:
         """Forget the learned k_use samples; return how many there were."""
         count = len(self._usable_samples) + len(self._outlet_usable_samples)
         self._usable_samples.clear()
         self._outlet_usable_samples.clear()
+        self._usable_bounds.clear()
         self._pending_usable = []
         return count
 
@@ -1291,6 +1472,50 @@ class TankModel:
             return params.mains_temperature
         return params.comfort_min_temperature
 
+    def top_temperature(self, params: TankParams) -> float | None:
+        """Temperature of the water at the top of the tank (what leaves first).
+
+        With the probe at the top, what it reads; in the thermostat's sheath,
+        the hot layer (measured at the outlet while it flows, otherwise the
+        last charge less the losses and the mixing at rest). Never below the
+        mean.
+        """
+        mean = self._equivalent
+        if mean is None:
+            return None
+        if params.probe_at_top:
+            top = self._probe if self._probe is not None else mean
+            return max(mean, top, mean + self._stratification_offset)
+        return max(mean, self._hot if self._hot is not None else mean)
+
+    def raw_useful_liters(self, params: TankParams) -> float | None:
+        """Useful litres now with k_use = 1 (shower litres above comfort).
+
+        Stratified: the layers of the profile above the useful threshold
+        (the shower temperature plus ``useful_margin``, :mod:`.profile`).
+        Mixed: the energy above the comfort temperature.
+        """
+        mean = self._equivalent
+        if mean is None:
+            return None
+        span = params.shower_temperature - params.mains_temperature
+        if span <= 0:
+            return 0.0
+        if self.is_stratified(params):
+            top = self.top_temperature(params)
+            assert top is not None
+            return profile_useful_liters(
+                params.volume_l,
+                mean,
+                top,
+                params.mains_temperature,
+                params.useful_threshold,
+                params.shower_temperature,
+            )
+        return max(
+            0.0, params.volume_l * (mean - params.comfort_min_temperature) / span
+        )
+
     @property
     def stratification_samples(self) -> list[tuple[float, float]]:
         """Return the (start temperature, ratio) samples, oldest first."""
@@ -1370,6 +1595,8 @@ class TankModel:
         sample = self._meter_override(sample, params)
         self._track_maintenance(sample)
         self._apply_balance(params)
+        if sample.power is not None and sample.power > params.power_threshold_w:
+            self._mixing_anchor = None  # heating: not the mixing at rest
         try:
             return self._update(sample, params)
         finally:
@@ -1757,6 +1984,20 @@ class TankModel:
             self._outlet_usable_times = _aligned(
                 other._outlet_usable_samples, other._outlet_usable_times
             )
+        if len(other._usable_bounds) > len(self._usable_bounds):
+            self._usable_bounds = list(other._usable_bounds)
+        if len(other._mixing_samples) > len(self._mixing_samples):
+            self._mixing_samples = list(other._mixing_samples)
+        # The margin after shortages: the larger of the two (an import sees
+        # the shortages of its days; the running model the latest ones).
+        if other._margin_level > self._margin_level:
+            self._margin_level = other._margin_level
+            self._clean_uses = other._clean_uses
+        if other._last_margin_raise is not None and (
+            self._last_margin_raise is None
+            or other._last_margin_raise > self._last_margin_raise
+        ):
+            self._last_margin_raise = other._last_margin_raise
         if self._tank_since is None:
             self._tank_since = other._tank_since
         # Intervals of a non valid meter: the union of both.
@@ -1848,6 +2089,17 @@ class TankModel:
             "tank_since": _iso(self._tank_since),
             "outlet_usable_samples": list(self._outlet_usable_samples),
             "outlet_usable_format": OUTLET_USABLE_FORMAT,
+            "outlet_usable_basis": OUTLET_USABLE_BASIS,
+            "usable_bounds": list(self._usable_bounds),
+            "margin": {
+                "level": self._margin_level,
+                "clean_uses": self._clean_uses,
+                "last_raise": _iso(self._last_margin_raise),
+            },
+            "mixing": {
+                "samples": [round(value, 3) for value in self._mixing_samples],
+                "last_rejection": self.last_mixing_rejection,
+            },
             "outlet_stratification": list(self._outlet_margins),
             "outlet_stratification_times": [
                 _iso(moment)
@@ -1965,11 +2217,32 @@ class TankModel:
             outlet_usable_current = (
                 data.get("outlet_usable_format") == OUTLET_USABLE_FORMAT
             )
-            if not outlet_usable_current:
+            usable_basis_current = (
+                data.get("outlet_usable_basis") == OUTLET_USABLE_BASIS
+            )
+            if not outlet_usable_current or not usable_basis_current:
                 # Learned with the old criteria (small draws, the pipe's
-                # water): forgotten, the history import learns them again.
+                # water; or until the shower temperature over the energy
+                # above the mains water, before 0.16.4): forgotten, the
+                # history import learns them again.
                 model.discarded_outlet_usable = len(model._outlet_usable_samples)
                 model._outlet_usable_samples = []
+            model._usable_bounds = [
+                float(value) for value in data.get("usable_bounds", [])
+            ][-MAX_USABLE_BOUNDS:]
+            margin = data.get("margin") or {}
+            model._margin_level = int(
+                _clamp(margin.get("level", 0), 0, MAX_SHORTAGE_MARGIN_LEVEL)
+            )
+            model._clean_uses = int(margin.get("clean_uses", 0))
+            model._last_margin_raise = _from_iso(margin.get("last_raise"))
+            mixing = data.get("mixing") or {}
+            model._mixing_samples = [
+                _clamp(float(value), *MIXING_TAU_RANGE)
+                for value in mixing.get("samples", [])
+            ][-MAX_MIXING_SAMPLES:]
+            last = mixing.get("last_rejection")
+            model.last_mixing_rejection = dict(last) if isinstance(last, dict) else None
             model._outlet_margins = [
                 float(value) for value in data.get("outlet_stratification", [])
             ][-MAX_OUTLET_STRATIFICATION_SAMPLES:]
@@ -1992,7 +2265,7 @@ class TankModel:
             ]
             model._outlet_usable_times = (
                 [_from_iso(value) for value in data.get("outlet_usable_times", [])]
-                if outlet_usable_current
+                if outlet_usable_current and usable_basis_current
                 else []
             )
             model._loss_rejections = {
@@ -2279,9 +2552,14 @@ class TankModel:
             return
         hot = self._equivalent if self._hot is None else self._hot
         rate = self._ua / (params.heat_capacity * 1000)  # 1/h
-        hot = ambient + (hot - ambient) * math.exp(
-            -rate * elapsed.total_seconds() / 3600
-        )
+        hours = elapsed.total_seconds() / 3600
+        hot = ambient + (hot - ambient) * math.exp(-rate * hours)
+        if hot > self._equivalent:
+            # At rest the hot layer mixes with the water below it: its excess
+            # over the mean fades (1-2/12: 49-54 °C over a 34 °C mean in the
+            # evening, 38-39 °C the next morning).
+            tau = self.mixing_tau_hours
+            hot = self._equivalent + (hot - self._equivalent) * math.exp(-hours / tau)
         if not params.probe_at_top and self._probe is not None:
             hot = max(hot, self._probe)  # above the probe: never colder
         self._hot = self._clamp_temperature(max(hot, self._equivalent), params)
@@ -2736,6 +3014,8 @@ class TankModel:
                 slow=event.slow,
             )
         )
+        self._track_margin(self._consumptions[-1])
+        self._mixing_anchor = None
         if self._consumptions[-1].shortage:
             self._observe_shortage(
                 event.start,
@@ -2891,7 +3171,11 @@ class TankModel:
             heating=heating,
             start_equivalent=self._equivalent,
             start_floor=self.useful_floor_temperature(params),
+            start_useful=self.raw_useful_liters(params),
         )
+        anchor, self._mixing_anchor = self._mixing_anchor, None
+        if anchor is not None and since - anchor[0] >= MIXING_MIN_REST:
+            draw.mixing_anchor = anchor
         self._meter_draw = draw
         if self._episode is not None:
             self._episode.draw_seen = True
@@ -2974,6 +3258,15 @@ class TankModel:
                 outlet = None
             if outlet is not None:
                 draw.settled_outlet = outlet
+                self._track_comfort(
+                    draw,
+                    liters,
+                    outlet,
+                    params,
+                    params.useful_threshold
+                    if self.is_stratified(params)
+                    else params.comfort_min_temperature,
+                )
             temperature = draw.outlet if outlet is None else outlet
             self._take_litres(draw, liters, temperature, params)
         for when, value in readings:
@@ -3048,42 +3341,107 @@ class TankModel:
         if draw.outlet_below_streak >= OUTLET_FALL_READINGS:
             draw.liters_at_shower = draw.outlet_fall_liters
 
-    def _learn_outlet_usable(self, draw: _MeterDraw, params: TankParams) -> None:
-        """k_use from a draw whose outlet fell below the shower temperature.
+    @staticmethod
+    def _track_comfort(
+        draw: _MeterDraw,
+        liters: float,
+        outlet: float,
+        params: TankParams,
+        threshold: float,
+    ) -> None:
+        """Count the shower litres a draw served above the comfort temperature.
 
-        The useful litres really drawn (until the outlet fell below the
-        shower temperature) over the useful litres the model held when the
-        draw started, with k_use = 1. Not while heating, across a gap of the
-        meter or in a maintenance window, nor for draws under
-        :data:`OUTLET_USABLE_MIN_SHARE` of the volume (see
-        :meth:`_track_outlet_fall` for when the outlet "fell").
+        Settled readings only (the pipe's standing water is past). Water at
+        or above ``threshold`` counts, as the prediction counts it (the useful
+        threshold of a stratified tank, the comfort temperature of a mixed
+        one); the
+        draw has fallen when the outlet stays below the comfort temperature
+        for :data:`OUTLET_FALL_LITERS` in a row after reaching it; while it is
+        still warming the pipe (rising) nothing has fallen.
+        """
+        if draw.comfort_fell:
+            return
+        comfort = params.comfort_min_temperature
+        span = params.shower_temperature - params.mains_temperature
+        peak = draw.outlet_peak
+        draw.outlet_peak = outlet if peak is None else max(peak, outlet)
+        if outlet >= threshold and span > 0:
+            draw.served_liters += liters * (outlet - params.mains_temperature) / span
+        if outlet >= comfort:
+            draw.below_comfort_liters = 0.0
+            return
+        if peak is None or peak < comfort:
+            return  # never useful yet: not a fall
+        if outlet < comfort - OUTLET_SHORTAGE_MARGIN:
+            draw.below_comfort_liters += liters
+            if draw.below_comfort_liters >= OUTLET_FALL_LITERS:
+                draw.comfort_fell = True
+
+    def _learn_outlet_usable(self, draw: _MeterDraw, params: TankParams) -> None:
+        """k_use from the water a draw served above the comfort temperature.
+
+        The shower litres served above comfort over the useful litres of the
+        profile when the draw started (k_use = 1). If the outlet fell below
+        comfort, or never reached it past the pipe's water, that was all: an
+        exact sample. Otherwise there was at least that much: a lower bound.
+        Not for draws of 1-2 litres (the pipe's water), while heating, across
+        a gap of the meter or in a maintenance window, nor when the profile
+        held too little to compare.
         """
         if (
-            draw.liters_at_shower is None
-            or draw.liters < OUTLET_USABLE_MIN_SHARE * params.volume_l
+            draw.liters < OUTLET_SAMPLE_MIN_L
             or draw.heating
             or draw.estimated
             or self._maintenance
-            or draw.start_equivalent is None
-            or draw.start_floor is None
+            or draw.start_useful is None
+            or draw.start_useful < MIN_USABLE_PREDICTED_L
+            or draw.outlet_peak is None
         ):
             return
-        span = params.shower_temperature - params.mains_temperature
-        if span <= 0:
-            return
-        predicted = params.volume_l * (draw.start_equivalent - draw.start_floor) / span
-        if predicted < MIN_USABLE_PREDICTED_L:
-            return
-        self._outlet_usable_samples.append(
-            _clamp(
-                draw.liters_at_shower / predicted,
-                MIN_USABLE_FACTOR,
-                MAX_USABLE_FACTOR,
+        comfort = params.comfort_min_temperature - OUTLET_SHORTAGE_MARGIN
+        ratio = draw.served_liters / draw.start_useful
+        if draw.comfort_fell or draw.outlet_peak < comfort:
+            self._outlet_usable_samples.append(
+                _clamp(ratio, MIN_USABLE_FACTOR, MAX_USABLE_FACTOR)
             )
-        )
-        self._outlet_usable_times.append(draw.last_flow)
-        del self._outlet_usable_samples[:-MAX_USABLE_SAMPLES]
-        del self._outlet_usable_times[:-MAX_USABLE_SAMPLES]
+            self._outlet_usable_times.append(draw.last_flow)
+            del self._outlet_usable_samples[:-MAX_USABLE_SAMPLES]
+            del self._outlet_usable_times[:-MAX_USABLE_SAMPLES]
+        elif ratio > MIN_USABLE_FACTOR:
+            self._usable_bounds.append(min(ratio, MAX_USABLE_FACTOR))
+            del self._usable_bounds[:-MAX_USABLE_BOUNDS]
+
+    def _track_margin(self, event: ConsumptionEvent) -> None:
+        """Raise the plan's margin after a shortage, lower it after clean draws.
+
+        Shortages within :data:`SHORTAGE_SESSION` of each other are one
+        session (one step). Draws of 1-2 litres (the pipe's water), estimated
+        ones and those in a maintenance window or a non valid meter interval
+        teach nothing.
+        """
+        if event.estimated or event.maintenance or event.meter_invalid:
+            return
+        if event.liters is not None and event.liters < OUTLET_SAMPLE_MIN_L:
+            return
+        if event.shortage:
+            last = self._last_margin_raise
+            if last is None or event.start - last > SHORTAGE_SESSION:
+                self._margin_level = min(
+                    MAX_SHORTAGE_MARGIN_LEVEL, self._margin_level + 1
+                )
+            self._last_margin_raise = event.start
+            self._clean_uses = 0
+            return
+        liters = event.liters
+        if liters is None:
+            span_kwh = WATER_HEAT_CAPACITY_KWH_PER_L_K * 25.0
+            liters = event.energy_kwh / span_kwh
+        if liters < CLEAN_USE_MIN_L or self._margin_level == 0:
+            return
+        self._clean_uses += 1
+        if self._clean_uses >= CLEAN_USES_TO_LOWER:
+            self._margin_level -= 1
+            self._clean_uses = 0
 
     def _learn_outlet_stratification(
         self, draw: _MeterDraw, params: TankParams
@@ -3139,10 +3497,23 @@ class TankModel:
         )
         self._balance_draw(draw)
         self._consumptions.append(event)
+        self._track_margin(event)
         self._last_consumption_end = now
         if measured:
             self._learn_outlet_usable(draw, params)
             self._learn_outlet_stratification(draw, params)
+            self._learn_mixing(draw)
+            if (
+                draw.settled_outlet is not None
+                and self._equivalent is not None
+                and not draw.estimated
+            ):
+                # The water now at the top: what the outlet gave last.
+                self._mixing_anchor = (
+                    draw.last_flow,
+                    draw.settled_outlet,
+                    self._equivalent,
+                )
         elif event.shortage:
             self._observe_shortage(
                 event.start,
@@ -3748,9 +4119,20 @@ class TankModel:
             capacity = params.heat_capacity
             mains = params.mains_temperature
             stored = max(0.0, capacity * (equivalent - mains))
-            # Stratified: k_use times the energy above the mains water.
             share = self.usable_factor_for(params) if stratified else 1.0
-            useful = max(0.0, share * capacity * (equivalent - floor))
+            span = params.shower_temperature - mains
+            if stratified:
+                # The layers above the comfort temperature (0.16.4), times
+                # k_use: a tepid tank holds little or nothing, a full one as
+                # much as the energy above the mains water.
+                raw = self.raw_useful_liters(params) or 0.0
+                useful = (
+                    share * raw * WATER_HEAT_CAPACITY_KWH_PER_L_K * span
+                    if span > 0
+                    else 0.0
+                )
+            else:
+                useful = max(0.0, share * capacity * (equivalent - floor))
             full_useful = share * capacity * (cutoff - floor)
             measured = self._outlet_measured
             if (
@@ -3772,16 +4154,20 @@ class TankModel:
                 if full_useful > 0
                 else 0.0
             )
-            span = params.shower_temperature - mains
             if span > 0:
                 theoretical = max(0.0, params.volume_l * (equivalent - mains) / span)
-                liters = max(
-                    0.0,
-                    self.usable_factor_for(params)
-                    * params.volume_l
-                    * (equivalent - floor)
-                    / span,
-                )
+                if stratified:
+                    liters = self.usable_factor_for(params) * (
+                        self.raw_useful_liters(params) or 0.0
+                    )
+                else:
+                    liters = max(
+                        0.0,
+                        self.usable_factor_for(params)
+                        * params.volume_l
+                        * (equivalent - floor)
+                        / span,
+                    )
             else:
                 theoretical = liters = 0.0
         return TankState(
@@ -3818,7 +4204,16 @@ class TankModel:
             ),
             stratification_samples=len(self._stratification),
             stratified=stratified,
-            useful_floor_temperature=floor,
+            # Below the comfort temperature no water is useful (0.16.4: the
+            # stratified tank counts its layers above it, not the energy
+            # above the mains water).
+            useful_floor_temperature=params.useful_threshold if stratified else floor,
+            top_temperature=self.top_temperature(params) if available else None,
+            margin_liters=self.margin_liters,
+            margin_temperature=self.margin_temperature,
+            usable_bounds=len(self._usable_bounds),
+            mixing_tau_hours=self.mixing_tau_hours,
+            mixing_samples=len(self._mixing_samples),
             stratification_basis=basis,
             outlet_stratification_margin=self.outlet_stratification_margin(),
             outlet_stratification_samples=len(self._outlet_margins),

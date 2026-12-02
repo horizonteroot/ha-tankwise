@@ -91,9 +91,10 @@ and no entity ID is fixed in the code.
   - the energy of each litre is `litres · 0.001163 · (T_outlet − T_mains)`,
     at the reading of that moment; the first 15 s of a draw (the water
     standing in the pipe) are skipped;
-  - `k_use` is learned from the litres drawn until the outlet falls below the
-    shower temperature, against the useful litres the model held when the
-    draw started (samples kept apart from the older ones, and preferred);
+  - `k_use` is learned from the shower litres each draw served above the
+    useful threshold, against the useful litres the model held when it
+    started: a shortage gives the exact value, a draw that did not run out a
+    lower bound (draws of 1-2 L and draws while heating teach nothing);
   - a shortage is real: the outlet below the comfort temperature (by 0.5 °C,
     three readings) while the water flows; the cooling pipe after a draw
     does not count;
@@ -176,12 +177,12 @@ are translated.
 | Stored energy | kWh stored above the mains water temperature |
 | Useful energy | kWh stored above the minimum comfort temperature |
 | Charge | Useful energy as a percentage of a full tank |
-| Hot water available | Useful litres at the shower temperature before the water runs below the comfort temperature; in a stratified tank, `k_use` times the energy above the mains water (attributes: theoretical litres, `stratified`, `useful_floor_temperature`) |
+| Hot water available | Useful litres at the shower temperature before the water runs below the comfort temperature; in a stratified tank, `k_use` times the layers of its profile at least 2 °C above the shower temperature (attributes: theoretical litres, `stratified`, `useful_floor_temperature`, `top_temperature`, `shortage_margin_liters`, `shortage_margin_temperature`) |
 | Maintenance in progress (binary) | On during a maintenance window (see [Maintenance window](#maintenance-window)); attributes `source`, `until` and `devices` |
 | Plan at risk (binary) | On when hot water cannot be guaranteed: an appointment needs more than a full tank gives, the usual demand is not covered, or the regulator or the probe is unavailable before an appointment (`reasons` attribute) |
 | Modelled temperature | Equivalent (mixed) tank temperature tracked by the model: the stored energy as a temperature |
 | Estimated outlet temperature | Temperature of the hot layer at the outlet. With the probe at the top, what it sees: the modelled temperature plus the expected stratification. With the probe in the thermostat's sheath, the temperature of the last full charge less the losses (draws do not lower it while hot water remains) |
-| Model status | `calibrated`, `learning` or `uncertain`; attributes `reason`, `missing` (what is needed to calibrate), the `samples` of each learned parameter, the rest windows not used for the heat losses by reason (`loss_rejections`, `last_loss_rejection`), and the intervals between cut-offs not used for the energy balance (`loss_balance_rejections`) |
+| Model status | `calibrated`, `learning` or `uncertain`; attributes `reason`, `missing` (what is needed to calibrate), the `samples` of each learned parameter, the rest windows not used for the heat losses by reason (`loss_rejections`, `last_loss_rejection`), the intervals between cut-offs not used for the energy balance (`loss_balance_rejections`), and the time constant of the mixing of the hot layer at rest (`mixing_tau_hours`, 6 h until learned) |
 | Last draw | Start of the last hot water draw, with its energy, litres (with a hot water meter), minimum temperature and whether there was a shortage |
 | Hot water shortages (7 days) | Draws that took the water at least 1.5 °C below the minimum comfort temperature |
 | Hot water demand today | What was drawn today plus what a strong rest of the day needs (P90); attributes: the usual day (P50), what was drawn (`observed`, `observed_liters`), the rest of today and the whole day of the profile (`profile_p50`/`profile_p90`, and in litres with a meter) |
@@ -461,10 +462,20 @@ so the hours without the tank are not learned.
   so only the heat above the comfort temperature is usable: useful litres at
   the shower temperature `L = k_use · V · (T − T_comfort) / (T_shower − T_mains)`,
   with `k_use` learned from real shortages. Once the tank is known to be
-  stratified the water leaves hot while cold water fills the bottom, so the
-  energy above the **mains water** is useful, times `k_use` (the mixing zone
-  is lost): `L = k_use · V · (T − T_mains) / (T_shower − T_mains)`.
-  The same limit is used for the appointments, the plan and its risk.
+  stratified the water leaves hot while cold water fills the bottom. Its
+  profile is estimated from the mean (the energy), the water at the top (the
+  outlet probe, or the last charge less the losses and the slow mixing at
+  rest, learned from the outlet) and the mains water: linear from the top
+  down. Only the layers at least 2 °C above the shower temperature are
+  useful (advanced option *Useful water margin over the shower
+  temperature*), each litre giving `(T_layer − T_mains) / (T_shower − T_mains)`
+  litres at the shower temperature, times `k_use`. A tank above that counts
+  all its energy above the mains water, as before; a tepid one, only its
+  warm top or nothing. Shortages are still the outlet below the comfort
+  temperature. The same count is used for the appointments, the plan
+  and its risk; after shortages the plan adds a margin of 10 L and 2 °C on the
+  useful layers (up to 30 L and 6 °C), which goes back down after three
+  draws in a row without one.
   How it is known (attribute `stratification_basis` of the estimated outlet
   temperature):
   - **With an outlet probe** (`outlet`): at the end of each draw of at least

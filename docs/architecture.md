@@ -95,13 +95,22 @@ balance, one sample per minute:
     than 5 % (two samples or more). The meter check
     counts an outlet episode only if the outlet rose into it with the heater
     off (the brass warms by conduction while the tank heats).
-  - With an outlet probe, a `k_use` sample is the litres drawn until the
-    outlet fell below the shower temperature over the useful litres held when
-    the draw started. The pipe's standing water leaves first, cold or tepid,
-    so a sample needs a draw of at least 20 % of the volume, an outlet at or
-    above the shower temperature for 30 s while flowing before the fall, and
-    two readings in a row below it. Outlet samples are used from the third
-    on (the default until then).
+  - With an outlet probe (0.16.4), each draw counts the shower litres it
+    served above the useful threshold (the comfort temperature for a mixed
+    tank; settled readings only: the pipe's
+    standing water is skipped) and compares them with the useful litres of
+    the profile when it started (`k_use` = 1). If the outlet fell below
+    comfort (2 L in a row after reaching it) or never reached it, that is an
+    exact sample; otherwise a lower bound (the second highest of the last 10
+    raises `k_use`). Draws under 3 L, while heating, estimated or in a
+    maintenance window teach nothing, nor a profile holding under 5 L.
+    Exact samples are used from the third on (the default until then).
+    Samples of the former basis (`outlet_usable_basis` missing) are dropped.
+  - Margin after shortages (0.16.4, `TankModel.margin_state`): a shortage
+    session (shortages within 3 h) adds 10 L to every requirement of the
+    plan and 2 °C to the temperature its useful layers must reach (the
+    appointments and the boost too), up to 30 L and 6 °C; three draws of 10 L or more in a row without a shortage
+    take 10 L back.
   The stratification ratio stays an empirical indicator (probe drop against
   the metered energy): with the probe in the sheath it is far from linear
   (small draws barely move it, larger ones more than a mixed tank), so it is
@@ -226,16 +235,42 @@ heating until the probe crossed the comfort temperature, over the litres
 predicted then). The inverse gives the temperature an appointment needs.
 
 In a **stratified** tank (`TankModel.stratification_basis`) the cold water
-stays at the bottom and the water
-leaves hot until the hot layer is used up, so the useful floor is the mains
-water instead of the comfort temperature: useful energy `k_use · C · (T − T_mains)`
-(the mixing zone is lost), `L = k_use · V · (T − T_mains) / (T_shower − T_mains)`.
+stays at the bottom and the water leaves hot until the hot layer is used up.
+`model/profile.py` (0.16.4) estimates its profile from the mean `T` (the
+energy), the top (`TankModel.top_temperature`: the probe at the top, or the
+hot layer, which mixes towards the mean at rest) and the mains water: linear
+from the top down to the mains water over the depth the energy allows, or
+down to a warmer bottom. Only the layers above `TankParams.useful_threshold`
+(the shower temperature plus `useful_margin`, 2 °C by default: a layer below
+it cannot give a shower at it, and the pipe loses some) count, each litre as
+`(T_layer − T_mains) / (T_shower − T_mains)` shower litres, times `k_use`.
+Shortages are still the outlet below the comfort temperature.
+
+The mixing time constant (`TankModel.mixing_tau_hours`) starts at 6 h and is
+learned from the outlet: at the end of a measured draw the last settled
+reading is the new top; if the next draw comes after 3 h or more without
+draws or heating, its hottest reading is the top then, and
+`tau = hours / ln((top_before − mean_before) / (top_after − mean_after))`
+(excess before at least 3 °C, after at least 0.5 °C and lower). Clamped to
+2-24 h, the average of the last five, a sample outside half to twice the
+average dropped once there are three. Stored under `mixing` in the tank.
+
+With the whole tank above the threshold the useful litres are
+`k_use · V · (T − T_mains) / (T_shower − T_mains)` (0.16.3's count); on 2/12 at
+04:00 (mean 32.6 °C, top about 40 °C) they are none where 0.16.3 counted 62.
+The plan does the same per slot (`PlanInput.stratified`, `top_excess` fading
+at rest along the horizon with the learned time constant, `margin_liters`,
+the threshold raised by the margin's degrees); an appointment or a boost in
+litres needs a uniform tank above the threshold at least
+(`required_temperature(minimum_temperature=...)`).
 The modelled temperature stays the mixed equivalent of the stored energy;
 the estimated outlet temperature (modelled plus the stratification offset)
-is the hot layer the probe sees. The useful floor (`TankState.useful_floor_temperature`)
-is what the appointments, the boost by litres and the optimiser use as their
-comfort level, so the plan compares useful energy needed with useful energy
-available on the same basis.
+is the hot layer the probe sees. The published useful floor
+(`TankState.useful_floor_temperature`) is the comfort temperature: no water
+below it is useful. The appointments, the boost by litres and the optimiser
+use the mains water as their energy floor and the layered count above the
+comfort temperature, so the plan compares useful litres needed with useful
+litres available on the same basis as the sensor.
 
 How the stratification is known, in order:
 

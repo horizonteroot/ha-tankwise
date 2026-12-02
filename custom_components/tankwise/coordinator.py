@@ -81,6 +81,7 @@ from .const import (
     CONF_RESCUE,
     CONF_TEMPERATURE_SENSOR,
     CONF_USABLE_FACTOR_DEFAULT,
+    CONF_USEFUL_TEMPERATURE_MARGIN,
     CONF_VOLUME,
     CONF_WATER_REGION,
     CONF_WORKDAY_ENTITY,
@@ -809,6 +810,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             probe_at_top=parameters[CONF_PROBE_POSITION] != PROBE_SHEATH,
             usable_factor_default=float(parameters[CONF_USABLE_FACTOR_DEFAULT]),
             probe_volume_below=float(parameters[CONF_PROBE_VOLUME_BELOW]) / 100,
+            useful_margin=float(parameters[CONF_USEFUL_TEMPERATURE_MARGIN]),
         )
 
     @property
@@ -1272,11 +1274,16 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
                 appointment,
                 usage.get(appointment.id),
                 volume_l=params.volume_l,
-                comfort_temperature=tank.useful_floor_temperature,
+                comfort_temperature=tank.mains_temperature
+                if tank.stratified
+                else tank.useful_floor_temperature,
                 shower_temperature=params.shower_temperature,
                 mains_temperature=tank.mains_temperature,
                 usable_factor=tank.usable_factor,
                 max_temperature=tank.cutoff_temperature,
+                minimum_temperature=params.useful_threshold + tank.margin_temperature
+                if tank.stratified
+                else None,
             )
             for appointment in self.appointments
         }

@@ -132,6 +132,9 @@ CONF_CUTOFF_CALIBRATION_DAYS: Final = "cutoff_calibration_days"
 CONF_USABLE_FACTOR_DEFAULT: Final = "usable_factor_default"
 # Share of the volume below a probe in the thermostat's sheath (%).
 CONF_PROBE_VOLUME_BELOW: Final = "probe_volume_below"
+# Stratified tank: useful layers at least this much above the shower
+# temperature (°C; the pipe loses some on the way).
+CONF_USEFUL_TEMPERATURE_MARGIN: Final = "useful_temperature_margin"
 # Day of the month the billing period starts (1: the calendar month).
 CONF_BILLING_DAY: Final = "billing_day"
 # Factor applied to the computed energy term for the compensation cap (the
@@ -151,6 +154,7 @@ ADVANCED_PARAMETERS: Final = (
     "cutoff_calibration_days",
     "usable_factor_default",
     "probe_volume_below",
+    "useful_temperature_margin",
     "billing_day",
     "energy_term_factor",
 )
@@ -174,6 +178,7 @@ DEFAULT_CUTOFF_CALIBRATION_DAYS: Final = 7
 DEFAULT_BOOST_AS_SHORTAGE: Final = False
 DEFAULT_USABLE_FACTOR_DEFAULT: Final = 0.85
 DEFAULT_PROBE_VOLUME_BELOW: Final = 30  # %
+DEFAULT_USEFUL_TEMPERATURE_MARGIN: Final = 2.0  # °C
 DEFAULT_BILLING_DAY: Final = 1
 DEFAULT_ENERGY_TERM_FACTOR: Final = 1.0
 
@@ -193,6 +198,7 @@ DEFAULT_PARAMETERS: Final = {
     CONF_BOOST_AS_SHORTAGE: DEFAULT_BOOST_AS_SHORTAGE,
     CONF_USABLE_FACTOR_DEFAULT: DEFAULT_USABLE_FACTOR_DEFAULT,
     CONF_PROBE_VOLUME_BELOW: DEFAULT_PROBE_VOLUME_BELOW,
+    CONF_USEFUL_TEMPERATURE_MARGIN: DEFAULT_USEFUL_TEMPERATURE_MARGIN,
     CONF_BILLING_DAY: DEFAULT_BILLING_DAY,
     CONF_ENERGY_TERM_FACTOR: DEFAULT_ENERGY_TERM_FACTOR,
 }

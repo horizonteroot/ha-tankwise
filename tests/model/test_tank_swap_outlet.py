@@ -19,6 +19,7 @@ from tankwise_model.replay import (
 from tankwise_model.tank import (
     DEFAULT_USABLE_FACTOR,
     MIN_OUTLET_USABLE_SAMPLES,
+    MIN_USABLE_FACTOR,
     OUTLET_USABLE_FORMAT,
     REASON_TANK_RESET,
     WATER_HEAT_CAPACITY_KWH_PER_L_K,
@@ -65,6 +66,7 @@ class _Feed:
         self.volume = 1000.0
         self.probe = probe
         self.flow_start: datetime | None = None
+        self.power = 0.0  # W of the heater
         self.state = self._sample((), ())
 
     def _sample(self, outlet, meter):
@@ -72,7 +74,7 @@ class _Feed:
             TankSample(
                 timestamp=self.time,
                 temperature=self.probe,
-                power=0.0,
+                power=self.power,
                 energy=10.0,
                 hot_water_volume=self.volume,
                 meter_configured=True,
@@ -163,8 +165,13 @@ def test_each_litre_at_its_own_temperature() -> None:
     assert draw.min_temperature == 45.0
 
 
+def _served(liters: float, outlet: float) -> float:
+    """Shower litres given by ``liters`` at ``outlet``."""
+    return liters * (outlet - MAINS) / (PARAMS.shower_temperature - MAINS)
+
+
 def test_k_use_is_learned_from_the_outlet() -> None:
-    """Useful litres until the outlet fell below the shower temperature."""
+    """Shower litres served above comfort until the outlet fell (0.16.4)."""
     feed = _Feed(probe=50.0)
     start = feed.model.as_dict()["equivalent_temperature"]
 
@@ -178,7 +185,10 @@ def test_k_use_is_learned_from_the_outlet() -> None:
     feed.rest(5)
     span = PARAMS.shower_temperature - MAINS
     predicted = PARAMS.volume_l * (start - PARAMS.comfort_min_temperature) / span
-    assert feed.model.outlet_usable_samples == [pytest.approx(29 / predicted)]
+    # 29 L at 50 °C (the first one was the pipe's water), then cold.
+    assert feed.model.outlet_usable_samples == [
+        pytest.approx(_served(29, 50.0) / predicted)
+    ]
     # One sample is not used yet: the default until there are three.
     assert feed.state.usable_samples == 0
     assert feed.state.usable_factor == DEFAULT_USABLE_FACTOR
@@ -240,8 +250,12 @@ def test_tiny_draw_with_lukewarm_pipe_teaches_nothing() -> None:
     assert feed.model.outlet_usable_samples == []
 
 
-def test_outlet_never_stably_hot_teaches_nothing() -> None:
-    """A large draw whose outlet only touches the shower temperature."""
+def test_outlet_barely_above_comfort_is_a_low_sample() -> None:
+    """A large draw whose outlet only touches 41 °C for 2 L, then 35 °C.
+
+    0.16.4: it served 2 L above comfort out of the 7.5 L the model held: a
+    real shortage, k_use far below (clamped to its minimum).
+    """
 
     def outlet(seconds: float) -> float:
         return 41.0 if 20 <= seconds < 40 else 35.0
@@ -250,7 +264,7 @@ def test_outlet_never_stably_hot_teaches_nothing() -> None:
     for _ in range(6):
         feed.minute(6, outlet)
     feed.rest(10)
-    assert feed.model.outlet_usable_samples == []
+    assert feed.model.outlet_usable_samples == [MIN_USABLE_FACTOR]
 
 
 def test_one_reading_below_is_not_a_fall() -> None:
@@ -270,7 +284,9 @@ def test_one_reading_below_is_not_a_fall() -> None:
     feed.rest(5)
     span = PARAMS.shower_temperature - MAINS
     predicted = PARAMS.volume_l * (start - PARAMS.comfort_min_temperature) / span
-    assert feed.model.outlet_usable_samples == [pytest.approx(29 / predicted)]
+    # 39 °C is still above comfort: 28 L at 50 °C and 1 L at 39 °C.
+    served = _served(28, 50.0) + _served(1, 39.0)
+    assert feed.model.outlet_usable_samples == [pytest.approx(served / predicted)]
 
 
 def test_outlet_k_use_of_the_old_criteria_is_forgotten() -> None:

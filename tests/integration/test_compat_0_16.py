@@ -1,10 +1,13 @@
 """An installation of 0.16.x loads unchanged: no migration and nothing lost.
 
-``tests/fixtures/compat_0_16_2`` holds a config entry with every input and an
-appointment, the store it saved (a model learned from the anonymised history
-export of 28/11 - 1/12: draws, cut-offs, outlet calibration, energy balance,
-demand profile) and its entity and service names, all written by 0.16.2 with
-``TANKWISE_WRITE_COMPAT=1``. The current code must load them as they are.
+``tests/fixtures/compat_0_16_2`` and ``compat_0_16_3`` hold a config entry
+with every input and an appointment, the store it saved (a model learned from
+the anonymised history export of 28/11 - 1/12: draws, cut-offs, outlet
+calibration, energy balance, demand profile) and its entity and service
+names, written by 0.16.2 and 0.16.3 with ``TANKWISE_WRITE_COMPAT=<folder>``.
+The current code must load them without a migration and keep everything they
+learned; the keys it adds (0.16.4: lower bounds of k_use, the margin after
+shortages, the basis of the outlet k_use samples) start empty.
 """
 
 from __future__ import annotations
@@ -30,16 +33,25 @@ from custom_components.tankwise.model.tank import TankModel
 
 from .conftest import set_input_states, set_optional_states
 
-FIXTURE = Path(__file__).parent.parent / "fixtures" / "compat_0_16_2"
+FIXTURES = Path(__file__).parent.parent / "fixtures"
+RELEASES = ("compat_0_16_2", "compat_0_16_3")
+FIXTURE = FIXTURES / os.environ.get("TANKWISE_WRITE_COMPAT", RELEASES[-1])
 NOW = datetime(2026, 12, 1, 20, 15, tzinfo=UTC)  # end of the export
-ENTRY_ID = "01KCOMPAT0162TANKWISE000000"
+ENTRY_ID = "01KCOMPAT0164TANKWISE000000"
+# Added to the stored tank by 0.16.4, with their values for an old store.
+NEW_TANK_KEYS = {
+    "outlet_usable_basis": 2,
+    "usable_bounds": [],
+    "margin": {"level": 0, "clean_uses": 0, "last_raise": None},
+    "mixing": {"samples": [], "last_rejection": None},
+}
 # Written again at every save from the live inputs (the time of the save, the
 # last sample, the plan of this minute...): not learned state.
 VOLATILE = {"saved", "control", "controller"}
 
 
-def _read(name: str) -> Any:
-    return json.loads((FIXTURE / name).read_text(encoding="utf-8"))
+def _read(name: str, release: str = RELEASES[-1]) -> Any:
+    return json.loads((FIXTURES / release / name).read_text(encoding="utf-8"))
 
 
 def _options() -> dict[str, Any]:
@@ -233,22 +245,18 @@ def _data() -> dict[str, Any]:
     return dict(REQUIRED_INPUT)
 
 
-@pytest.fixture
-def saved(hass_storage: dict[str, Any]) -> dict[str, Any]:
-    """The store of 0.16.2, in place before Home Assistant starts."""
-    stored = _read("store.json")
-    hass_storage[stored["key"]] = json.loads(json.dumps(stored))
-    return stored
-
-
-async def test_entry_and_store_of_0_16_2_load_unchanged(
+@pytest.mark.parametrize("release", RELEASES)
+async def test_entry_and_store_of_0_16_load_unchanged(
     hass: HomeAssistant,
     hass_storage: dict[str, Any],
     freezer: FrozenDateTimeFactory,
-    saved: dict[str, Any],
     entity_registry_enabled_by_default: None,
+    release: str,
 ) -> None:
-    config = _read("config_entry.json")
+    # The store, in place before Home Assistant starts.
+    saved = _read("store.json", release)
+    hass_storage[saved["key"]] = json.loads(json.dumps(saved))
+    config = _read("config_entry.json", release)
     freezer.move_to(NOW)
     entry = MockConfigEntry(**config)
     await _start(hass, entry)
@@ -276,9 +284,14 @@ async def test_entry_and_store_of_0_16_2_load_unchanged(
     coordinator = entry.runtime_data
     assert coordinator._unreadable == {}
 
-    # What was learned is all there: each section reads back as it was saved.
+    # What was learned is all there: each section reads back as it was saved,
+    # with only the keys of 0.16.4 added (empty).
     data = saved["data"]
-    assert TankModel.from_dict(data["tank"], volume_l=80.0).as_dict() == data["tank"]
+    reread = TankModel.from_dict(data["tank"], volume_l=80.0).as_dict()
+    assert {key: reread[key] for key in data["tank"]} == data["tank"]
+    assert {key: reread[key] for key in set(reread) - set(data["tank"])} == (
+        NEW_TANK_KEYS
+    )
     demand = DemandModel.from_dict(data["demand"], coordinator.demand.tz)
     assert demand.as_dict() == data["demand"]
     model = coordinator.model
@@ -312,5 +325,14 @@ async def test_entry_and_store_of_0_16_2_load_unchanged(
     for key in set(data) - VOLATILE - {"tank"}:
         assert again["data"][key] == data[key], key
 
+    # Calibrated and learned: UA (energy balance), cut-off, outlet gain,
+    # demand profile.
+    stored = data["tank"]
+    assert model.as_dict()["ua"] == stored["ua"]
+    assert model.as_dict()["cutoff_samples"] == stored["cutoff_samples"]
+    assert model.outlet_calibration.as_dict() == stored["outlet_calibration"]
+    assert model.outlet_calibration.calibrated
+    assert len(coordinator.demand.observations) == len(data["demand"]["observations"])
+
     # The same entities, unique IDs, device and services.
-    assert _names(hass, entry) == _read("names.json")
+    assert _names(hass, entry) == _read("names.json", release)

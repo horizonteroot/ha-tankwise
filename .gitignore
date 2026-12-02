@@ -44,4 +44,5 @@ tests/fixtures/history_*/
 !tests/fixtures/history_2026-11-10_2026-11-20/
 !tests/fixtures/history_2026-11-28_2026-12-01/
 !tests/fixtures/history_2026-11-29_2026-12-01_excerpt/
+!tests/fixtures/history_2026-11-28_2026-12-02/
 tests/fixtures/*.csv

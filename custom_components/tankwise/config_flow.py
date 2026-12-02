@@ -105,6 +105,7 @@ from .const import (
     CONF_SOLAR_FORECAST_ENTRIES,
     CONF_TEMPERATURE_SENSOR,
     CONF_USABLE_FACTOR_DEFAULT,
+    CONF_USEFUL_TEMPERATURE_MARGIN,
     CONF_VOLUME,
     CONF_WATER_REGION,
     CONF_WORKDAY_ENTITY,
@@ -351,6 +352,9 @@ PARAMETERS_SCHEMA = vol.Schema(
                     ),
                     vol.Required(CONF_PROBE_VOLUME_BELOW): _number_selector(
                         0, 90, 5, PERCENTAGE
+                    ),
+                    vol.Required(CONF_USEFUL_TEMPERATURE_MARGIN): _number_selector(
+                        0, 10, 0.5, UnitOfTemperature.CELSIUS
                     ),
                     vol.Required(CONF_BILLING_DAY): NumberSelector(
                         NumberSelectorConfig(

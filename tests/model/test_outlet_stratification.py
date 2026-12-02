@@ -20,7 +20,7 @@ from tankwise_model.tank import (
     TankModel,
 )
 
-from .test_tank_swap_outlet import MAINS, PARAMS, SHEATH, START, _Feed, _pipe_then
+from .test_tank_swap_outlet import PARAMS, SHEATH, START, _Feed, _pipe_then
 
 HINT = [(60.0, 1.5)] * 3  # sheath probe falling 1.5 times a mixed tank's
 
@@ -61,7 +61,10 @@ def test_a_stratified_tank_is_measured_at_the_outlet() -> None:
     assert state.outlet_stratification_margin >= OUTLET_STRATIFIED_MARGIN
     assert state.stratified
     assert state.stratification_basis == STRATIFICATION_BASIS_OUTLET
-    assert state.useful_floor_temperature == pytest.approx(MAINS)
+    # Its layers above the shower temperature plus its margin are useful.
+    assert state.useful_floor_temperature == pytest.approx(SHEATH.useful_threshold)
+    assert state.top_temperature is not None
+    assert state.top_temperature > state.equivalent_temperature
 
 
 def test_a_mixed_tank_is_measured_at_the_outlet() -> None:

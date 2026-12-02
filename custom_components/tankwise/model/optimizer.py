@@ -13,7 +13,11 @@ night heating costs when the injection price is high.
 * Cost: ``grid · purchase price + solar · surplus value``; the energy left at
   the end is valued at the median night purchase price, so the plan does not
   empty the tank at the end of the horizon.
-* Comfort (useful energy ``k_use · (E - E_comfort)``):
+* Comfort (useful energy ``k_use · (E - E_comfort)``; in a stratified tank
+  the useful litres of its layers above the comfort temperature, see
+  :mod:`.profile`, with the hot layer's excess over the mean fading at rest
+  along the horizon; the margin after recent shortages is added to every
+  requirement):
   - outside appointment blocks, at the start of each slot with demand the
     useful energy must cover that demand plus the reserve, unless the demand
     expected until a cheaper slot (or one with surplus) is below the reserve:
@@ -41,6 +45,11 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 import math
 
+from .profile import (
+    TOP_MIXING_TAU,
+    uniform_mean_for,
+    useful_liters as profile_useful_liters,
+)
 from .tank import WATER_HEAT_CAPACITY_KWH_PER_L_K
 
 ENERGY_STEP_KWH = 0.05
@@ -115,6 +124,18 @@ class PlanInput:
     # Slots already heated from the grid in a row before ``start``: the
     # two-hour limit counts them.
     initial_run_slots: int = 0
+    # Stratified tank (0.16.4): the useful litres are those of the layers
+    # above ``comfort_min_temperature``; the water at the top is now this
+    # much above the mean (it fades at rest). ``comfort_temperature`` is then
+    # the mains water (the energy floor).
+    stratified: bool = False
+    comfort_min_temperature: float | None = None
+    top_excess: float = 0.0
+    # Litres added to every requirement after recent shortages.
+    margin_liters: float = 0.0
+    # Time constant of the mixing of the hot layer at rest (h; None: the
+    # initial value).
+    mixing_tau_hours: float | None = None
 
     @property
     def slots(self) -> int:
@@ -309,6 +330,21 @@ class _Model:
             capacity * (data.max_temperature - data.mains_temperature),
         )
         self.e_comfort = capacity * (data.comfort_temperature - data.mains_temperature)
+        self.span = data.shower_temperature - data.mains_temperature
+        self.liter_kwh = WATER_HEAT_CAPACITY_KWH_PER_L_K * max(self.span, 0.0)
+        self.margin_kwh = data.margin_liters * self.liter_kwh
+        self.stratified = data.stratified and self.span > 0
+        self.comfort_min = (
+            data.comfort_min_temperature
+            if data.comfort_min_temperature is not None
+            else data.comfort_temperature
+        )
+        tau_hours = data.mixing_tau_hours or TOP_MIXING_TAU.total_seconds() / 3600
+        tau_slots = tau_hours * 60 / data.slot_minutes
+        self.top_excess = [
+            max(0.0, data.top_excess) * math.exp(-slot / tau_slots)
+            for slot in range(max(data.slots, 1))
+        ]
         self.states = math.ceil((self.e_max - self.e_floor) / ENERGY_STEP_KWH) + 1
         self.grid_slot_kwh = data.heater_power_w / 1000 * data.slot_minutes / 60
         self.hours = data.slot_minutes / 60
@@ -383,16 +419,74 @@ class _Model:
     def temperature(self, energy: float) -> float:
         return self.data.mains_temperature + energy / self.capacity
 
-    def useful_liters(self, energy: float) -> float:
-        span = self.data.shower_temperature - self.data.mains_temperature
+    def useful_liters(self, energy: float, slot: int = 0) -> float:
+        span = self.span
         if span <= 0:
             return 0.0
+        if self.stratified:
+            mean = self.temperature(energy)
+            excess = self.top_excess[min(max(slot, 0), len(self.top_excess) - 1)]
+            data = self.data
+            return self.k_use * profile_useful_liters(
+                data.volume_l,
+                mean,
+                mean + excess,
+                data.mains_temperature,
+                self.comfort_min,
+                data.shower_temperature,
+            )
         useful = max(0.0, self.k_use * (energy - self.e_comfort))
         return useful / (WATER_HEAT_CAPACITY_KWH_PER_L_K * span)
 
+    def energy_for(self, draw_kwh: float, slot: int) -> float:
+        """Energy needed at a slot to deliver ``draw_kwh`` of useful water.
+
+        Beyond a full tank: what a uniform tank would need (above ``e_max``).
+        """
+        if not self.stratified:
+            return self.e_comfort + draw_kwh / self.k_use
+        liters = draw_kwh / self.liter_kwh
+        if liters <= 0:
+            return self.e_floor
+        if self.useful_liters(self.e_max, slot) < liters:
+            data = self.data
+            mean = uniform_mean_for(
+                liters,
+                volume_l=data.volume_l,
+                mains=data.mains_temperature,
+                threshold=self.comfort_min,
+                shower=data.shower_temperature,
+                usable_factor=self.k_use,
+            )
+            return max(
+                self.e_max + ENERGY_STEP_KWH,
+                self.capacity * (mean - data.mains_temperature),
+            )
+        low, high = self.e_floor, self.e_max
+        if self.useful_liters(low, slot) >= liters:
+            return low
+        for _ in range(30):
+            middle = (low + high) / 2
+            if self.useful_liters(middle, slot) >= liters:
+                high = middle
+            else:
+                low = middle
+        return high
+
+    def missing(self, draw_kwh: float, energy: float, slot: int) -> float:
+        """Useful energy (draw kWh) missing at a slot to deliver ``draw_kwh``."""
+        if not self.stratified:
+            return max(0.0, self.e_comfort + draw_kwh / self.k_use - energy) * (
+                self.k_use
+            )
+        have = self.useful_liters(energy, slot) * self.liter_kwh
+        return max(0.0, draw_kwh - have)
+
     def block_target(self, block: Block) -> tuple[float, float]:
         """Return (energy needed, energy reachable target) at a block start."""
-        needed = self.e_comfort + block.required_kwh / self.k_use
+        needed = self.energy_for(
+            block.required_kwh + self.margin_kwh, max(block.first, 0)
+        )
         return needed, min(needed, self.e_max)
 
     def options(self, slot: int, energy: float) -> list[tuple[float, bool, bool]]:
@@ -409,7 +503,7 @@ class _Model:
         elif not data.rescue:
             grid_choices = [(0.0, False)]
         else:
-            needed = self.e_comfort + self.remaining[slot] / self.k_use - energy
+            needed = self.energy_for(self.remaining[slot], slot) - energy
             grid_choices = [(0.0, False)]
             if needed > 0:
                 grid_choices.append(
@@ -445,10 +539,13 @@ class _Model:
         shortfall = 0.0
         block = self.block_of[slot]
         if slot in self.block_start:
-            needed, target = self.block_target(self.block_start[slot])
+            block_start = self.block_start[slot]
+            needed, target = self.block_target(block_start)
             if needed <= self.e_max:
                 # The block must be covered without reheating.
-                shortfall += max(0.0, needed - energy) * self.k_use
+                shortfall += self.missing(
+                    block_start.required_kwh + self.margin_kwh, energy, slot
+                )
             else:
                 # More than a full tank: arrive full, the rescue does the rest.
                 cost += TARGET_PENALTY * max(0.0, target - energy)
@@ -463,8 +560,9 @@ class _Model:
             # Inside a block (rescue counts): never below the comfort level.
             shortfall += max(0.0, self.e_comfort - nxt) * self.k_use
         elif demand > 0 and self.enforced[slot]:
-            required = self.e_comfort + (demand + data.reserve_kwh) / self.k_use
-            shortfall += max(0.0, required - energy) * self.k_use
+            shortfall += self.missing(
+                demand + data.reserve_kwh + self.margin_kwh, energy, slot
+            )
         cost += SHORTFALL_PENALTY * shortfall
         nxt = min(self.e_max, max(self.e_floor, nxt))
         return nxt, grid, solar, cost, shortfall
@@ -558,7 +656,7 @@ def _optimise(data: PlanInput) -> Plan:
                 solar_allowed=take_solar or model.solar[slot] == 0,
                 demand_kwh=model.demand[slot],
                 temperature=model.temperature(energy),
-                useful_liters=model.useful_liters(energy),
+                useful_liters=model.useful_liters(energy, slot),
                 cost=energy_cost,
                 rescue=rescue and grid_used > 0,
                 block=block.id if block else None,

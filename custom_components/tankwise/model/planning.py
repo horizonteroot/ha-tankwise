@@ -130,6 +130,11 @@ def build_plan_input(
     reserve_liters: float,
     rescue: bool,
     solar_kwh: Sequence[float] | None = None,
+    stratified: bool = False,
+    comfort_min_temperature: float | None = None,
+    top_excess: float = 0.0,
+    margin_liters: float = 0.0,
+    mixing_tau_hours: float | None = None,
 ) -> PlanInput | None:
     """Return the optimiser input, or None in ``off`` mode."""
     if mode is Mode.OFF:
@@ -182,4 +187,9 @@ def build_plan_input(
         terminal_price=prices.terminal_value(),
         allow_grid=not holiday,
         rescue=rescue,
+        stratified=stratified,
+        comfort_min_temperature=comfort_min_temperature,
+        top_excess=top_excess,
+        margin_liters=0.0 if away else margin_liters,
+        mixing_tau_hours=mixing_tau_hours,
     )

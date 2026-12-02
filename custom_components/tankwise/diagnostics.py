@@ -208,6 +208,22 @@ async def async_get_config_entry_diagnostics(
             if coordinator.model.tank_since
             else None,
             "outlet_usable_samples": coordinator.model.outlet_usable_samples,
+            # Draws that did not run out (lower bounds of k_use), and the
+            # plan's margin after shortages (0.16.4).
+            "usable_bounds": [
+                round(value, 3) for value in coordinator.model.usable_bounds
+            ],
+            "shortage_margin": coordinator.model.margin_state,
+            "mixing": {
+                "tau_hours": round(coordinator.model.mixing_tau_hours, 3),
+                "samples": [
+                    round(value, 3) for value in coordinator.model.mixing_samples
+                ],
+                "last_rejection": coordinator.model.last_mixing_rejection,
+            },
+            "top_temperature": None
+            if tank.top_temperature is None
+            else round(tank.top_temperature, 2),
             # Gain of the outlet probe against full tanks after cut-offs.
             "outlet_calibration": coordinator.model.outlet_calibration.report(),
         },

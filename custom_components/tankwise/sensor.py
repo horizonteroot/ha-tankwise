@@ -141,6 +141,10 @@ def _model_status_attributes(coordinator: TankWiseCoordinator) -> dict[str, Any]
             "loss_balance": len(coordinator.model.balance_samples),
             "capacity_factor": tank.capacity_samples,
             "usable_factor": tank.usable_samples,
+            # Draws that did not run out: lower bounds of k_use (0.16.4).
+            "usable_bounds": tank.usable_bounds,
+            # Mixing of the hot layer at rest, across quiet stretches.
+            "mixing": tank.mixing_samples,
             "stratification": tank.stratification_samples,
             "outlet_stratification": tank.outlet_stratification_samples,
             "profile_days": len(demand.observations),
@@ -153,6 +157,9 @@ def _model_status_attributes(coordinator: TankWiseCoordinator) -> dict[str, Any]
             "usable_factor": MIN_OUTLET_USABLE_SAMPLES,
             "profile_days": MIN_READY_DAYS,
         },
+        # Time constant of the mixing of the hot layer at rest (h): 6 until
+        # learned from the outlet across quiet stretches.
+        "mixing_tau_hours": round(tank.mixing_tau_hours, 2),
         # Rest windows not used for the heat losses, by reason, and the last.
         "loss_rejections": coordinator.model.loss_rejections,
         "last_loss_rejection": coordinator.model.last_loss_rejection,
@@ -374,9 +381,15 @@ SENSORS: tuple[TankWiseSensorDescription, ...] = (
             "usable_factor": round(coordinator.data.tank.usable_factor, 3),
             # Stratified: useful down to the mains water (times k_use).
             "stratified": coordinator.data.tank.stratified,
+            # Below it no water is useful (stratified: the layers above it).
             "useful_floor_temperature": round(
                 coordinator.data.tank.useful_floor_temperature, 1
             ),
+            # Water at the top (what leaves first), and the litres the plan
+            # adds to every requirement after recent shortages.
+            "top_temperature": _round(coordinator.data.tank.top_temperature, 1),
+            "shortage_margin_liters": coordinator.data.tank.margin_liters,
+            "shortage_margin_temperature": coordinator.data.tank.margin_temperature,
         },
     ),
     TankWiseSensorDescription(

@@ -141,7 +141,8 @@
               "probe_volume_below": "Volumen bajo la sonda",
               "billing_day": "Día de inicio del periodo de facturación",
               "energy_term_factor": "Factor del término de energía para el tope",
-              "usable_factor_default": "Factor de aprovechamiento por defecto"
+              "usable_factor_default": "Factor de aprovechamiento por defecto",
+              "useful_temperature_margin": "Margen del agua útil sobre la temperatura de ducha"
             },
             "data_description": {
               "rated_power": "Después se aprende del sensor de potencia.",
@@ -152,7 +153,8 @@
               "probe_volume_below": "Con la sonda en la vaina del termostato: parte del depósito que queda por debajo, que el agua fría llena antes de llegar a la sonda (aproximadamente los litros extraídos tras un llenado antes de que la sonda empiece a bajar). La temperatura media nunca se considera menor que esa parte a la temperatura de red y el resto a la de la sonda.",
               "billing_day": "Día del mes en que empieza el periodo de facturación de la luz (1: el mes natural). El tope de compensación automático suma la compensación y el término de energía desde ese día.",
               "energy_term_factor": "Multiplica el término de energía calculado con el precio de compra, para el tope de compensación. 1,0: el precio de compra completo. Si tu factura limita la compensación al término de energía sin peajes ni cargos, calíbralo con una factura: término de energía de la factura ÷ el atributo «Término de energía sin el factor» del sensor Término de energía del periodo, en el mismo periodo de facturación.",
-              "usable_factor_default": "Parte de la energía sobre el agua de red que se puede aprovechar mientras no se ha aprendido, con la sonda en la vaina del termostato (que no permite aprenderlo). Con la sonda arriba se usa 1,0 hasta aprenderlo."
+              "usable_factor_default": "Parte de la energía sobre el agua de red que se puede aprovechar mientras no se ha aprendido, con la sonda en la vaina del termostato (que no permite aprenderlo). Con la sonda arriba se usa 1,0 hasta aprenderlo.",
+              "useful_temperature_margin": "Con un depósito estratificado, solo cuentan como agua útil sus capas al menos este margen por encima de la temperatura de ducha (una capa más fría no puede dar una ducha a esa temperatura, y en la tubería se pierde algo). Las faltas siguen siendo la salida por debajo de la temperatura de confort."
             }
           }
         }

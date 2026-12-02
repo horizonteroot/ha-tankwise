@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from tankwise_model.optimizer import Block, PlanInput, optimise
+from tankwise_model.profile import useful_liters
 from tankwise_model.tank import (
     MIN_STRATIFICATION_SAMPLES,
     STRATIFIED_MAX_RATIO,
@@ -72,20 +73,32 @@ def _state(model: TankModel):
 LEARNED = [(68.0 - index % 5, 0.45 + 0.01 * (index % 4)) for index in range(15)]
 
 
-def test_stratified_tank_counts_the_energy_above_the_mains_water() -> None:
+def test_stratified_tank_counts_its_layers_above_comfort() -> None:
     state = _state(_model(LEARNED))
     assert state.stratified
-    assert state.useful_floor_temperature == PARAMS.mains_temperature
+    # 0.16.4: no water below the shower temperature plus its margin is useful.
+    assert state.useful_floor_temperature == PARAMS.useful_threshold
     # Same energy as before: the mixed temperature is not changed.
     assert state.equivalent_temperature == pytest.approx(MIXED, abs=0.05)
     assert state.liters_theoretical == pytest.approx(116, abs=1)
-    # k_use x energy above the mains water, in litres at 40 °C.
-    assert 95 <= state.liters_available <= 105
-    assert state.liters_available == pytest.approx(
-        USABLE * state.liters_theoretical, rel=1e-3
+    # k_use x the layers of the profile above 38 °C, in litres at 40 °C: the
+    # top at the probe, linear down to a bottom at about 30 °C (the water
+    # between 30 and 38 °C no longer counts; it was 99 L).
+    assert state.top_temperature == pytest.approx(PROBE, abs=1.0)
+    layered = useful_liters(
+        PARAMS.volume_l,
+        state.equivalent_temperature,
+        state.top_temperature,
+        PARAMS.mains_temperature,
+        PARAMS.useful_threshold,
+        PARAMS.shower_temperature,
     )
+    assert state.liters_available == pytest.approx(USABLE * layered, rel=1e-6)
+    assert 70 <= state.liters_available <= 90
+    assert state.liters_available < USABLE * state.liters_theoretical
+    span = PARAMS.shower_temperature - PARAMS.mains_temperature
     assert state.useful_energy_kwh == pytest.approx(
-        USABLE * state.stored_energy_kwh, rel=1e-3
+        state.liters_available * 0.001163 * span, rel=1e-6
     )
     # The hot layer, consistent with the probe.
     assert state.outlet_temperature == pytest.approx(PROBE, abs=1.0)
@@ -163,7 +176,9 @@ def _liters_kwh(liters: float) -> float:
     return liters * 0.001163 * (PARAMS.shower_temperature - PARAMS.mains_temperature)
 
 
-def _plan_input(floor: float) -> PlanInput:
+def _plan_input(
+    floor: float, stratified: bool = False, excess: float = 0.0
+) -> PlanInput:
     demand = [0.0] * SLOTS
     for (day, clock), kwh in FORECAST.items():
         demand[_index(day, clock)] = kwh
@@ -198,6 +213,9 @@ def _plan_input(floor: float) -> PlanInput:
         demand_kwh=demand,
         blocks=blocks,
         reserve_kwh=_liters_kwh(10),
+        stratified=stratified,
+        comfort_min_temperature=PARAMS.comfort_min_temperature,
+        top_excess=excess,
     )
 
 
@@ -214,7 +232,15 @@ def test_mixed_comfort_limit_heats_from_the_grid_tonight() -> None:
 
 def test_stratified_tank_needs_no_grid_heating_tonight() -> None:
     state = _state(_model(LEARNED))
-    plan = optimise(_plan_input(state.useful_floor_temperature))
+    # As the planner builds it: the mains water as the energy floor, the
+    # useful litres from the layers above comfort (0.16.4).
+    plan = optimise(
+        _plan_input(
+            PARAMS.mains_temperature,
+            stratified=True,
+            excess=state.top_temperature - state.equivalent_temperature,
+        )
+    )
     midnight = _index(1, "00:00")
     assert sum(slot.grid_kwh for slot in plan.slots[:midnight]) == 0
     assert not plan.at_risk
@@ -227,13 +253,15 @@ def test_appointment_needs_the_mixed_temperature_of_its_useful_energy() -> None:
     from tankwise_model.appointments import required_temperature
 
     state = _state(_model(LEARNED))
+    assert state.stratified
     stratified = required_temperature(
         108.7,
         volume_l=100,
-        comfort_temperature=state.useful_floor_temperature,
+        comfort_temperature=PARAMS.mains_temperature,
         shower_temperature=40,
         mains_temperature=13.5,
         usable_factor=USABLE,
+        minimum_temperature=PARAMS.comfort_min_temperature,
     )
     assert stratified == pytest.approx(13.5 + 108.7 * 26.5 / (100 * USABLE))
     assert stratified < 46  # was 70.3 °C, above the cut-off, with 38 °C

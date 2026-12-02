@@ -350,8 +350,11 @@ class Planner:
             volume_l=params.volume_l,
             mains_temperature=tank.mains_temperature,
             ambient_temperature=ambient,
-            # Stratified tank: the energy is useful down to the mains water.
-            comfort_temperature=tank.useful_floor_temperature,
+            # Stratified tank: the energy floor is the mains water, and the
+            # useful litres are those of the layers above comfort.
+            comfort_temperature=tank.mains_temperature
+            if tank.stratified
+            else tank.useful_floor_temperature,
             shower_temperature=params.shower_temperature,
             max_temperature=min(
                 tank.cutoff_temperature,
@@ -369,6 +372,17 @@ class Planner:
             reserve_liters=coordinator.settings[SETTING_RESERVE_LITERS],
             rescue=bool(coordinator.parameters[CONF_RESCUE]),
             solar_kwh=self.expected_surplus(start, tank.heater_power_w),
+            stratified=tank.stratified,
+            # The useful layers: above the shower temperature plus its margin,
+            # and after shortages hotter still.
+            comfort_min_temperature=params.useful_threshold + tank.margin_temperature,
+            top_excess=(
+                tank.top_temperature - tank.equivalent_temperature
+                if tank.top_temperature is not None
+                else 0.0
+            ),
+            margin_liters=tank.margin_liters,
+            mixing_tau_hours=tank.mixing_tau_hours,
         )
         if data is None:
             self.plan = None
