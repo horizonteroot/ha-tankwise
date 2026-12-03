@@ -135,6 +135,7 @@ def build_plan_input(
     top_excess: float = 0.0,
     margin_liters: float = 0.0,
     mixing_tau_hours: float | None = None,
+    rescue_margin_liters: float = 0.0,
 ) -> PlanInput | None:
     """Return the optimiser input, or None in ``off`` mode."""
     if mode is Mode.OFF:
@@ -192,4 +193,9 @@ def build_plan_input(
         top_excess=top_excess,
         margin_liters=0.0 if away else margin_liters,
         mixing_tau_hours=mixing_tau_hours,
+        rescue_margin_kwh=0.0
+        if away
+        else energy_from_liters(
+            rescue_margin_liters, shower_temperature, mains_temperature
+        ),
     )

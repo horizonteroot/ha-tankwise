@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -333,3 +334,95 @@ async def test_anti_legionella_is_planned_when_due(
     await coordinator.async_set_anti_legionella(False)
     await hass.async_block_till_done()
     assert hass.states.get(sensor).attributes["planned_at"] is None
+
+
+RESERVED = "sensor.solarsplit_reserved_surplus"
+
+
+def _reserved(watts: float) -> dict[str, Any]:
+    """SolarSplit's Reserved surplus: ``watts`` from 10:00 to 15:00, heater urgent."""
+    hours = {f"{DAY}T{hour:02d}:00:00+01:00": watts for hour in range(10, 15)}
+    return {"hours": {}, "hours_if_not_urgent": hours, "reference_urgent": True}
+
+
+async def test_reserved_surplus_is_subtracted_and_priority_asked_when_needed(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The pool pump takes 2 kW of the sun: the plan does not count on it.
+
+    If the plan is at risk without that sun, SolarSplit's priority (on while
+    the plan is at risk) gives it back: the plan counts on the whole surplus
+    and keeps the risk flag on, with the reason ``solar_priority``.
+    """
+    from custom_components.tankwise import planner as planner_module
+    from custom_components.tankwise.const import CONF_RESERVED_SURPLUS_ENTITY
+
+    freezer.move_to(f"{DAY} 10:05:00+01:00")
+    hass.states.async_set(RESERVED, "2000", _reserved(2000.0))
+    entry = MockConfigEntry(
+        domain=mock_entry.domain,
+        title=mock_entry.title,
+        unique_id=mock_entry.unique_id,
+        version=mock_entry.version,
+        minor_version=mock_entry.minor_version,
+        data=dict(mock_entry.data),
+        options={**mock_entry.options, CONF_RESERVED_SURPLUS_ENTITY: RESERVED},
+    )
+    real = planner_module.optimise
+    full_sun: list[float] = []
+
+    def optimise(data):
+        plan = real(data)
+        if full_sun and sum(data.solar_kwh or []) < full_sun[0] - 1e-6:
+            # Without the reserved sun the evening would be short.
+            plan.slots[-1] = replace(plan.slots[-1], shortfall_kwh=1.0)
+        return plan
+
+    monkeypatch.setattr(planner_module, "optimise", optimise)
+    await _setup(hass, entry, injection=_hourly(0.02), buy=_hourly(0.20))
+    coordinator = entry.runtime_data
+    planner = coordinator.planner
+    start = planner.plan.slots[0].start
+    power = coordinator.data.tank.heater_power_w
+    whole = sum(planner.expected_surplus(start, power))
+    left = sum(planner.expected_surplus(start, power, planner.reserved_surplus))
+    assert len(planner.reserved_surplus) == 5
+    assert left < whole - 1.0
+    # Not at risk yet (the fake only bites from now): the reduced sun is planned.
+    assert sum(slot.solar_kwh for slot in planner.plan.slots) <= left + 1e-6
+    assert not planner.solar_priority
+
+    full_sun.append(whole)
+    await coordinator.async_replan("test")
+    await hass.async_block_till_done()
+    assert planner.solar_priority
+    assert not planner.plan.at_risk
+    risk = hass.states.get("binary_sensor.tankwise_plan_at_risk")
+    assert risk.state == "on" and risk.attributes["reasons"] == ["solar_priority"]
+    assert hass.states.get("sensor.tankwise_plan").attributes["solar_priority"]
+
+    # The pump's minimum is met: nothing reserved, no priority needed.
+    hass.states.async_set(RESERVED, "0", {"hours": {}, "hours_if_not_urgent": {}})
+    freezer.tick(timedelta(minutes=1))
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert planner.reserved_surplus == {}
+    assert planner.plan_reason == "reserved_surplus"
+    assert not planner.solar_priority
+    assert hass.states.get("binary_sensor.tankwise_plan_at_risk").state == "off"
+
+
+async def test_anti_legionella_attributes_name_the_probe(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    freezer.move_to(f"{DAY} 09:05:00+01:00")
+    await _setup(hass, mock_entry, injection=_hourly(0.02), buy=_hourly(0.20))
+    attributes = hass.states.get("sensor.tankwise_last_anti_legionella").attributes
+    assert attributes["temperature_source"] == "probe"
+    assert attributes["probe_entity"] == mock_entry.data["temperature_sensor"]
+    assert attributes["last_period"] is None and attributes["current_period"] is None

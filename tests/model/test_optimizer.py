@@ -158,7 +158,9 @@ def test_block_beyond_a_full_tank_fills_up_and_rescues() -> None:
     [block] = plan.blocks
     assert block.required_temperature > 68
     assert block.predicted_temperature == pytest.approx(68.0, abs=0.6)
-    assert 0 < block.rescue_kwh <= 4.2 - 0.1163 * 30 + 0.2
+    # The deficit (4.2 kWh less a full tank from comfort), the losses inside
+    # the block and quarters of a slot: never a full tank.
+    assert 0 < block.rescue_kwh <= 4.2 - 0.1163 * 30 + 0.35
     assert not block.at_risk and not plan.at_risk
     rescue_slots = [index for index, slot in enumerate(plan.slots) if slot.rescue]
     assert rescue_slots
@@ -385,3 +387,108 @@ def test_risk_inside_a_block_names_the_appointment() -> None:
     assert plan.at_risk and risks
     assert {risk.kind for risk in risks} == {"appointment"}
     assert risks[0].block == "Afternoon"
+
+
+# ---------------------------------------------------------------------------
+# Rescues: the energy missing, at the cheapest time that arrives (0.16.5)
+# ---------------------------------------------------------------------------
+
+NOON = START.replace(hour=12)
+
+
+def _afternoon(**changes) -> PlanInput:
+    """12:00 to 24:00: 0.30 €/kWh, 0.20 at 14:00, 0.38 at 21:00; night at 0.10."""
+    slots = 48
+    buy = [0.30] * slots
+    buy[8:12] = [0.20] * 4  # 14:00-15:00
+    buy[36:40] = [0.38] * 4  # 21:00-22:00
+    values = {
+        "start": NOON,
+        "buy": buy,
+        "surplus_value": [0.10] * slots,
+        "demand_kwh": [0.0] * slots,
+        "terminal_price": 0.10,
+    }
+    return _input(**(values | changes))
+
+
+def test_a_small_risk_is_covered_ahead_in_the_cheap_hour() -> None:
+    """11 L missing at 22:00: about 0.4 kWh at 14:00, not 2 kWh at 21:00."""
+    demand = [0.0] * 48
+    demand[40] = 0.6  # 22:00
+    plan = optimise(_afternoon(initial_temperature=42.0, demand_kwh=demand))
+    # Without heating: useful energy at 22:00 about 0.25 kWh for 0.6 (11 L short).
+    early = _grid_between(plan, 8, 12)
+    assert 0.3 <= early <= 0.6
+    assert _grid_between(plan, 36, 40) == 0
+    assert plan.grid_kwh == pytest.approx(early)
+    assert not plan.at_risk
+
+
+def test_the_slot_after_a_block_can_be_covered() -> None:
+    """The first slot after a block that empties the tank needs its reserve.
+
+    Before 0.16.5 a block only allowed the rescue of its own demand, so the
+    slot after it was at risk whatever the plan did.
+    """
+    demand = [0.0] * 48
+    for index in range(28, 40):  # 19:00-22:00 showers
+        demand[index] = 0.25
+    demand[40] = 0.1  # 22:00
+    block = Block("evening", "Evening", 28, 40, minimum_kwh=0, demand_kwh=3.0)
+    plan = optimise(
+        _afternoon(
+            initial_temperature=60.0,
+            demand_kwh=demand,
+            blocks=[block],
+            reserve_kwh=0.3,
+        )
+    )
+    assert not plan.at_risk
+    # The block arrives with what it needs; the extra is the 22:00 slot's.
+    assert plan.grid_kwh <= 1.0
+
+
+def test_a_block_beyond_a_full_tank_reports_the_litres_that_do_not_fit() -> None:
+    plan = optimise(_input(blocks=[_evening_block(4.2)]))
+    [block] = plan.blocks
+    assert block.insufficient_capacity
+    # 4.2 kWh at 40 °C from 14 °C mains: 139 L; a full tank at 68 °C: 115 L.
+    assert block.required_liters == pytest.approx(4.2 / (0.001163 * 26), rel=1e-3)
+    assert block.capacity_short_liters == pytest.approx(
+        block.required_liters - block.full_liters
+    )
+    assert block.capacity_short_liters == pytest.approx(23.5, abs=0.5)
+    plan = optimise(_input(blocks=[_evening_block(3.0)]))
+    assert plan.blocks[0].capacity_short_liters == 0
+    assert not plan.blocks[0].insufficient_capacity
+
+
+def test_the_rescue_margin_adds_little() -> None:
+    base = optimise(_input(blocks=[_evening_block(4.2)]))
+    margin = optimise(_input(blocks=[_evening_block(4.2)], rescue_margin_kwh=0.15))
+    assert not margin.at_risk
+    assert base.blocks[0].rescue_kwh <= margin.blocks[0].rescue_kwh
+    assert margin.blocks[0].rescue_kwh <= base.blocks[0].rescue_kwh + 0.4
+
+
+def _stratified(**changes) -> PlanInput:
+    """A stratified tank: the energy floor is the mains water."""
+    return _input(
+        stratified=True,
+        comfort_temperature=14.0,
+        comfort_min_temperature=42.0,
+        **changes,
+    )
+
+
+def test_a_stratified_tank_emptied_inside_a_block_is_reheated() -> None:
+    """A stratified block beyond a full tank: reheated between the draws."""
+    # Inside a block a full stratified tank gives down to 25 °C: 165 L (5 kWh).
+    # 6 kWh need a rescue between the draws.
+    plan = optimise(_stratified(blocks=[_evening_block(6.0)]))
+    assert plan.blocks[0].insufficient_capacity
+    assert plan.blocks[0].rescue_kwh > 0
+    assert not plan.at_risk
+    strict = optimise(_stratified(blocks=[_evening_block(6.0)], rescue=False))
+    assert strict.at_risk

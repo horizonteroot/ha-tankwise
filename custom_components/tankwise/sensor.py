@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -26,7 +27,7 @@ from homeassistant.helpers.typing import StateType
 from homeassistant.util import dt as dt_util
 
 from .bootstrap import BootstrapStatus
-from .const import CONF_AMBIENT_TEMPERATURE
+from .const import CONF_AMBIENT_TEMPERATURE, CONF_TEMPERATURE_SENSOR, SHORTAGE_WINDOW
 from .coordinator import TankWiseConfigEntry, TankWiseCoordinator, TankWiseData
 from .diagnostics import risk_report
 from .entity import AppointmentEntity, TankWiseEntity
@@ -248,9 +249,103 @@ def _plan_attributes(coordinator: TankWiseCoordinator) -> dict[str, Any]:
                 "required_temperature": round(block.required_temperature, 1),
                 "predicted_temperature": round(block.predicted_temperature, 1),
                 "at_risk": block.at_risk,
+                # Shower litres that do not fit in a full tank: the plan
+                # arrives full and reheats between the draws.
+                "capacity_short_liters": round(block.capacity_short_liters, 1),
             }
             for block in plan.blocks
         ],
+        # The plan counts on the whole surplus (SolarSplit's priority while
+        # the plan is at risk); with the reserve it would be at risk.
+        "solar_priority": coordinator.planner.solar_priority,
+    }
+
+
+# A draw this close to a block, outside it, is reported as near it.
+NEAR_BLOCK = timedelta(hours=2)
+
+
+def _blocks_of(
+    coordinator: TankWiseCoordinator, moment: datetime
+) -> tuple[str | None, str | None]:
+    """The appointment whose block contains ``moment``, or the nearest one.
+
+    Returns (block, near block): the second only when the first is None and
+    a block starts or ends within :data:`NEAR_BLOCK` of ``moment``.
+    """
+    local = dt_util.as_local(moment)
+    nearest: tuple[timedelta, str] | None = None
+    for appointment in coordinator.appointments:
+        if not appointment.enabled:
+            continue
+        for offset in (-1, 0, 1):
+            day = local.date() + timedelta(days=offset)
+            if not appointment.applies(day):
+                continue
+            due = datetime.combine(day, appointment.time, local.tzinfo)
+            end = due + appointment.duration
+            if due <= local < end:
+                return appointment.name, None
+            gap = due - local if local < due else local - end
+            if gap <= NEAR_BLOCK and (nearest is None or gap < nearest[0]):
+                nearest = (gap, appointment.name)
+    return None, nearest[1] if nearest else None
+
+
+def _shortage_attributes(coordinator: TankWiseCoordinator) -> dict[str, Any]:
+    """The shortages of the last 7 days: when, litres, litres short and block."""
+    now = dt_util.utcnow()
+    return {
+        "events": [
+            {
+                "start": dt_util.as_local(event.start).isoformat(),
+                "end": dt_util.as_local(event.end).isoformat(),
+                "liters": round(event.liters, 1) if event.liters is not None else None,
+                # Litres that came out below the comfort temperature (outlet
+                # probe; None without it) and the energy they lacked.
+                "short_liters": (
+                    round(event.short_liters, 1)
+                    if event.short_liters is not None
+                    else None
+                ),
+                "missing_kwh": round(event.missing_kwh, 3),
+                "min_temperature": round(event.min_temperature, 1),
+                "block": _blocks_of(coordinator, event.start)[0],
+                "near_block": _blocks_of(coordinator, event.start)[1],
+            }
+            for event in coordinator.model.consumptions
+            if event.shortage and now - event.start <= SHORTAGE_WINDOW
+        ]
+    }
+
+
+def _insufficient_capacity(data: TankWiseData) -> float | None:
+    """Shower litres the most demanding block of the plan cannot fit in a full tank."""
+    if data.plan is None:
+        return None
+    return round(
+        max((block.capacity_short_liters for block in data.plan.blocks), default=0.0),
+        1,
+    )
+
+
+def _insufficient_capacity_attributes(
+    coordinator: TankWiseCoordinator,
+) -> dict[str, Any]:
+    """Every block of the plan: litres needed, what a full tank gives, short."""
+    plan = coordinator.data.plan
+    return {
+        "blocks": [
+            {
+                "name": block.name,
+                "start": block.start.isoformat(),
+                "required_liters": round(block.required_liters, 1),
+                "full_tank_liters": round(block.full_liters, 1),
+                "short_liters": round(block.capacity_short_liters, 1),
+                "rescue_kwh": round(block.rescue_kwh, 3),
+            }
+            for block in (plan.blocks if plan is not None else [])
+        ]
     }
 
 
@@ -259,11 +354,18 @@ def _legionella_attributes(coordinator: TankWiseCoordinator) -> dict[str, Any]:
     now = dt_util.utcnow()
     plan = coordinator.data.plan
     planned = plan.legionella if plan is not None else None
+    tracker = planner.legionella
     return {
         "enabled": planner.anti_legionella,
-        "deadline": planner.legionella.deadline(now).isoformat(),
+        "deadline": tracker.deadline(now).isoformat(),
         "planned_at": planned[0].isoformat() if planned else None,
         "planned_temperature": round(planned[1], 1) if planned else None,
+        # The cycles are read from the tank probe itself (not the model): any
+        # period at 60 °C or more for an hour counts, solar, grid or boost.
+        "temperature_source": "probe",
+        "probe_entity": coordinator.config_entry.data.get(CONF_TEMPERATURE_SENSOR),
+        "last_period": tracker.last_period.as_dict() if tracker.last_period else None,
+        "current_period": tracker.current.as_dict() if tracker.current else None,
     }
 
 
@@ -453,7 +555,19 @@ SENSORS: tuple[TankWiseSensorDescription, ...] = (
         translation_key="water_shortages_7d",
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=lambda data: data.shortages_7d,
+        attributes_fn=lambda coordinator: _shortage_attributes(coordinator),
         requires_tank=False,
+    ),
+    TankWiseSensorDescription(
+        key="insufficient_capacity",
+        translation_key="insufficient_capacity",
+        native_unit_of_measurement=UnitOfVolume.LITERS,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        value_fn=lambda data: _insufficient_capacity(data),
+        attributes_fn=lambda coordinator: _insufficient_capacity_attributes(
+            coordinator
+        ),
     ),
     TankWiseSensorDescription(
         key="demand_today",

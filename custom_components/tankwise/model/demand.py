@@ -280,9 +280,15 @@ def spread_draws(
     day: date,
     draws: Iterable[ConsumptionEvent],
     tz: tzinfo,
-    value: Callable[[ConsumptionEvent], float] = lambda draw: draw.energy_kwh,
+    value: Callable[[ConsumptionEvent], float] = lambda draw: draw.demand_kwh,
 ) -> list[float]:
-    """Spread the energy (or ``value``) of the draws over a local day's slots."""
+    """Spread the energy (or ``value``) of the draws over a local day's slots.
+
+    The energy of a draw is what the household wanted: what it drew plus,
+    for a shortage measured at the outlet, the energy the litres that came
+    out below comfort lacked to reach the shower temperature. So a shortage
+    corrects the demand it was short of, not only nudges it.
+    """
     slots = [0.0] * SLOTS_PER_DAY
     day_start = datetime.combine(day, time.min, tz).astimezone(UTC)
     day_end = datetime.combine(day + timedelta(days=1), time.min, tz).astimezone(UTC)

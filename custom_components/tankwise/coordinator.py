@@ -167,6 +167,10 @@ type TankWiseConfigEntry = ConfigEntry[TankWiseCoordinator]
 
 RISK_APPOINTMENTS = "appointments"
 RISK_DEMAND = "demand"
+# The plan counts on the whole surplus: with the surplus SolarSplit reserves
+# for the loads ahead of the water heater it would be at risk, and SolarSplit
+# gives the water heater priority while this sensor is on.
+RISK_SOLAR_PRIORITY = "solar_priority"
 
 
 @dataclass(frozen=True, slots=True)
@@ -1243,6 +1247,8 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             reasons.append(RISK_APPOINTMENTS)
         elif plan is not None and plan.at_risk:
             reasons.append(RISK_DEMAND)
+        if plan is not None and self.planner.solar_priority:
+            reasons.append(RISK_SOLAR_PRIORITY)
         reasons += self.controller.risk_reasons
         announced = self.controller.announced_risks
         new = [reason for reason in reasons if reason not in announced]

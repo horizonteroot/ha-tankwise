@@ -35,6 +35,7 @@
           "ambient_sensor": "Ambient temperature around the tank",
           "workday_entity": "Workday sensor",
           "solar_forecast_entries": "Solar production forecast",
+          "reserved_surplus_entity": "Reserved surplus (SolarSplit)",
           "regulator_output_switch": "Regulator output switch",
           "regulator_mode_entity": "Regulator mode",
           "regulator_active_modes": "Regulator heating modes",
@@ -58,6 +59,7 @@
           "ambient_sensor": "Temperature of the room where the tank is. Without it, the fixed value of the options is used.",
           "workday_entity": "Binary sensor of the Workday integration. With it, holidays are learned apart from workdays and appointments can be set for workdays or holidays.",
           "solar_forecast_entries": "Forecast.Solar, Solcast or Open-Meteo Solar Forecast entries (several are summed, e.g. one per roof plane). The plan counts on the expected surplus: the forecast minus what the house uses at each hour, learned from the grid export.",
+          "reserved_surplus_entity": "Optional. SolarSplit's Reserved surplus sensor: the surplus that loads ahead of the water heater take, in W per hour in its `hours` attribute. The plan subtracts it from the expected surplus, so it does not count on sun the water heater will not get. While the plan is at risk SolarSplit gives the water heater priority, and the plan then counts on the whole surplus.",
           "regulator_output_switch": "Switch that enables the regulator output (FreeDS 'PWM enabled'). With it, when the injection price pays more than heating later costs, TankWise switches it off so the surplus is sold; it is switched on again before any heating.",
           "regulator_mode_entity": "Select with the regulator mode. A power drop while it is in a mode that does not heat (or unavailable) is not a thermostat cut-off.",
           "regulator_active_modes": "Modes of the regulator that heat. Default: Auto and Manual.",
@@ -142,7 +144,8 @@
               "billing_day": "Billing period start day",
               "energy_term_factor": "Energy term factor for the compensation cap",
               "usable_factor_default": "Default useful litres factor",
-              "useful_temperature_margin": "Useful water margin over the shower temperature"
+              "useful_temperature_margin": "Useful water margin over the shower temperature",
+              "rescue_margin_liters": "Rescue margin"
             },
             "data_description": {
               "rated_power": "It is then learned from the power sensor.",
@@ -154,7 +157,8 @@
               "billing_day": "Day of the month the electricity billing period starts (1: the calendar month). The automatic compensation cap adds up the compensation and the energy term from this day.",
               "energy_term_factor": "Multiplies the energy term computed with the purchase price, for the compensation cap. 1.0: the whole purchase price. If your bill caps the compensation at the energy term without tolls and charges, calibrate it with a bill: energy term of the bill ÷ the 'Energy term without the factor' attribute of the Energy term this period sensor, over the same billing period.",
               "usable_factor_default": "Share of the energy above the mains water that is usable while none is learned, with the probe in the thermostat's sheath (it cannot teach it). With the probe at the top, 1.0 is used until it is learned.",
-              "useful_temperature_margin": "With a stratified tank, only its layers at least this much above the shower temperature count as useful water (a layer below it cannot give a shower at it, and the pipe loses some on the way). Shortages are still the outlet below the comfort temperature."
+              "useful_temperature_margin": "With a stratified tank, only its layers at least this much above the shower temperature count as useful water (a layer below it cannot give a shower at it, and the pipe loses some on the way). Shortages are still the outlet below the comfort temperature.",
+              "rescue_margin_liters": "Shower litres a rescue recharge adds over the draws it must cover, when an appointment block needs more than a full tank or is already under way. A rescue buys only the energy missing plus this margin, never a full tank."
             }
           }
         }
@@ -173,6 +177,7 @@
           "ambient_sensor": "Ambient temperature around the tank",
           "workday_entity": "Workday sensor",
           "solar_forecast_entries": "Solar production forecast",
+          "reserved_surplus_entity": "Reserved surplus (SolarSplit)",
           "regulator_output_switch": "Regulator output switch",
           "regulator_mode_entity": "Regulator mode",
           "regulator_active_modes": "Regulator heating modes",
@@ -193,6 +198,7 @@
           "ambient_sensor": "Temperature of the room where the tank is. Without it, the fixed value of the parameters is used.",
           "workday_entity": "Binary sensor of the Workday integration. With it, holidays are learned apart from workdays and appointments can be set for workdays or holidays.",
           "solar_forecast_entries": "Forecast.Solar, Solcast or Open-Meteo Solar Forecast entries (several are summed, e.g. one per roof plane). The plan counts on the expected surplus: the forecast minus what the house uses at each hour, learned from the grid export.",
+          "reserved_surplus_entity": "Optional. SolarSplit's Reserved surplus sensor: the surplus that loads ahead of the water heater take, in W per hour in its `hours` attribute. The plan subtracts it from the expected surplus, so it does not count on sun the water heater will not get. While the plan is at risk SolarSplit gives the water heater priority, and the plan then counts on the whole surplus.",
           "regulator_output_switch": "Switch that enables the regulator output (FreeDS 'PWM enabled'). With it, when the injection price pays more than heating later costs, TankWise switches it off so the surplus is sold; it is switched on again before any heating.",
           "regulator_mode_entity": "Select with the regulator mode. A power drop while it is in a mode that does not heat (or unavailable) is not a thermostat cut-off.",
           "regulator_active_modes": "Modes of the regulator that heat. Default: Auto and Manual.",
@@ -481,7 +487,20 @@
         }
       },
       "water_shortages_7d": {
-        "name": "Hot water shortages (7 days)"
+        "name": "Hot water shortages (7 days)",
+        "state_attributes": {
+          "events": {
+            "name": "Events"
+          }
+        }
+      },
+      "insufficient_capacity": {
+        "name": "Insufficient capacity",
+        "state_attributes": {
+          "blocks": {
+            "name": "Blocks"
+          }
+        }
       },
       "heat_loss_coefficient": {
         "name": "Heat loss coefficient",
@@ -660,6 +679,9 @@
               "unavailable": "Device unavailable",
               "restart": "Device restarted"
             }
+          },
+          "solar_priority": {
+            "name": "Counts on the solar priority"
           }
         }
       },
@@ -850,6 +872,18 @@
           },
           "planned_temperature": {
             "name": "Planned temperature"
+          },
+          "temperature_source": {
+            "name": "Temperature source"
+          },
+          "probe_entity": {
+            "name": "Probe"
+          },
+          "last_period": {
+            "name": "Last period at 60 °C or more"
+          },
+          "current_period": {
+            "name": "Period in progress"
           }
         }
       }

@@ -637,3 +637,50 @@ async def test_cold_water_sensor_replaces_the_table(
     await hass.config_entries.async_reload(mock_entry.entry_id)
     await hass.async_block_till_done()
     assert mock_entry.runtime_data.mains_sensor.temperature == pytest.approx(16.5)
+
+
+async def test_shortage_events_and_insufficient_capacity(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    """The shortages of the week with their litres and block; the capacity."""
+    freezer.move_to(NOW)
+    await _setup(hass, mock_entry, history=14)
+    coordinator = mock_entry.runtime_data
+    # 18:10 yesterday, after the evening block: 20 L of 35 L came out cold.
+    start = dt_util.as_utc(datetime.fromisoformat("2026-11-17T18:10:00+01:00"))
+    coordinator.model._consumptions.append(
+        ConsumptionEvent(
+            start=start,
+            end=start + timedelta(minutes=8),
+            energy_kwh=0.9,
+            start_temperature=45.0,
+            min_temperature=27.0,
+            while_heating=False,
+            shortage=True,
+            liters=35.0,
+            short_liters=20.0,
+            missing_kwh=0.25,
+        )
+    )
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    shortages = hass.states.get("sensor.tankwise_water_shortages_7d")
+    assert shortages.state == "1"
+    [event] = shortages.attributes["events"]
+    assert event["start"] == "2026-11-17T18:10:00+01:00"
+    assert (event["liters"], event["short_liters"]) == (35.0, 20.0)
+    assert event["missing_kwh"] == 0.25
+    # Ten minutes after the block (17:00-18:00): near it, not in it.
+    assert event["block"] is None and event["near_block"] == EVENING["name"]
+
+    capacity = hass.states.get("sensor.tankwise_insufficient_capacity")
+    blocks = capacity.attributes["blocks"]
+    assert blocks and {block["name"] for block in blocks} <= {
+        MORNING["name"],
+        EVENING["name"],
+    }
+    assert float(capacity.state) == max(block["short_liters"] for block in blocks)
+    for block in blocks:
+        assert block["short_liters"] == pytest.approx(
+            max(0.0, block["required_liters"] - block["full_tank_liters"]), abs=0.15
+        )

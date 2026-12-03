@@ -314,6 +314,11 @@ at the same time. The demand of a window (an appointment block, the rest of
 today) is the quantile of the energy drawn in that window across the past
 days, which keeps the correlation between the slots of a day. Shortages raise the forecast around their time by up to 20 %, fading
 out over two weeks; several shortages at the same time do not compound.
+A shortage measured at the outlet (0.16.5) also records the litres that came
+out below comfort (`ConsumptionEvent.short_liters`) and the energy they
+lacked to reach the shower temperature (`missing_kwh`); the profile spreads
+`demand_kwh = energy_kwh + missing_kwh`, the demand the household really had,
+so the block it fell in is forecast with what was missing.
 
 **Appointments** are hard constraints: at the start of the block, the useful
 litres must cover the larger of the appointment minimum and the P90 of the
@@ -333,6 +338,17 @@ litres used in the whole block, without reheating inside it.
   surplus exported for nothing: the first slots with expected surplus are
   valued at 0 until they cover that excess (`free_surplus_values`); the
   plan is computed again when the cap starts or stops applying.
+- **Reserved surplus** (0.16.5, optional input): SolarSplit's sensor gives the
+  W per hour that loads ahead of the water heater take (attribute
+  `hours_if_not_urgent`, the reserve as if the heater were not urgent;
+  `hours` before). `model/solar.py` subtracts it from the expected surplus
+  of each hour. If the plan with the reserve is at risk, the planner plans
+  again with the whole surplus (SolarSplit gives the heater priority while
+  the plan is at risk); if that covers more, or the same for less, it is the
+  plan in force (`Planner.solar_priority`) and the risk reason
+  `solar_priority` keeps the binary sensor on, so the priority holds.
+  Reading the reserve as if the heater were not urgent keeps this stable:
+  the urgency it causes does not remove its own reason.
 - **Expected surplus** = production forecast − house consumption of each hour.
   The latter is learned per hour of the day as
   `forecast − (exported + heater energy from the surplus)`, which also absorbs
@@ -358,12 +374,37 @@ Dynamic programming over 144 slots of 15 minutes:
   with demand must be covered plus a reserve, unless the demand until a
   cheaper slot (or one with surplus) is below the reserve: a stray small draw
   does not justify an expensive heating; at the start of a block, its
-  requirement; inside a block only the rescue recharge (the energy missing
-  for the demand left in the block) may heat, never after it. Any shortfall
+  requirement (beyond a full tank: arrive full, a soft target); inside a
+  block, after the draws of each slot the energy must stay above the block
+  floor: the comfort level, never below the floor of the state (25 °C).
+  Before 0.16.5 a stratified tank's comfort level (the mains water) was below
+  that floor, and a draw taken below it came back for free when the state
+  was clamped: a block that emptied the tank was no shortfall. Any shortfall
   flags the plan at risk; each run of slots with shortfall is reported with
   its kind (`appointment` or `demand`).
-- **Anti-legionella**: optionally a target temperature at one slot, chosen
-  after the cheapest hour to heat (surplus first) before the weekly deadline.
+- **Rescue recharge** (0.16.5): inside a block the grid choices are quarters
+  of a slot (`RESCUE_FRACTIONS`), so a rescue buys the energy missing, not a
+  whole slot, and the dynamic programme picks the cheapest moment that still
+  arrives (an earlier cheap hour or surplus wins over an expensive rescue
+  when it costs less, losses included). Blocks that cannot be covered from
+  their start (beyond what a full tank gives down to the block floor, or in
+  progress) keep the *rescue margin* (5 L) after each slot's draws. The slot
+  right after a block can now be prepared inside the block: before, only the
+  block's own demand could be rescued, and the reserve right after it was at
+  risk whatever the plan did.
+- **Insufficient capacity** (0.16.5): `BlockResult.required_liters` (the
+  block's requirement plus the margin after shortages) against
+  `full_liters` (what a full tank gives inside a block, down to its floor);
+  `capacity_short_liters` is the difference, published per block and as
+  the *Insufficient capacity* sensor.
+- **Anti-legionella**: optionally a target temperature at one slot, at the
+  end of the sunny hour (expected surplus covering 70 % of the heater in
+  each slot) whose surplus is worth least before the weekly deadline; the
+  cheapest grid hour only when no sun is expected before it, and not while
+  the deadline is beyond the horizon. The tracker (`model/legionella.py`)
+  counts any period of the probe at 60 °C or more for an hour, whatever
+  heated it, follows it to its end, saves it across restarts and tolerates
+  a gap of readings up to 15 minutes.
 - **Runs**: grid heating runs of more than two hours (counting the heating
   already done) are split with a pause and the plan is computed again.
 

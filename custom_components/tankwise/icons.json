@@ -35,6 +35,9 @@
       "water_shortages_7d": {
         "default": "mdi:water-alert"
       },
+      "insufficient_capacity": {
+        "default": "mdi:water-alert"
+      },
       "heat_loss_coefficient": {
         "default": "mdi:thermometer-minus"
       },

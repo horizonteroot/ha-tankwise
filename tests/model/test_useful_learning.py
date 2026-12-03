@@ -22,6 +22,8 @@ from tankwise_model.tank import (
     OUTLET_USABLE_BASIS,
     SHORTAGE_MARGIN_STEP_C,
     SHORTAGE_MARGIN_STEP_L,
+    WATER_HEAT_CAPACITY_KWH_PER_L_K,
+    ConsumptionEvent,
     TankModel,
 )
 
@@ -297,3 +299,30 @@ def _fake_draw(model: TankModel, *, hours: float, before: float, after: float):
     draw.outlet_peak = 30.0 + after
     draw.mixing_anchor = (start - timedelta(hours=hours), 30.0 + before, 30.0)
     return draw
+
+
+def test_a_shortage_records_the_litres_and_energy_missing() -> None:
+    """12 L at 35 °C: litres below comfort and what they lacked to 40 °C."""
+    feed = _Feed(probe=45.0)
+    _draw(feed, 12, _constant(35.0))
+    [draw] = feed.model.consumptions
+    assert draw.shortage
+    assert draw.short_liters is not None and 10 <= draw.short_liters <= 12
+    lacked = draw.short_liters * WATER_HEAT_CAPACITY_KWH_PER_L_K * (
+        PARAMS.shower_temperature - 35.0
+    )
+    assert draw.missing_kwh == pytest.approx(lacked)
+    # The demand the household had: what it drew plus what was missing.
+    assert draw.demand_kwh == pytest.approx(draw.energy_kwh + lacked)
+    again = ConsumptionEvent.from_dict(draw.as_dict())
+    assert again.short_liters == pytest.approx(draw.short_liters, abs=0.05)
+    assert again.missing_kwh == pytest.approx(draw.missing_kwh, abs=1e-4)
+
+
+def test_a_draw_without_shortage_records_nothing_missing() -> None:
+    feed = _Feed(probe=50.0)
+    _draw(feed, 24, _constant(50.0))
+    [draw] = feed.model.consumptions
+    assert not draw.shortage
+    assert draw.short_liters is None and draw.missing_kwh == 0.0
+    assert draw.demand_kwh == draw.energy_kwh

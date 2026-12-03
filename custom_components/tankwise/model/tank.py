@@ -790,6 +790,16 @@ class ConsumptionEvent:
     # Overlaps an interval where the hot water meter was not valid (by hand,
     # ``invalidate_meter``): not a shortage, not learned as demand.
     meter_invalid: bool = False
+    # Shortage measured at the outlet: litres that came out below the comfort
+    # temperature, and the energy they lacked to reach the shower temperature
+    # (the demand the household really had). None / 0: not measured.
+    short_liters: float | None = None
+    missing_kwh: float = 0.0
+
+    @property
+    def demand_kwh(self) -> float:
+        """Return the energy the household wanted: drawn plus what was missing."""
+        return self.energy_kwh + self.missing_kwh
 
     def as_dict(self) -> dict[str, Any]:
         """Return a JSON-serialisable representation."""
@@ -807,6 +817,15 @@ class ConsumptionEvent:
             ),
             "estimated": self.estimated,
             "liters": round(self.liters, 1) if self.liters is not None else None,
+            # Only shortages measured at the outlet carry them (0.16.5).
+            **(
+                {
+                    "short_liters": round(self.short_liters, 1),
+                    "missing_kwh": round(self.missing_kwh, 4),
+                }
+                if self.short_liters is not None
+                else {}
+            ),
             **({"maintenance": True} if self.maintenance else {}),
             **({"meter_invalid": True} if self.meter_invalid else {}),
         }
@@ -835,6 +854,12 @@ class ConsumptionEvent:
             liters=None if data.get("liters") is None else float(data["liters"]),
             maintenance=bool(data.get("maintenance", False)),
             meter_invalid=bool(data.get("meter_invalid", False)),
+            short_liters=(
+                None
+                if data.get("short_liters") is None
+                else float(data["short_liters"])
+            ),
+            missing_kwh=float(data.get("missing_kwh") or 0.0),
             reconciled=(
                 None if data.get("reconciled") is None else float(data["reconciled"])
             ),
@@ -975,6 +1000,10 @@ class _MeterDraw:
     outlet_peak: float | None = None
     comfort_fell: bool = False
     below_comfort_liters: float = 0.0
+    # Litres that came out below the comfort temperature (settled readings)
+    # and the energy they lacked to reach the shower temperature.
+    short_liters: float = 0.0
+    missing_kwh: float = 0.0
     # Mixing at rest: the end of the previous draw (time, top, mean) when the
     # stretch since then was quiet and long enough.
     mixing_anchor: tuple[datetime, float, float] | None = None
@@ -3256,6 +3285,15 @@ class TankModel:
                 outlet = after[0]
             else:
                 outlet = None
+            if before and before[-1] < comfort:
+                # Measured below comfort (the pipe's standing water is not in
+                # ``readings``): what the household lacked.
+                draw.short_liters += liters
+                draw.missing_kwh += (
+                    liters
+                    * WATER_HEAT_CAPACITY_KWH_PER_L_K
+                    * max(0.0, params.shower_temperature - before[-1])
+                )
             if outlet is not None:
                 draw.settled_outlet = outlet
                 self._track_comfort(
@@ -3471,6 +3509,11 @@ class TankModel:
         assert draw is not None
         self._meter_draw = None
         measured = draw.flow_start is not None  # with the outlet probe
+        shortage = (
+            draw.below_comfort >= OUTLET_SHORTAGE_READINGS
+            if measured
+            else None
+        )
         minimum = draw.outlet_min if measured else draw.min_probe
         if minimum is None:
             minimum = (
@@ -3488,12 +3531,12 @@ class TankModel:
             # With the outlet probe a shortage is real: the water left below
             # the comfort temperature while it flowed.
             shortage=(
-                draw.below_comfort >= OUTLET_SHORTAGE_READINGS
-                if measured
-                else self._is_shortage(minimum, params)
+                shortage if shortage is not None else self._is_shortage(minimum, params)
             ),
             estimated=draw.estimated,
             liters=draw.liters,
+            short_liters=draw.short_liters if shortage else None,
+            missing_kwh=draw.missing_kwh if shortage else 0.0,
         )
         self._balance_draw(draw)
         self._consumptions.append(event)

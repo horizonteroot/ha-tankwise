@@ -62,6 +62,9 @@ and no entity ID is fixed in the code.
 - Grid injection price, grid import and export energy, current export power.
 - Solar production forecast: one or more Forecast.Solar, Solcast or
   Open-Meteo Solar Forecast entries (summed).
+- Reserved surplus (SolarSplit): the surplus that loads ahead of the water
+  heater take, so the plan does not count on sun the heater will not get (see
+  [Coordination with other loads](#solar-surplus-and-anti-legionella)).
 - Regulator output switch (e.g. FreeDS "PWM enabled"), to sell the surplus.
 - Regulator health: its mode (with the modes that heat, Auto and Manual by
   default), its uptime and its last restart reason. A power drop while the
@@ -126,6 +129,7 @@ water region; everything TankWise learns by itself is folded under
 | *Advanced:* days between thermostat cut-off calibrations (without a cut-off seen in these days, the next planned full charge, grid included, goes on until the thermostat cuts; 0 = never) | 7 |
 | *Advanced:* group days of the usage profile | Workdays and weekends/holidays |
 | *Advanced:* days of each type in the usage profile | 16 |
+| *Advanced:* rescue margin (shower litres a rescue recharge adds over the draws it covers) | 5 L |
 
 **Settings (number entities)**
 
@@ -179,12 +183,13 @@ are translated.
 | Charge | Useful energy as a percentage of a full tank |
 | Hot water available | Useful litres at the shower temperature before the water runs below the comfort temperature; in a stratified tank, `k_use` times the layers of its profile at least 2 °C above the shower temperature (attributes: theoretical litres, `stratified`, `useful_floor_temperature`, `top_temperature`, `shortage_margin_liters`, `shortage_margin_temperature`) |
 | Maintenance in progress (binary) | On during a maintenance window (see [Maintenance window](#maintenance-window)); attributes `source`, `until` and `devices` |
-| Plan at risk (binary) | On when hot water cannot be guaranteed: an appointment needs more than a full tank gives, the usual demand is not covered, or the regulator or the probe is unavailable before an appointment (`reasons` attribute) |
+| Plan at risk (binary) | On when hot water cannot be guaranteed: an appointment needs more than a full tank gives, the usual demand is not covered, or the regulator or the probe is unavailable before an appointment; also while the plan counts on SolarSplit's priority (`solar_priority`, see [Coordination with other loads](#solar-surplus-and-anti-legionella)). `reasons` attribute |
 | Modelled temperature | Equivalent (mixed) tank temperature tracked by the model: the stored energy as a temperature |
 | Estimated outlet temperature | Temperature of the hot layer at the outlet. With the probe at the top, what it sees: the modelled temperature plus the expected stratification. With the probe in the thermostat's sheath, the temperature of the last full charge less the losses (draws do not lower it while hot water remains) |
 | Model status | `calibrated`, `learning` or `uncertain`; attributes `reason`, `missing` (what is needed to calibrate), the `samples` of each learned parameter, the rest windows not used for the heat losses by reason (`loss_rejections`, `last_loss_rejection`), the intervals between cut-offs not used for the energy balance (`loss_balance_rejections`), and the time constant of the mixing of the hot layer at rest (`mixing_tau_hours`, 6 h until learned) |
 | Last draw | Start of the last hot water draw, with its energy, litres (with a hot water meter), minimum temperature and whether there was a shortage |
-| Hot water shortages (7 days) | Draws that took the water at least 1.5 °C below the minimum comfort temperature |
+| Hot water shortages (7 days) | Draws that took the water at least 1.5 °C below the minimum comfort temperature (with the outlet probe: below comfort while it flowed). Attribute `events`: each shortage of the last 7 days with its `start`, `end`, `liters` drawn, `short_liters` (litres that came out below comfort, with the outlet probe), `missing_kwh` (what they lacked to reach the shower temperature), `min_temperature`, and the appointment `block` it fell in or the `near_block` within 2 hours |
+| Insufficient capacity | Shower litres the most demanding appointment block of the plan cannot fit in a full tank (0: every block fits). Attribute `blocks`: each block with `required_liters`, `full_tank_liters`, `short_liters` and the `rescue_kwh` planned inside it. Explains the reheating between showers |
 | Hot water demand today | What was drawn today plus what a strong rest of the day needs (P90); attributes: the usual day (P50), what was drawn (`observed`, `observed_liters`), the rest of today and the whole day of the profile (`profile_p50`/`profile_p90`, and in litres with a meter) |
 | Hot water demand forecast | Demand of the next 36 hours (P90), with the 15-minute slots as an attribute |
 | Heat loss coefficient (diagnostic, disabled by default) | Learned UA, in W/K |
@@ -211,12 +216,23 @@ hours at most. When the plan is at risk, the `risks` attribute of
 `demand`) and how many litres are missing.
 
 **Rescue recharge** (option, on by default): if an appointment block needs
-more than a full tank, the tank is filled before the block and, inside the
-block, only the energy missing to cover the usual demand left in it is
-heated, never after the block. Rescues are logged and counted per month
-(kWh and €). The plan at risk turns on only when not even the rescue covers
-the appointment. With the option off (strict mode) nothing is heated inside
-a block.
+more than a full tank (the **Insufficient capacity** sensor says by how many
+litres), the tank arrives full and, inside the block, the plan reheats
+between the showers only the energy missing plus a small margin (advanced
+option *Rescue margin*, 5 L), in quarters of a 15-minute slot, never a full
+tank. A rescue is the last resort: before buying an expensive hour the plan
+compares it with heating earlier, in a cheaper hour or with surplus, losses
+until the shower included, and takes the cheapest choice that still covers
+every block. The slot right after a block can be prepared inside it too.
+Rescues are logged and counted per month (kWh and €). The plan at risk turns
+on only when not even the rescue covers the appointment. With the option off
+(strict mode) nothing is heated inside a block.
+
+**Shortages correct the demand.** With a hot water meter and the outlet
+probe, each shortage records the litres that came out below comfort and the
+energy they lacked to reach the shower temperature; the usage profile counts
+that energy as demand (the household wanted it), so a shortage raises the
+forecast of its block by what was missing, not only by a fixed uplift.
 
 | Mode | Behaviour |
 |------|-----------|
@@ -233,7 +249,7 @@ contradict the plan are logged there.
 
 | Entity | Description |
 |--------|-------------|
-| Heating plan | Cost of the plan for the next 36 hours, with its grid heatings and appointment blocks as attributes. The slot by slot plan is too big for a state attribute: it is in the diagnostics and the `tankwise.get_plan` service |
+| Heating plan | Cost of the plan for the next 36 hours, with its grid heatings and appointment blocks (with `capacity_short_liters`) as attributes, and `solar_priority` (the plan counts on SolarSplit's priority). The slot by slot plan is too big for a state attribute: it is in the diagnostics and the `tankwise.get_plan` service |
 | Next heating | Start of the next grid heating, with its duration, energy and cost |
 | `<appointment>` predicted temperature | Temperature the plan expects when the block starts |
 | Water heater cost today / this month | Real cost: grid at the purchase price, surplus at its value |
@@ -412,13 +428,33 @@ it, it would heat more from the grid before the next appointment), `low`
 when it only fills the tank. The `tankwise_power_request` event fires when
 either changes, so a surplus manager can share the surplus between loads.
 
-**Anti-legionella** (switch, on by default). A cycle is 60 °C or more for an
-hour, measured by the probe; the **Last anti-legionella cycle** sensor shows
-when it last happened and the deadline (7 days later). Two days before the
+With SolarSplit, choose its **Reserved surplus** sensor as the *Reserved
+surplus* input: SolarSplit reserves part of the surplus for loads ahead of the
+water heater (the pool pump, until its daily minimum), and the plan subtracts
+it hour by hour from the expected surplus. It reads the attribute
+`hours_if_not_urgent` (the reserve as if the water heater were not urgent;
+`hours` with older versions). SolarSplit gives the water heater priority 1
+while **Plan at risk** is on, so when the plan with the reserve is at risk
+and the whole surplus would cover it, TankWise counts on the whole surplus
+(no grid bought for sun that will come) and keeps **Plan at risk** on with
+the reason `solar_priority`, so the priority holds; it drops when the plan
+no longer needs it.
+
+**Anti-legionella** (switch, on by default). A cycle is any period of 60 °C
+or more for an hour, read by the tank probe itself (not the model), whatever
+heated it: the sun, a grid heating or a boost. The last cycle is the end of
+that period (a sunny afternoon above 60 °C from 12:00 to 17:00 counts from
+17:00), and a restart does not break a period. The **Last anti-legionella
+cycle** sensor shows it, with the deadline (7 days later), the
+`last_period` (start, end, peak), the `current_period`, and
+`temperature_source: probe` with the `probe_entity`. Two days before the
 deadline, the plan adds a target of 61.5 °C (limited below the thermostat
-cut-off) after the hour where heating is cheapest: with surplus first,
-otherwise the cheapest purchase price. When the tank reaches 60 °C for an
-hour by itself (e.g. on sunny days), nothing extra is heated.
+cut-off) after an hour with expected surplus before the deadline (the one
+whose surplus is worth least exported). Only when no sun is expected before
+the deadline is it heated from the grid, at the cheapest hour, and not while
+the deadline is still beyond the 36-hour horizon (the sun may yet come).
+When the tank reaches 60 °C for an hour by itself (e.g. on sunny days),
+nothing extra is heated.
 
 ## Services
 

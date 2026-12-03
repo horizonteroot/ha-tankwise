@@ -35,6 +35,7 @@
           "ambient_sensor": "Temperatura ambiente junto al termo",
           "workday_entity": "Sensor de días laborables",
           "solar_forecast_entries": "Previsión de producción solar",
+          "reserved_surplus_entity": "Excedente reservado (SolarSplit)",
           "regulator_output_switch": "Interruptor de salida del regulador",
           "regulator_mode_entity": "Modo del regulador",
           "regulator_active_modes": "Modos del regulador que calientan",
@@ -58,6 +59,7 @@
           "ambient_sensor": "Temperatura de la estancia donde está el termo. Sin ella se usa el valor fijo de las opciones.",
           "workday_entity": "Sensor binario de la integración Workday. Con él, los festivos se aprenden aparte de los laborables y las citas se pueden fijar para laborables o festivos.",
           "solar_forecast_entries": "Entradas de Forecast.Solar, Solcast u Open-Meteo Solar Forecast (varias se suman, p. ej. una por cada orientación del tejado). El plan cuenta con el excedente esperado: la previsión menos lo que consume la casa en cada hora, aprendido de la exportación a red.",
+          "reserved_surplus_entity": "Opcional. Sensor Excedente reservado de SolarSplit: el excedente que se llevan las cargas que van delante del termo, en W por hora en su atributo `hours`. El plan lo resta del excedente previsto, para no contar con sol que no llegará al termo. Mientras el plan está en riesgo SolarSplit da prioridad al termo, y el plan cuenta entonces con todo el excedente.",
           "regulator_output_switch": "Interruptor que habilita la salida del regulador ('PWM enabled' de FreeDS). Con él, cuando la inyección se paga más de lo que cuesta calentar después, TankWise lo apaga para vender el excedente; se vuelve a encender antes de cualquier calentamiento.",
           "regulator_mode_entity": "Selector con el modo del regulador. Una caída de potencia mientras está en un modo que no calienta (o no disponible) no es un corte del termostato.",
           "regulator_active_modes": "Modos del regulador que calientan. Por defecto, Auto y Manual.",
@@ -142,7 +144,8 @@
               "billing_day": "Día de inicio del periodo de facturación",
               "energy_term_factor": "Factor del término de energía para el tope",
               "usable_factor_default": "Factor de aprovechamiento por defecto",
-              "useful_temperature_margin": "Margen del agua útil sobre la temperatura de ducha"
+              "useful_temperature_margin": "Margen del agua útil sobre la temperatura de ducha",
+              "rescue_margin_liters": "Margen de rescate"
             },
             "data_description": {
               "rated_power": "Después se aprende del sensor de potencia.",
@@ -154,7 +157,8 @@
               "billing_day": "Día del mes en que empieza el periodo de facturación de la luz (1: el mes natural). El tope de compensación automático suma la compensación y el término de energía desde ese día.",
               "energy_term_factor": "Multiplica el término de energía calculado con el precio de compra, para el tope de compensación. 1,0: el precio de compra completo. Si tu factura limita la compensación al término de energía sin peajes ni cargos, calíbralo con una factura: término de energía de la factura ÷ el atributo «Término de energía sin el factor» del sensor Término de energía del periodo, en el mismo periodo de facturación.",
               "usable_factor_default": "Parte de la energía sobre el agua de red que se puede aprovechar mientras no se ha aprendido, con la sonda en la vaina del termostato (que no permite aprenderlo). Con la sonda arriba se usa 1,0 hasta aprenderlo.",
-              "useful_temperature_margin": "Con un depósito estratificado, solo cuentan como agua útil sus capas al menos este margen por encima de la temperatura de ducha (una capa más fría no puede dar una ducha a esa temperatura, y en la tubería se pierde algo). Las faltas siguen siendo la salida por debajo de la temperatura de confort."
+              "useful_temperature_margin": "Con un depósito estratificado, solo cuentan como agua útil sus capas al menos este margen por encima de la temperatura de ducha (una capa más fría no puede dar una ducha a esa temperatura, y en la tubería se pierde algo). Las faltas siguen siendo la salida por debajo de la temperatura de confort.",
+              "rescue_margin_liters": "Litros de ducha que un rescate añade a los consumos que debe cubrir, cuando una cita necesita más de un termo lleno o ya ha empezado. Un rescate compra solo la energía que falta más este margen, nunca un termo lleno."
             }
           }
         }
@@ -173,6 +177,7 @@
           "ambient_sensor": "Temperatura ambiente junto al termo",
           "workday_entity": "Sensor de días laborables",
           "solar_forecast_entries": "Previsión de producción solar",
+          "reserved_surplus_entity": "Excedente reservado (SolarSplit)",
           "regulator_output_switch": "Interruptor de salida del regulador",
           "regulator_mode_entity": "Modo del regulador",
           "regulator_active_modes": "Modos del regulador que calientan",
@@ -193,6 +198,7 @@
           "ambient_sensor": "Temperatura de la estancia donde está el termo. Sin ella se usa el valor fijo de los parámetros.",
           "workday_entity": "Sensor binario de la integración Workday. Con él, los festivos se aprenden aparte de los laborables y las citas se pueden fijar para laborables o festivos.",
           "solar_forecast_entries": "Entradas de Forecast.Solar, Solcast u Open-Meteo Solar Forecast (varias se suman, p. ej. una por cada orientación del tejado). El plan cuenta con el excedente esperado: la previsión menos lo que consume la casa en cada hora, aprendido de la exportación a red.",
+          "reserved_surplus_entity": "Opcional. Sensor Excedente reservado de SolarSplit: el excedente que se llevan las cargas que van delante del termo, en W por hora en su atributo `hours`. El plan lo resta del excedente previsto, para no contar con sol que no llegará al termo. Mientras el plan está en riesgo SolarSplit da prioridad al termo, y el plan cuenta entonces con todo el excedente.",
           "regulator_output_switch": "Interruptor que habilita la salida del regulador ('PWM enabled' de FreeDS). Con él, cuando la inyección se paga más de lo que cuesta calentar después, TankWise lo apaga para vender el excedente; se vuelve a encender antes de cualquier calentamiento.",
           "regulator_mode_entity": "Selector con el modo del regulador. Una caída de potencia mientras está en un modo que no calienta (o no disponible) no es un corte del termostato.",
           "regulator_active_modes": "Modos del regulador que calientan. Por defecto, Auto y Manual.",
@@ -481,7 +487,20 @@
         }
       },
       "water_shortages_7d": {
-        "name": "Faltas de agua caliente (7 días)"
+        "name": "Faltas de agua caliente (7 días)",
+        "state_attributes": {
+          "events": {
+            "name": "Eventos"
+          }
+        }
+      },
+      "insufficient_capacity": {
+        "name": "Capacidad insuficiente",
+        "state_attributes": {
+          "blocks": {
+            "name": "Bloques"
+          }
+        }
       },
       "heat_loss_coefficient": {
         "name": "Coeficiente de pérdidas",
@@ -660,6 +679,9 @@
               "unavailable": "Dispositivo no disponible",
               "restart": "Dispositivo reiniciado"
             }
+          },
+          "solar_priority": {
+            "name": "Cuenta con la prioridad solar"
           }
         }
       },
@@ -850,6 +872,18 @@
           },
           "planned_temperature": {
             "name": "Temperatura prevista"
+          },
+          "temperature_source": {
+            "name": "Origen de la temperatura"
+          },
+          "probe_entity": {
+            "name": "Sonda"
+          },
+          "last_period": {
+            "name": "Último periodo a 60 °C o más"
+          },
+          "current_period": {
+            "name": "Periodo en curso"
           }
         }
       }

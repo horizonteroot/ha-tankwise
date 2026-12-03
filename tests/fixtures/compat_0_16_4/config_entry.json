@@ -1,0 +1,75 @@
+{
+ "data": {
+  "heater_switch": "switch.water_heater",
+  "manual_mode_switch": "switch.diverter_manual_mode",
+  "name": "Water heater",
+  "power_sensor": "sensor.heater_power",
+  "price_sensor": "sensor.pvpc",
+  "temperature_sensor": "sensor.tank_temperature"
+ },
+ "domain": "tankwise",
+ "entry_id": "01KCOMPAT0164TANKWISE000000",
+ "minor_version": 3,
+ "options": {
+  "ambient_sensor": "sensor.boiler_room_temperature",
+  "ambient_temperature": 20.0,
+  "appointments": [
+   {
+    "days": [
+     "mon",
+     "tue",
+     "wed",
+     "thu",
+     "fri"
+    ],
+    "duration": 120,
+    "enabled": true,
+    "id": "e5f6a7b8",
+    "liters": 60.0,
+    "name": "Evening",
+    "time": "21:00"
+   }
+  ],
+  "billing_day": 1,
+  "boost_as_shortage": false,
+  "cutoff_calibration_days": 7,
+  "cutoff_power_threshold": 50,
+  "cutoff_temperature": 68.0,
+  "energy_sensor": "sensor.heater_energy",
+  "energy_term_factor": 1.0,
+  "export_power_sensor": "sensor.grid_export_power",
+  "grid_export_sensor": "sensor.grid_export_energy",
+  "grid_import_sensor": "sensor.grid_import_energy",
+  "hot_water_flow_sensor": "sensor.hot_water_meter_flow",
+  "hot_water_volume_sensor": "sensor.hot_water_meter_total",
+  "injection_price_sensor": "sensor.injection_price",
+  "maintenance_margin": 10,
+  "master_entity": "input_boolean.diverter_master",
+  "occupancy_entity": "input_boolean.home_active",
+  "outlet_temperature_sensor": "sensor.hot_water_outlet_temperature",
+  "probe_position": "sheath",
+  "probe_volume_below": 30,
+  "profile_days": 16,
+  "profile_mode": "workday_weekend",
+  "rated_power": 1500,
+  "regulator_active_modes": [
+   "Auto",
+   "Manual"
+  ],
+  "regulator_margin": 2,
+  "regulator_mode_entity": "select.diverter_mode",
+  "regulator_output_switch": "switch.diverter_output",
+  "regulator_restart_reason_sensor": "sensor.diverter_restart_reason",
+  "regulator_sensor": "sensor.diverter_pwm",
+  "regulator_uptime_sensor": "sensor.diverter_uptime",
+  "rescue": true,
+  "usable_factor_default": 0.85,
+  "useful_temperature_margin": 2.0,
+  "volume": 80,
+  "water_region": "balearic_islands",
+  "workday_entity": "binary_sensor.workday_sensor"
+ },
+ "title": "Water heater",
+ "unique_id": "sensor.tank_temperature",
+ "version": 2
+}

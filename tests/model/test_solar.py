@@ -10,7 +10,9 @@ from tankwise_model.solar import (
     DEFAULT_BASE_LOAD_KWH,
     SolarModel,
     extend_forecast,
+    parse_reserved_surplus,
     slot_surplus,
+    subtract_reserve,
     sum_forecasts,
 )
 
@@ -136,3 +138,35 @@ def test_missing_days_repeat_the_last_forecast_day() -> None:
     assert extended[sunday + timedelta(hours=16)] == 1.5  # whole day, not cut
     assert friday + timedelta(days=3, hours=10) not in extended
     assert extend_forecast({}, until) == {}
+
+
+def test_reserved_surplus_from_solarsplit() -> None:
+    """The W SolarSplit reserves per hour, as if the heater were not urgent."""
+    noon = datetime(2026, 12, 3, 12, 0, tzinfo=ZoneInfo("Europe/Madrid"))
+    attributes = {
+        "hours": {},  # the heater is urgent: nothing reserved now
+        "hours_if_not_urgent": {
+            "2026-12-03T12:00:00+01:00": 530.0,
+            "2026-12-03T13:00:00+01:00": "265",
+            "bad": 1,
+            "2026-12-03T14:00:00": 530.0,  # no offset: skipped
+        },
+    }
+    reserved = parse_reserved_surplus(attributes)
+    assert reserved == {noon: 530.0, noon + timedelta(hours=1): 265.0}
+    # Without the urgent copy (older SolarSplit), ``hours``.
+    assert parse_reserved_surplus({"hours": {"2026-12-03T12:00:00+01:00": 530}}) == {
+        noon: 530.0
+    }
+    assert parse_reserved_surplus({}) == {}
+    # 1.0 kWh expected at noon, 0.2 at 13:00, 0.8 at 15:00 (nothing reserved)
+    utc = noon.astimezone(ZoneInfo("UTC"))  # the same instant in another zone
+    surplus = {
+        utc: 1.0,
+        noon + timedelta(hours=1): 0.2,
+        noon + timedelta(hours=3): 0.8,
+    }
+    left = subtract_reserve(surplus, reserved)
+    assert left[utc] == pytest.approx(0.47)
+    assert left[noon + timedelta(hours=1)] == 0.0
+    assert left[noon + timedelta(hours=3)] == 0.8

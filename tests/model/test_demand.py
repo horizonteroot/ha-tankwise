@@ -514,3 +514,14 @@ def test_litres_round_trip() -> None:
         del item["metered"]
     old = DemandModel.from_dict(data, TZ)
     assert all(obs.liters is None for obs in old.observations)
+
+
+def test_a_shortage_counts_the_energy_that_was_missing() -> None:
+    """The litres that came out cold were demand too: the profile counts them."""
+    day = date(2026, 11, 23)
+    short = replace(shower(_at(day, 18), 1.0), shortage=True, missing_kwh=0.4)
+    slots = spread_draws(day, [short], TZ)
+    assert sum(slots) == pytest.approx(1.4)
+    # The litres stay the litres drawn.
+    liters = spread_draws(day, [replace(short, liters=40.0)], TZ, lambda d: d.liters)
+    assert sum(liters) == pytest.approx(40.0)

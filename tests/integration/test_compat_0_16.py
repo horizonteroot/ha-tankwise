@@ -1,13 +1,14 @@
 """An installation of 0.16.x loads unchanged: no migration and nothing lost.
 
-``tests/fixtures/compat_0_16_2`` and ``compat_0_16_3`` hold a config entry
-with every input and an appointment, the store it saved (a model learned from
-the anonymised history export of 28/11 - 1/12: draws, cut-offs, outlet
-calibration, energy balance, demand profile) and its entity and service
-names, written by 0.16.2 and 0.16.3 with ``TANKWISE_WRITE_COMPAT=<folder>``.
-The current code must load them without a migration and keep everything they
-learned; the keys it adds (0.16.4: lower bounds of k_use, the margin after
-shortages, the basis of the outlet k_use samples) start empty.
+``tests/fixtures/compat_0_16_2``, ``compat_0_16_3`` and ``compat_0_16_4``
+hold a config entry with every input and an appointment, the store it saved
+(a model learned from the anonymised history export of 28/11 - 1/12: draws,
+cut-offs, outlet calibration, energy balance, demand profile) and its entity
+and service names, written by 0.16.2, 0.16.3 and 0.16.4 with
+``TANKWISE_WRITE_COMPAT=<folder>``. The current code must load them without a
+migration and keep everything they learned; the keys it adds (0.16.4: lower
+bounds of k_use, the margin after shortages, the basis of the outlet k_use
+samples) start empty. 0.16.5 only adds the Insufficient capacity sensor.
 """
 
 from __future__ import annotations
@@ -34,9 +35,14 @@ from custom_components.tankwise.model.tank import TankModel
 from .conftest import set_input_states, set_optional_states
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
-RELEASES = ("compat_0_16_2", "compat_0_16_3")
+RELEASES = ("compat_0_16_2", "compat_0_16_3", "compat_0_16_4")
+# Entities added since (unique ID suffix): 0.16.5, the Insufficient capacity sensor.
+NEW_ENTITIES = ("insufficient_capacity",)
 FIXTURE = FIXTURES / os.environ.get("TANKWISE_WRITE_COMPAT", RELEASES[-1])
 NOW = datetime(2026, 12, 1, 20, 15, tzinfo=UTC)  # end of the export
+# The end of the export each fixture was written from (0.16.4 replayed the
+# export of 28/11 - 2/12).
+NOW_OF = {"compat_0_16_4": datetime(2026, 12, 2, 21, 38, tzinfo=UTC)}
 ENTRY_ID = "01KCOMPAT0164TANKWISE000000"
 # Added to the stored tank by 0.16.4, with their values for an old store.
 NEW_TANK_KEYS = {
@@ -257,7 +263,7 @@ async def test_entry_and_store_of_0_16_load_unchanged(
     saved = _read("store.json", release)
     hass_storage[saved["key"]] = json.loads(json.dumps(saved))
     config = _read("config_entry.json", release)
-    freezer.move_to(NOW)
+    freezer.move_to(NOW_OF.get(release, NOW))
     entry = MockConfigEntry(**config)
     await _start(hass, entry)
     assert entry.state is ConfigEntryState.LOADED
@@ -289,9 +295,9 @@ async def test_entry_and_store_of_0_16_load_unchanged(
     data = saved["data"]
     reread = TankModel.from_dict(data["tank"], volume_l=80.0).as_dict()
     assert {key: reread[key] for key in data["tank"]} == data["tank"]
-    assert {key: reread[key] for key in set(reread) - set(data["tank"])} == (
-        NEW_TANK_KEYS
-    )
+    assert {key: reread[key] for key in set(reread) - set(data["tank"])} == {
+        key: value for key, value in NEW_TANK_KEYS.items() if key not in data["tank"]
+    }
     demand = DemandModel.from_dict(data["demand"], coordinator.demand.tz)
     assert demand.as_dict() == data["demand"]
     model = coordinator.model
@@ -334,5 +340,12 @@ async def test_entry_and_store_of_0_16_load_unchanged(
     assert model.outlet_calibration.calibrated
     assert len(coordinator.demand.observations) == len(data["demand"]["observations"])
 
-    # The same entities, unique IDs, device and services.
-    assert _names(hass, entry) == _read("names.json", release)
+    # The same entities, unique IDs, device and services; only the entities
+    # added since are new.
+    names, before = _names(hass, entry), _read("names.json", release)
+    added = [item for item in names["entities"] if item not in before["entities"]]
+    assert sorted(unique_id.rsplit("_", 2)[-2:] for _, unique_id, _ in added) == [
+        key.split("_") for key in NEW_ENTITIES
+    ]
+    names["entities"] = [item for item in names["entities"] if item not in added]
+    assert names == before

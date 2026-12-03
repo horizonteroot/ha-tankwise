@@ -102,6 +102,8 @@ from .const import (
     CONF_REGULATOR_SENSOR,
     CONF_REGULATOR_UPTIME_SENSOR,
     CONF_RESCUE,
+    CONF_RESCUE_MARGIN_LITERS,
+    CONF_RESERVED_SURPLUS_ENTITY,
     CONF_SOLAR_FORECAST_ENTRIES,
     CONF_TEMPERATURE_SENSOR,
     CONF_USABLE_FACTOR_DEFAULT,
@@ -232,6 +234,9 @@ OPTIONAL_INPUTS_SCHEMA = vol.Schema(
         vol.Optional(CONF_EXPORT_POWER_SENSOR): _sensor_selector(
             SensorDeviceClass.POWER
         ),
+        vol.Optional(CONF_RESERVED_SURPLUS_ENTITY): _sensor_selector(
+            SensorDeviceClass.POWER
+        ),
         vol.Optional(CONF_AMBIENT_SENSOR): _sensor_selector(
             SensorDeviceClass.TEMPERATURE
         ),
@@ -355,6 +360,9 @@ PARAMETERS_SCHEMA = vol.Schema(
                     ),
                     vol.Required(CONF_USEFUL_TEMPERATURE_MARGIN): _number_selector(
                         0, 10, 0.5, UnitOfTemperature.CELSIUS
+                    ),
+                    vol.Required(CONF_RESCUE_MARGIN_LITERS): _number_selector(
+                        0, 30, 1, UnitOfVolume.LITERS
                     ),
                     vol.Required(CONF_BILLING_DAY): NumberSelector(
                         NumberSelectorConfig(
@@ -508,6 +516,7 @@ def _validate_optional_inputs(
         CONF_REGULATOR_MODE_ENTITY,
         CONF_REGULATOR_UPTIME_SENSOR,
         CONF_REGULATOR_RESTART_REASON_SENSOR,
+        CONF_RESERVED_SURPLUS_ENTITY,
     ):
         if (entity_id := user_input.get(key)) and (
             error := _validate_exists(hass, entity_id)

@@ -47,6 +47,9 @@ CONF_GRID_EXPORT_SENSOR: Final = "grid_export_sensor"
 CONF_EXPORT_POWER_SENSOR: Final = "export_power_sensor"
 # Config entries whose hourly solar forecast is used (summed).
 CONF_SOLAR_FORECAST_ENTRIES: Final = "solar_forecast_entries"
+# Surplus that loads ahead of the water heater take (SolarSplit's Reserved
+# surplus sensor: W per hour in its ``hours`` attribute).
+CONF_RESERVED_SURPLUS_ENTITY: Final = "reserved_surplus_entity"
 # Switch that enables the regulator output (FreeDS "PWM enabled"): off, the
 # surplus goes to the grid instead of the water heater.
 CONF_REGULATOR_OUTPUT_SWITCH: Final = "regulator_output_switch"
@@ -86,6 +89,7 @@ OPTIONAL_INPUT_KEYS: Final = (
     CONF_GRID_EXPORT_SENSOR,
     CONF_EXPORT_POWER_SENSOR,
     CONF_SOLAR_FORECAST_ENTRIES,
+    CONF_RESERVED_SURPLUS_ENTITY,
     CONF_REGULATOR_OUTPUT_SWITCH,
     CONF_AMBIENT_SENSOR,
     CONF_WORKDAY_ENTITY,
@@ -121,6 +125,8 @@ CONF_PROFILE_MODE: Final = "profile_mode"
 CONF_PROFILE_DAYS: Final = "profile_days"
 # Rescue recharge inside appointment blocks (off: strict mode).
 CONF_RESCUE: Final = "rescue"
+# Shower litres a rescue adds over the draws it must cover.
+CONF_RESCUE_MARGIN_LITERS: Final = "rescue_margin_liters"
 # A boost raises the demand forecast like a hot water shortage.
 CONF_BOOST_AS_SHORTAGE: Final = "boost_as_shortage"
 # Minutes the regulator may be unavailable before the heater switch is opened.
@@ -155,6 +161,7 @@ ADVANCED_PARAMETERS: Final = (
     "usable_factor_default",
     "probe_volume_below",
     "useful_temperature_margin",
+    "rescue_margin_liters",
     "billing_day",
     "energy_term_factor",
 )
@@ -173,6 +180,7 @@ DEFAULT_CUTOFF_POWER_THRESHOLD: Final = 50  # W
 DEFAULT_PROFILE_MODE: Final = "workday_weekend"
 DEFAULT_PROFILE_DAYS: Final = 16
 DEFAULT_RESCUE: Final = True
+DEFAULT_RESCUE_MARGIN_LITERS: Final = 5  # L
 DEFAULT_REGULATOR_MARGIN: Final = 2  # min
 DEFAULT_CUTOFF_CALIBRATION_DAYS: Final = 7
 DEFAULT_BOOST_AS_SHORTAGE: Final = False
@@ -193,6 +201,7 @@ DEFAULT_PARAMETERS: Final = {
     CONF_PROFILE_MODE: DEFAULT_PROFILE_MODE,
     CONF_PROFILE_DAYS: DEFAULT_PROFILE_DAYS,
     CONF_RESCUE: DEFAULT_RESCUE,
+    CONF_RESCUE_MARGIN_LITERS: DEFAULT_RESCUE_MARGIN_LITERS,
     CONF_REGULATOR_MARGIN: DEFAULT_REGULATOR_MARGIN,
     CONF_CUTOFF_CALIBRATION_DAYS: DEFAULT_CUTOFF_CALIBRATION_DAYS,
     CONF_BOOST_AS_SHORTAGE: DEFAULT_BOOST_AS_SHORTAGE,
@@ -211,6 +220,7 @@ INTEGER_PARAMETERS: Final = (
     CONF_REGULATOR_MARGIN,
     CONF_CUTOFF_CALIBRATION_DAYS,
     CONF_BILLING_DAY,
+    CONF_RESCUE_MARGIN_LITERS,
 )
 
 # ---------------------------------------------------------------------------

@@ -7,6 +7,69 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.16.5] - 2026-12-03
+
+### Fixed
+
+- Inside an appointment block a stratified tank could run dry unseen. The
+  check after each slot's draws was the energy above the comfort level, the
+  mains water for a stratified tank, below the floor of the plan's state
+  (25 °C): a draw taken below that floor came back for free. The block floor
+  is now never below 25 °C, so a block that empties the tank is a shortfall
+  and the plan reheats it (on 2/12 the evening showers took the tank from
+  62 to 27 °C).
+- The slot right after a block could not be covered: inside a block only the
+  block's own demand could be rescued, so the reserve right after it was at
+  risk whatever the plan did. On 3/12 that left 11 L at risk at 22:00 all
+  day (the plan at risk, and SolarSplit's priority on, for nothing) while
+  the plan bought 1.96 kWh of rescue at 21:00-22:15 (0.70 €).
+- A rescue no longer fills the tank: inside a block the grid goes in
+  quarters of a slot, and the plan buys the energy missing plus a small
+  margin (new advanced option *Rescue margin*, 5 L) at the cheapest moment
+  that still arrives. Heating earlier in a cheaper hour or with surplus,
+  losses included, wins over an expensive rescue whenever it costs less: an
+  11 L risk at 22:00 with 0.20 €/kWh at 14:00 and 0.38 at 21:00 is covered
+  with about 0.4 kWh at 14:00.
+
+### Added
+
+- *Insufficient capacity* sensor (L): the shower litres the most demanding
+  block of the plan cannot fit in a full tank, with every block's litres
+  needed, what a full tank gives, the litres short and the rescue planned
+  (attribute `blocks`); `capacity_short_liters` on each block of the plan.
+- Shortage events: the *Hot water shortages (7 days)* sensor lists each one
+  of the week (attribute `events`: start, end, litres, litres that came out
+  below comfort, energy missing, minimum temperature, the block it fell in
+  or the nearest one within 2 hours). With the outlet probe a shortage
+  records the litres below comfort and the energy they lacked to reach the
+  shower temperature, and the usage profile counts that energy as demand.
+- Optional input *Reserved surplus*: SolarSplit's sensor of the surplus the
+  loads ahead of the water heater take (the pool pump until its daily
+  minimum). The plan subtracts it from the expected surplus, hour by hour
+  (`hours_if_not_urgent`, the reserve as if the heater were not urgent).
+  When the plan with the reserve is at risk and the whole surplus covers it,
+  the plan counts on the whole surplus, since SolarSplit gives the water
+  heater priority while the plan is at risk, and keeps *Plan at risk* on
+  with the new reason `solar_priority` (attribute `solar_priority` of the
+  plan); no grid is bought for sun that will come.
+
+### Changed
+
+- Anti-legionella: any period of the probe at 60 °C or more for an hour is a
+  cycle, whatever heated it (sun, grid, boost), and the last cycle follows
+  it to its end (a sunny 12:00-17:00 above 60 °C counts from 17:00). The
+  period in progress is saved, so a restart does not break it; a gap of the
+  readings over 15 minutes does. New attributes `last_period`,
+  `current_period`, `temperature_source` (`probe`: the real reading, never
+  the model) and `probe_entity`. The cycle is planned after an hour with
+  expected surplus before the deadline; from the grid only when no sun is
+  expected before it, and not while the deadline is beyond the horizon.
+  On 3/12 the 05:36 cycle was not an anti-legionella heating: the plan
+  heated from 27 °C to the cut-off for the 06:30 appointment, and the tank
+  stayed above 60 °C for an hour; the solar cycle of 2/12 had been counted.
+- Compatibility test with the config entry and store saved by 0.16.4; each
+  fixture is loaded at the end of the export it was written from.
+
 ## [0.16.4] - 2026-12-02
 
 ### Fixed
@@ -1129,6 +1192,7 @@ and the heating plan will follow.
 - The output contract entities (energy needed, deadline, grid allowed,
   requested power and urgency) arrive in a later release.
 
-[Unreleased]: https://github.com/horizonteroot/ha-tankwise/compare/v0.16.4...HEAD
+[Unreleased]: https://github.com/horizonteroot/ha-tankwise/compare/v0.16.5...HEAD
+[0.16.5]: https://github.com/horizonteroot/ha-tankwise/compare/v0.16.4...v0.16.5
 [0.16.4]: https://github.com/horizonteroot/ha-tankwise/compare/v0.16.3...v0.16.4
 [0.16.3]: https://github.com/horizonteroot/ha-tankwise/releases/tag/v0.16.3

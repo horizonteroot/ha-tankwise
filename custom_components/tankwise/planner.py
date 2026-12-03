@@ -30,6 +30,8 @@ from .const import (
     CONF_INJECTION_PRICE_SENSOR,
     CONF_PRICE_SENSOR,
     CONF_RESCUE,
+    CONF_RESCUE_MARGIN_LITERS,
+    CONF_RESERVED_SURPLUS_ENTITY,
     CONF_SOLAR_FORECAST_ENTRIES,
     DEFAULT_MODE,
     REPLAN_DEVIATION,
@@ -50,7 +52,13 @@ from .model.legionella import LegionellaTracker, choose_time, target_temperature
 from .model.optimizer import Plan, PlanInput, PlanSlot, optimise
 from .model.planning import HORIZON_SLOTS, Mode, build_plan_input
 from .model.prices import DayPrices, SlotPrices, parse_hourly_prices, slot_prices
-from .model.solar import SolarModel, extend_forecast, slot_surplus
+from .model.solar import (
+    SolarModel,
+    extend_forecast,
+    parse_reserved_surplus,
+    slot_surplus,
+    subtract_reserve,
+)
 from .solar_forecast import async_hourly_forecast
 
 if TYPE_CHECKING:
@@ -102,6 +110,12 @@ class Planner:
         self._legionella_impossible = False
         # The plan needs the surplus for comfort (SolarSplit priority).
         self.solar_needed = False
+        # Surplus SolarSplit reserves for the loads ahead of the water heater
+        # (W per local hour start), and whether the plan in force counts on
+        # the whole surplus: with the reserve it would be at risk, and while
+        # it is at risk SolarSplit gives the water heater priority.
+        self.reserved_surplus: dict[datetime, float] = {}
+        self.solar_priority = False
         self._requested: str | None = "start"
         self._tomorrow_known: bool | None = None
         self._draws = 0
@@ -238,6 +252,7 @@ class Planner:
         self._update_compensation(now, readings)
         energy, from_surplus = self._account_real(now, readings)
         await self._async_update_solar(now, readings, energy if from_surplus else 0.0)
+        self.update_reserved_surplus()
         if self.legionella.update(now, readings.temperature):
             self.log("anti_legionella_done")
             self.request("legionella")
@@ -371,7 +386,12 @@ class Planner:
             occupied=readings.occupancy,
             reserve_liters=coordinator.settings[SETTING_RESERVE_LITERS],
             rescue=bool(coordinator.parameters[CONF_RESCUE]),
-            solar_kwh=self.expected_surplus(start, tank.heater_power_w),
+            rescue_margin_liters=float(
+                coordinator.parameters[CONF_RESCUE_MARGIN_LITERS]
+            ),
+            solar_kwh=self.expected_surplus(
+                start, tank.heater_power_w, self.reserved_surplus
+            ),
             stratified=tank.stratified,
             # The useful layers: above the shower temperature plus its margin,
             # and after shortages hotter still.
@@ -410,7 +430,24 @@ class Planner:
                 data,
                 initial_run_slots=math.ceil((dt_util.utcnow() - manual_since) / SLOT),
             )
-        self.plan = await self.hass.async_add_executor_job(optimise, data)
+        plan = await self.hass.async_add_executor_job(optimise, data)
+        self.solar_priority = False
+        if plan.at_risk and self.reserved_surplus:
+            # SolarSplit gives the water heater priority while the plan is at
+            # risk: then the whole surplus reaches it. If that covers what the
+            # reserve leaves at risk, that plan is the one in force (no grid
+            # bought for sun that will come), and the risk flag stays on so
+            # the priority holds.
+            full = replace(
+                data, solar_kwh=self.expected_surplus(start, tank.heater_power_w)
+            )
+            with_priority = await self.hass.async_add_executor_job(optimise, full)
+            if with_priority.shortfall_kwh < plan.shortfall_kwh - 1e-6 or (
+                with_priority.shortfall_kwh <= plan.shortfall_kwh + 1e-6
+                and with_priority.cost < plan.cost - 1e-6
+            ):
+                plan, data, self.solar_priority = with_priority, full, True
+        self.plan = plan
         self.solar_needed = await self._async_solar_needed(data)
         self.plan_computed = dt_util.utcnow()
         self.plan_reason = reason
@@ -444,15 +481,38 @@ class Planner:
             heater_solar_kwh=heater_solar_kwh,
         )
 
-    def expected_surplus(self, start: datetime, heater_power_w: float) -> list[float]:
-        """Expected solar surplus (kWh) per plan slot from ``start``."""
+    def update_reserved_surplus(self) -> None:
+        """Read the surplus SolarSplit reserves for loads ahead of the heater."""
+        entity_id = self.coordinator.config_entry.options.get(
+            CONF_RESERVED_SURPLUS_ENTITY
+        )
+        state = self.hass.states.get(entity_id) if entity_id else None
+        reserved = parse_reserved_surplus(state.attributes) if state else {}
+        if reserved != self.reserved_surplus:
+            self.reserved_surplus = reserved
+            self.request("reserved_surplus")
+
+    def expected_surplus(
+        self,
+        start: datetime,
+        heater_power_w: float,
+        reserved: dict[datetime, float] | None = None,
+    ) -> list[float]:
+        """Expected solar surplus (kWh) per plan slot from ``start``.
+
+        ``reserved``: W per hour that loads ahead of the water heater take
+        (SolarSplit's Reserved surplus), subtracted from each hour.
+        """
         if self.solar_forecast is None:
             return [0.0] * HORIZON_SLOTS
         forecast = extend_forecast(
             self.solar_forecast, start + timedelta(minutes=15 * HORIZON_SLOTS)
         )
+        surplus = self.solar.surplus(forecast)
+        if reserved:
+            surplus = subtract_reserve(surplus, reserved)
         return slot_surplus(
-            self.solar.surplus(forecast),
+            surplus,
             start,
             HORIZON_SLOTS,
             slot_minutes=15,
@@ -522,6 +582,10 @@ class Planner:
             heater_slot_kwh=tank.heater_power_w / 1000 * data.slot_minutes / 60,
         )
         if moment is None:
+            if self.legionella.deadline(start) > start + timedelta(hours=1):
+                # No sun expected and the deadline beyond the horizon: wait,
+                # the sun may still do it.
+                return None
             # Deadline already past: as soon as possible (in an hour).
             moment = start + timedelta(hours=1)
         index = int((moment - start) / SLOT)

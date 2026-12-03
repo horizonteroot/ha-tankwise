@@ -255,3 +255,41 @@ def slot_surplus(
         hour = moment.replace(minute=0, second=0, microsecond=0)
         result.append(min(max_kwh, by_hour.get(hour, 0.0) / per_hour))
     return result
+
+
+def parse_reserved_surplus(attributes: Mapping[str, Any]) -> dict[datetime, float]:
+    """Read the W reserved per hour from SolarSplit's Reserved surplus sensor.
+
+    Its ``hours`` attribute maps local hour starts (ISO 8601 with their UTC
+    offset) to the mean W the loads ahead of the water heater take in that
+    hour; an hour that is not listed reserves nothing. ``hours_if_not_urgent``
+    is the same as if the water heater were not urgent, and is preferred:
+    TankWise raises that urgency itself when the sun the reserve leaves is
+    not enough, and while it is on ``hours`` is empty. Entries that cannot be
+    read are skipped.
+    """
+    hours = attributes.get("hours_if_not_urgent", attributes.get("hours"))
+    if not isinstance(hours, Mapping):
+        return {}
+    result: dict[datetime, float] = {}
+    for key, value in hours.items():
+        try:
+            moment = datetime.fromisoformat(str(key))
+            watts = float(value)
+        except (TypeError, ValueError):
+            continue
+        if moment.tzinfo is None or watts <= 0:
+            continue
+        result[moment.replace(minute=0, second=0, microsecond=0)] = watts
+    return result
+
+
+def subtract_reserve(
+    surplus: Mapping[datetime, float], reserve: Mapping[datetime, float]
+) -> dict[datetime, float]:
+    """Expected surplus (kWh per hour) less the W reserved in each hour."""
+    by_instant = {moment.timestamp(): watts for moment, watts in reserve.items()}
+    return {
+        start: max(0.0, kwh - by_instant.get(start.timestamp(), 0.0) / 1000)
+        for start, kwh in surplus.items()
+    }

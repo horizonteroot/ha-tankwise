@@ -25,11 +25,15 @@ night heating costs when the injection price is high.
     tank may stay below comfort until the next cheap heating;
   - at the start of an appointment block it must cover the larger of the
     appointment minimum and the demand quantile of the whole block (never
-    a sum of hourly quantiles); if that is above a full tank, the target is
-    a full tank;
-  - inside a block the only heating allowed is the rescue recharge: the
-    energy missing to cover the demand left in the block, if enabled. Never
-    after the block.
+    a sum of hourly quantiles); if that is above what a full tank gives
+    (insufficient capacity), the target is a full tank;
+  - inside a block the energy left after the draws of each slot must stay
+    above the floor (plus the rescue margin when the block cannot be covered
+    from its start: insufficient capacity, or a block in progress).
+    Heating inside a block is the rescue recharge, if enabled: in quarters
+    of a slot, so it buys the energy missing plus the margin, not a full
+    tank; heating earlier (cheaper, or with surplus) is chosen whenever it
+    costs less, losses included.
   Comfort limits are soft (a large penalty per kWh missing), so a plan is
   always produced; any shortfall flags the plan at risk.
 * Anti-legionella: optionally the tank must be at a target temperature at
@@ -69,6 +73,9 @@ SELL_MARGIN = 0.03  # € per kWh of surplus let go
 MAX_RUN_SLOTS = 8
 MAX_SPLIT_ROUNDS = 16
 GRID_FRACTIONS = (0.0, 0.5, 1.0)
+# Inside a block (rescue recharge) the grid energy goes in quarters of a slot,
+# so a rescue buys the energy missing, not a whole slot.
+RESCUE_FRACTIONS = (0.0, 0.25, 0.5, 0.75, 1.0)
 # A slot is "cheaper" than another when it is at least this much cheaper
 # (€/kWh), or when it has an expected surplus of half a slot of heating.
 CHEAPER_MARGIN = 0.005
@@ -136,6 +143,9 @@ class PlanInput:
     # Time constant of the mixing of the hot layer at rest (h; None: the
     # initial value).
     mixing_tau_hours: float | None = None
+    # Draw energy (kWh) a rescue adds over the draws of the next slot, when a
+    # block cannot be covered from its start.
+    rescue_margin_kwh: float = 0.0
 
     @property
     def slots(self) -> int:
@@ -178,11 +188,21 @@ class BlockResult:
     rescue_kwh: float
     rescue_cost: float
     shortfall_kwh: float
+    # Shower litres of the block that do not fit in a full tank (0: it fits):
+    # the plan arrives full and reheats between the draws.
+    capacity_short_liters: float = 0.0
+    required_liters: float = 0.0  # shower litres the block needs
+    full_liters: float = 0.0  # shower litres a full tank gives at its start
 
     @property
     def at_risk(self) -> bool:
         """Return True if the block cannot be covered, even with rescue."""
         return self.shortfall_kwh > RISK_TOLERANCE_KWH
+
+    @property
+    def insufficient_capacity(self) -> bool:
+        """Return True if the block needs more than a full tank gives."""
+        return self.capacity_short_liters > 0.5
 
 
 @dataclass(frozen=True, slots=True)
@@ -374,6 +394,22 @@ class _Model:
                 self.block_of[index] = block
             if block.first >= 0:
                 self.block_start[block.first] = block
+        # Inside a block the draws come out of the stored energy down to this
+        # floor: the comfort level, never below the floor of the plan's state
+        # (25 °C; a stratified tank has the mains water as comfort level, and
+        # a draw taken below the state floor would come back for free).
+        self.block_floor = max(self.e_comfort, self.e_floor)
+        # Draw energy a full tank gives inside a block.
+        self.block_capacity = self.k_use * (self.e_max - self.block_floor)
+        # Blocks that cannot be covered from their start (beyond a full tank,
+        # or already in progress): their draws get the rescue margin.
+        self.rescued: set[str] = {
+            block.id
+            for block in data.blocks
+            if block.first < 0
+            or self.block_target(block)[0] > self.e_max
+            or block.required_kwh + self.margin_kwh > self.block_capacity
+        }
         self.enforced = self._enforced_demand()
         self.terminal_price = (
             data.terminal_price
@@ -503,12 +539,11 @@ class _Model:
         elif not data.rescue:
             grid_choices = [(0.0, False)]
         else:
-            needed = self.energy_for(self.remaining[slot], slot) - energy
-            grid_choices = [(0.0, False)]
-            if needed > 0:
-                grid_choices.append(
-                    (min(self.grid_slot_kwh, needed / self.k_cap), True)
-                )
+            # The rescue recharge: the cost decides how much, in quarters.
+            grid_choices = [
+                (fraction * self.grid_slot_kwh, fraction > 0)
+                for fraction in RESCUE_FRACTIONS
+            ]
         return [
             (grid, solar, rescue)
             for grid, rescue in grid_choices
@@ -557,8 +592,14 @@ class _Model:
             )
             cost += TARGET_PENALTY * max(0.0, target - energy)
         if block is not None:
-            # Inside a block (rescue counts): never below the comfort level.
-            shortfall += max(0.0, self.e_comfort - nxt) * self.k_use
+            # Inside a block the draws come out of the stored energy (cold
+            # water enters at the bottom): after the draws of this slot the
+            # energy must stay above the floor, plus the rescue margin when
+            # the block is not covered from its start. A rescue in this slot
+            # or earlier counts.
+            margin = data.rescue_margin_kwh if block.id in self.rescued else 0.0
+            floor = self.block_floor + margin / self.k_use
+            shortfall += max(0.0, floor - nxt) * self.k_use
         elif demand > 0 and self.enforced[slot]:
             shortfall += self.missing(
                 demand + data.reserve_kwh + self.margin_kwh, energy, slot
@@ -672,6 +713,12 @@ def _optimise(data: PlanInput) -> Plan:
             continue
         inside = plan_slots[first:last]
         needed, _target = model.block_target(block)
+        required_liters = (block.required_kwh + model.margin_kwh) / model.liter_kwh if (
+            model.liter_kwh > 0
+        ) else 0.0
+        full_liters = (
+            model.block_capacity / model.liter_kwh if model.liter_kwh > 0 else 0.0
+        )
         results.append(
             BlockResult(
                 id=block.id,
@@ -683,6 +730,11 @@ def _optimise(data: PlanInput) -> Plan:
                 rescue_kwh=sum(item.grid_kwh for item in inside if item.rescue),
                 rescue_cost=sum(item.cost for item in inside if item.rescue),
                 shortfall_kwh=sum(item.shortfall_kwh for item in inside),
+                capacity_short_liters=max(0.0, required_liters - full_liters)
+                if block.first >= 0
+                else 0.0,
+                required_liters=required_liters,
+                full_liters=full_liters,
             )
         )
     legionella = None
