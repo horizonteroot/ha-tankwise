@@ -127,14 +127,16 @@
           "probe_position": "Posición de la sonda",
           "rescue": "Recarga de rescate dentro de los bloques de las citas",
           "boost_as_shortage": "Contar el Boost como falta de agua",
-          "cooperative_mode": "Modo cooperativo con SolarSplit"
+          "cooperative_mode": "Modo cooperativo con SolarSplit",
+          "safety_automations": "Automatizaciones de seguridad"
         },
         "data_description": {
           "water_region": "Se usa para estimar la temperatura del agua de red de cada día. Se puede fijar a mano con el número 'Temperatura del agua de red'.",
           "probe_position": "Dónde está la sonda de temperatura. Arriba: ve el agua caliente que sale. Vaina del termostato: abajo, junto a la resistencia, donde entra el agua fría; sigue caliente durante los primeros litros de una extracción y cae de golpe cuando llega el frente frío, mucho antes de que se acabe el agua caliente de arriba. Con la vaina, las faltas de agua y el factor de aprovechamiento no se toman de la sonda, y con caudalímetro la sonda no corrige el balance de energía entre llenados.",
           "rescue": "Si los litros útiles que quedan no cubren la demanda habitual que queda en un bloque, calentar solo la energía que falta dentro del bloque. Desactivada: modo estricto, nunca se calienta dentro de un bloque.",
           "boost_as_shortage": "Desactivado por defecto: un Boost puede tener cualquier motivo y no cambia el perfil de uso. Activado, la previsión alrededor de la hora de cada Boost sube como tras una falta de agua.",
-          "cooperative_mode": "Desactivado por defecto. Cuando SolarSplit gestiona el mismo termo, las dos integraciones intercambian un saludo y un latido por el bus de Home Assistant (ver docs/coordination-protocol.md). En esta versión solo comprueban que la otra está y está sana: no cambia ninguna decisión."
+          "cooperative_mode": "Desactivado por defecto. Cuando SolarSplit gestiona el mismo termo, las dos integraciones intercambian un saludo y un latido por el bus de Home Assistant (ver docs/coordination-protocol.md). En esta versión solo comprueban que la otra está y está sana: no cambia ninguna decisión.",
+          "safety_automations": "Automatizaciones de seguridad que solo apagan el termo o el modo manual (por ejemplo, un corte si el triac se queda conduciendo). TankWise no las considera un conflicto. No pongas aquí automatizaciones que enciendan el termo."
         },
         "sections": {
           "advanced": {
@@ -1113,7 +1115,7 @@
     },
     "conflicting_automations": {
       "title": "Otras automatizaciones controlan el termo de {name}",
-      "description": "En este modo TankWise controla el regulador y el interruptor del termo, pero estas automatizaciones activas también los cambian y se pelearían con él:\n\n{automations}\n\nDesactívalas (o vuelve a poner TankWise en modo Sombra). Para iniciar un Boost desde un pulsador, usa el blueprint de TankWise."
+      "description": "En este modo TankWise controla el regulador y el interruptor del termo, pero estas automatizaciones activas también los cambian y se pelearían con él:\n\n{automations}\n\nDesactívalas (o vuelve a poner TankWise en modo Sombra). Para iniciar un Boost desde un pulsador, usa el blueprint de TankWise. Si alguna solo apaga cosas por seguridad (por ejemplo, un corte si el triac se queda conduciendo), márcala como automatización de seguridad en las opciones de TankWise (**Configurar → Parámetros de la instalación → Automatizaciones de seguridad**) y dejará de aparecer aquí."
     },
     "flow_meter_suspect": {
       "title": "El caudalímetro de {name} puede estar fallando",

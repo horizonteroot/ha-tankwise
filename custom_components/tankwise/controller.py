@@ -28,6 +28,7 @@ from .const import (
     CONF_MANUAL_MODE_SWITCH,
     CONF_REGULATOR_MARGIN,
     CONF_REGULATOR_OUTPUT_SWITCH,
+    CONF_SAFETY_AUTOMATIONS,
     DOMAIN,
     EVENT_BOOST_FINISHED,
     EVENT_BOOST_STARTED,
@@ -110,7 +111,13 @@ class TankWiseController:
         # so a restart does not announce them again).
         self.announced_risks: list[str] = []
         self.boost: Boost | None = None
-        self._conflicts: tuple[list[str], datetime | None] = ([], None)
+        # Conflicting automations, when they were checked and the safety
+        # automations excluded then (a change of the option checks again).
+        self._conflicts: tuple[list[str], datetime | None, tuple[str, ...]] = (
+            [],
+            None,
+            (),
+        )
         self._started: datetime | None = None
         # A maintenance window explains a missing probe or regulator.
         self._excused = False
@@ -690,7 +697,9 @@ class TankWiseController:
 
         They would fight the controller: the regulator manual mode, its
         output switch or the heater switch. Automations that only start a
-        boost (e.g. from the blueprint) do not refer to them.
+        boost (e.g. from the blueprint) do not refer to them. The safety
+        automations of the options (they only switch things off) are left
+        out, even if they no longer exist or were renamed.
         """
         if AUTOMATION_DOMAIN not in self.hass.config.components:
             return []
@@ -708,20 +717,40 @@ class TankWiseController:
         for entity_id in controlled:
             if entity_id:
                 found.update(automations_with_entity(self.hass, entity_id))
+        excluded = set(self.safety_automations)
         return sorted(
             automation
             for automation in found
-            if (state := self.hass.states.get(automation)) is not None
+            if automation not in excluded
+            and (state := self.hass.states.get(automation)) is not None
             and state.state == "on"
         )
+
+    @property
+    def safety_automations(self) -> tuple[str, ...]:
+        """Automations the options mark as safety automations (not conflicts)."""
+        value = self.coordinator.parameters.get(CONF_SAFETY_AUTOMATIONS) or ()
+        if isinstance(value, str):
+            value = (value,)
+        return tuple(sorted(str(item) for item in value if item))
+
+    @property
+    def conflicts(self) -> list[str]:
+        """The conflicting automations found by the last check."""
+        return list(self._conflicts[0])
 
     def _update_issues(self, now: datetime, heater_switch_off: bool) -> None:
         entry = self.coordinator.config_entry
         placeholders = {"name": entry.title}
+        excluded = self.safety_automations
         if not self.active:
-            self._conflicts = ([], None)  # checked at once when it acts
-        elif self._conflicts[1] is None or now - self._conflicts[1] >= CONFLICT_CHECK:
-            self._conflicts = (self.conflicting_automations(), now)
+            self._conflicts = ([], None, ())  # checked at once when it acts
+        elif (
+            self._conflicts[1] is None
+            or now - self._conflicts[1] >= CONFLICT_CHECK
+            or self._conflicts[2] != excluded
+        ):
+            self._conflicts = (self.conflicting_automations(), now, excluded)
         conflicts = self._conflicts[0]
         identifier = issue_id(ISSUE_CONFLICTING_AUTOMATIONS, entry.entry_id)
         if conflicts:

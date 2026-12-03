@@ -130,6 +130,8 @@ def _controller(coordinator: Any) -> dict[str, Any]:
         "full_latch": state.full_latch,
         "pause_until": _iso(state.pause_until),
         "risk_reasons": list(coordinator.data.risk_reasons),
+        "conflicting_automations": controller.conflicts,
+        "safety_automations": list(controller.safety_automations),
     }
 
 

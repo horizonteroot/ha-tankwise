@@ -112,6 +112,9 @@ CONF_RATED_POWER: Final = "rated_power"
 CONF_WATER_REGION: Final = "water_region"  # no default: chosen at setup
 # Cooperative mode with SolarSplit (docs/coordination-protocol.md).
 CONF_COOPERATIVE_MODE: Final = "cooperative_mode"
+# Safety automations (they only switch the heater or the manual mode off) that
+# are not reported as conflicting automations.
+CONF_SAFETY_AUTOMATIONS: Final = "safety_automations"
 # Where the probe is: at the top (it sees the water leaving) or in the
 # thermostat's sheath, low in the tank next to the element.
 CONF_PROBE_POSITION: Final = "probe_position"
@@ -210,6 +213,7 @@ DEFAULT_PARAMETERS: Final = {
     CONF_BILLING_DAY: DEFAULT_BILLING_DAY,
     CONF_ENERGY_TERM_FACTOR: DEFAULT_ENERGY_TERM_FACTOR,
     CONF_COOPERATIVE_MODE: DEFAULT_COOPERATIVE_MODE,
+    CONF_SAFETY_AUTOMATIONS: [],
 }
 INTEGER_PARAMETERS: Final = (
     CONF_VOLUME,

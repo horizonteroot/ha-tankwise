@@ -132,6 +132,7 @@ water region; everything TankWise learns by itself is folded under
 | Volume | 100 L |
 | Mains water region | None: chosen at setup |
 | Cooperative mode with SolarSplit (see [Cooperative mode](#cooperative-mode-with-solarsplit)) | Off |
+| Safety automations (see [Conflicting automations](#conflicting-automations)) | None |
 | *Advanced:* heating power (initial value, then learned) | 1500 W |
 | *Advanced:* ambient temperature without sensor | 20 °C |
 | *Advanced:* thermostat cut-off temperature (initial value, then learned) | 68 °C |
@@ -288,7 +289,7 @@ respected until the next change; the safeties still apply to it.
 | Probe unavailable or not updated for 10 minutes | Back to automatic, degraded mode, no grid heating |
 | Regulator unavailable beyond a margin (2 minutes, advanced option) while TankWise has it in manual mode, or while the element heats outside the plan | The heater switch is opened as a last resort; when the regulator returns it is set to automatic and the heater switch is closed again. A repair issue appears if this happens three times in a week |
 | Heater switch off (not by TankWise) | No action; repair issue |
-| Other enabled automations switch the regulator manual mode, its output or the heater switch | Repair issue listing them (they would fight the controller) |
+| Other enabled automations switch the regulator manual mode, its output or the heater switch | Repair issue listing them (they would fight the controller), except the [safety automations](#conflicting-automations) |
 | Mode changed to shadow or off | The regulator is given back in automatic if TankWise had it in manual mode |
 
 **Degraded mode** (binary sensor): without a plan (no prices, or the tank
@@ -298,6 +299,27 @@ the learned thermostat cut-off), starting as early as the learned power
 requires. Only when there are no active appointments it uses two fixed
 windows: up to 50 °C between 04:00 and 06:15 and up to the thermostat
 cut-off between 15:00 and 16:00. The safeties are the same.
+
+### Conflicting automations
+
+While TankWise controls the water heater (auto, eco, comfort and holiday
+modes), the **Conflicting automations** repair issue lists the enabled
+automations that switch the regulator manual mode, its output or the heater
+switch, because they would fight the controller. Disable them, or switch
+TankWise to shadow mode. To start a boost from a push button, use the
+[blueprint](#push-buttons) instead.
+
+Some automations are there for safety and only switch things off. For
+example, an automation that opens the heater switch when the regulator
+output keeps conducting with the regulator off (a triac stuck conducting).
+Add them to **Safety automations** in **Settings → Devices & services →
+TankWise → Configure → Installation parameters** and they are no longer
+reported; the repair issue is updated at once and disappears when every
+remaining automation is listed there. Only add automations that switch the
+water heater or the manual mode off: an automation that switches the water
+heater on still fights the controller, listed or not. An automation that was
+removed or renamed after being listed is simply ignored. The diagnostics
+show the conflicting automations and the safety automations side by side.
 
 When the plan turns at risk for a new reason TankWise fires the
 `tankwise_plan_at_risk` event (`reasons`, `new_reasons`, `appointments`), for

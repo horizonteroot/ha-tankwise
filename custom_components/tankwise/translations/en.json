@@ -127,14 +127,16 @@
           "probe_position": "Probe position",
           "rescue": "Rescue recharge inside appointment blocks",
           "boost_as_shortage": "Count a boost as a hot water shortage",
-          "cooperative_mode": "Cooperative mode with SolarSplit"
+          "cooperative_mode": "Cooperative mode with SolarSplit",
+          "safety_automations": "Safety automations"
         },
         "data_description": {
           "water_region": "Used to estimate the mains water temperature of each day. It can be fixed by hand with the 'Mains water temperature' number.",
           "probe_position": "Where the temperature probe is. Top: it sees the hot water leaving. Thermostat sheath: low in the tank, next to the element, where the cold water arrives; it stays hot during the first litres of a draw and falls quickly when the cold front reaches it, long before the hot water at the top runs out. With the sheath, shortages and the useful litres factor are not taken from the probe, and with a hot water meter the probe does not correct the energy balance between full charges.",
           "rescue": "If the useful litres left do not cover the usual demand left in a block, heat only the missing energy inside the block. Off: strict mode, never heat inside a block.",
           "boost_as_shortage": "Off by default: a boost can have any reason and does not change the usage profile. On, the forecast around the time of each boost is raised like after a shortage.",
-          "cooperative_mode": "Off by default. When SolarSplit manages the same water heater, both integrations exchange a hello and a heartbeat on the Home Assistant bus (see docs/coordination-protocol.md). In this version they only check that the other one is there and healthy: no decision changes."
+          "cooperative_mode": "Off by default. When SolarSplit manages the same water heater, both integrations exchange a hello and a heartbeat on the Home Assistant bus (see docs/coordination-protocol.md). In this version they only check that the other one is there and healthy: no decision changes.",
+          "safety_automations": "Safety automations that only switch the water heater or the manual mode off (for example, a cut if the triac gets stuck conducting). TankWise does not count them as a conflict. Do not add automations that switch the water heater on."
         },
         "sections": {
           "advanced": {
@@ -1113,7 +1115,7 @@
     },
     "conflicting_automations": {
       "title": "Other automations control the water heater of {name}",
-      "description": "TankWise controls the regulator and the water heater switch in this mode, but these enabled automations switch them too and would fight it:\n\n{automations}\n\nDisable them (or switch TankWise back to shadow mode). To start a boost from a push button, use the TankWise blueprint instead."
+      "description": "TankWise controls the regulator and the water heater switch in this mode, but these enabled automations switch them too and would fight it:\n\n{automations}\n\nDisable them (or switch TankWise back to shadow mode). To start a boost from a push button, use the TankWise blueprint instead. If one of them only switches things off for safety (for example, a cut if the triac gets stuck conducting), mark it as a safety automation in TankWise's options (**Configure → Installation parameters → Safety automations**) and it is no longer reported."
     },
     "flow_meter_suspect": {
       "title": "The hot water meter of {name} may be failing",

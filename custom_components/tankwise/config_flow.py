@@ -105,6 +105,7 @@ from .const import (
     CONF_RESCUE,
     CONF_RESCUE_MARGIN_LITERS,
     CONF_RESERVED_SURPLUS_ENTITY,
+    CONF_SAFETY_AUTOMATIONS,
     CONF_SOLAR_FORECAST_ENTRIES,
     CONF_TEMPERATURE_SENSOR,
     CONF_USABLE_FACTOR_DEFAULT,
@@ -333,6 +334,9 @@ PARAMETERS_SCHEMA = vol.Schema(
         vol.Required(CONF_RESCUE): BooleanSelector(),
         vol.Required(CONF_BOOST_AS_SHORTAGE): BooleanSelector(),
         vol.Required(CONF_COOPERATIVE_MODE): BooleanSelector(),
+        vol.Optional(CONF_SAFETY_AUTOMATIONS): EntitySelector(
+            EntitySelectorConfig(domain="automation", multiple=True)
+        ),
         vol.Required(SECTION_ADVANCED): section(
             vol.Schema(
                 {
@@ -685,6 +689,9 @@ class TankWiseOptionsFlow(OptionsFlowWithReload):
                 if key != SECTION_ADVANCED
             }
             flat.update(user_input.get(SECTION_ADVANCED, {}))
+            # A cleared list is missing from the input: store it empty.
+            safety = flat.get(CONF_SAFETY_AUTOMATIONS) or []
+            flat[CONF_SAFETY_AUTOMATIONS] = list(safety)
             return self._save(**_clean_parameters(flat))
 
         current = {**DEFAULT_PARAMETERS, **self.config_entry.options}

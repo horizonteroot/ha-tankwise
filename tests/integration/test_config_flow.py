@@ -352,6 +352,7 @@ async def test_options_parameters_with_advanced_section(
         "rescue",
         "boost_as_shortage",
         "cooperative_mode",
+        "safety_automations",
         "advanced",
     ]
 
@@ -364,6 +365,7 @@ async def test_options_parameters_with_advanced_section(
             "rescue": False,
             "boost_as_shortage": True,
             "cooperative_mode": True,
+            "safety_automations": ["automation.stuck_triac_cut"],
             "advanced": {
                 CONF_RATED_POWER: 2000.0,
                 CONF_AMBIENT_TEMPERATURE: 15.0,
@@ -404,9 +406,25 @@ async def test_options_parameters_with_advanced_section(
         "rescue": False,
         "boost_as_shortage": True,
         "cooperative_mode": True,
+        "safety_automations": ["automation.stuck_triac_cut"],
         CONF_ENERGY_SENSOR: ENERGY,  # inputs are kept
     }
     assert isinstance(mock_entry.options[CONF_PROFILE_DAYS], int)
+
+    # The field cleared: the list is stored empty, not kept.
+    result = await _options_menu(hass, mock_entry, "parameters")
+    schema = result["data_schema"].schema
+    advanced = [str(key) for key in schema["advanced"].schema.schema]
+    top = [str(key) for key in schema if str(key) != "advanced"]
+    values = {
+        key: mock_entry.options[key] for key in top if key != "safety_automations"
+    }
+    values["advanced"] = {key: mock_entry.options[key] for key in advanced}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], values
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert mock_entry.options["safety_automations"] == []
 
 
 async def test_options_inputs(

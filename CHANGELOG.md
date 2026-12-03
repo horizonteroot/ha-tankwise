@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-03
+
+### Added
+
+- New option *Safety automations* (*Configure → Installation parameters*),
+  empty by default: automations that only switch the water heater or the
+  manual mode off (for example, a cut if the triac gets stuck conducting).
+  They are not reported in the *Conflicting automations* repair issue.
+- The diagnostics show the safety automations next to the conflicting
+  automations.
+
+### Changed
+
+- The *Conflicting automations* repair issue says that an automation can be
+  marked as a safety automation in the options, besides the blueprint hint.
+- The conflict check is redone as soon as the list of safety automations
+  changes, so the repair issue is updated (or cleared) at once.
+
+### When updating
+
+- Nothing to do. The list is empty, so the same automations as before are
+  reported until you add some.
+
 ## [0.17.0] - 2026-12-03
 
 ### Added
@@ -1234,7 +1257,8 @@ and the heating plan will follow.
 - The output contract entities (energy needed, deadline, grid allowed,
   requested power and urgency) arrive in a later release.
 
-[Unreleased]: https://github.com/horizonteroot/ha-tankwise/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/horizonteroot/ha-tankwise/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/horizonteroot/ha-tankwise/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/horizonteroot/ha-tankwise/compare/v0.16.5...v0.17.0
 [0.16.5]: https://github.com/horizonteroot/ha-tankwise/compare/v0.16.4...v0.16.5
 [0.16.4]: https://github.com/horizonteroot/ha-tankwise/compare/v0.16.3...v0.16.4
