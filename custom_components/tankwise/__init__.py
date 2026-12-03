@@ -30,7 +30,6 @@ from .const import (
     CONF_TEMPERATURE_SENSOR,
     CONF_VOLUME,
     CONF_WATER_REGION,
-    CONFIG_ENTRY_MINOR_VERSION,
     CONFIG_ENTRY_VERSION,
     DEFAULT_CUTOFF_TEMPERATURE,
     DEFAULT_RATED_POWER,
@@ -42,6 +41,7 @@ from .const import (
 from .coordinator import TankWiseConfigEntry, TankWiseCoordinator
 from .entity import tankwise_entity_id
 from .model.appointments import load_appointments
+from .model.water import REGION_BALEARIC_ISLANDS
 from .services import async_setup_services
 from .storage import TankWiseStore
 
@@ -77,6 +77,8 @@ _V1_REMOVED_SENSORS = ("showers_available",)
 # Version 0.2 defaults that no longer fit (initial values, learned later).
 _V1_DEFAULT_CUTOFF_TEMPERATURE = 47.0
 _V1_DEFAULT_RATED_POWER = 1450
+# Region every entry used before 0.17 when none was stored.
+_FORMER_DEFAULT_WATER_REGION = REGION_BALEARIC_ISLANDS
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -107,11 +109,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: TankWiseConfigEntry) -> 
     if coordinator.needs_bootstrap:
         coordinator.async_start_bootstrap()
     coordinator.async_start_compensation_import()
+    await coordinator.coordination.async_start()
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: TankWiseConfigEntry) -> bool:
     """Unload a config entry, saving the model state."""
+    await entry.runtime_data.coordination.async_stop()
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         await entry.runtime_data.async_save_now()
@@ -134,7 +138,21 @@ async def async_migrate_entry(hass: HomeAssistant, entry: TankWiseConfigEntry) -
         _async_migrate_v2_1(hass, entry)
     if entry.version == 2 and entry.minor_version < 3:
         _async_migrate_v2_2(hass, entry)
+    if entry.version == 2 and entry.minor_version < 4:
+        _async_migrate_v2_3(hass, entry)
     return True
+
+
+def _async_migrate_v2_3(hass: HomeAssistant, entry: TankWiseConfigEntry) -> None:
+    """0.16 → 0.17: the mains water region no longer has a default.
+
+    An entry that never stored a region used the former default; it is stored
+    now, so the installation keeps the mains water temperatures it had.
+    """
+    options = dict(entry.options)
+    options.setdefault(CONF_WATER_REGION, _FORMER_DEFAULT_WATER_REGION)
+    hass.config_entries.async_update_entry(entry, options=options, minor_version=4)
+    _LOGGER.info("Migrated TankWise entry %s to version 2.4", entry.title)
 
 
 def _async_migrate_v2_2(hass: HomeAssistant, entry: TankWiseConfigEntry) -> None:
@@ -147,9 +165,7 @@ def _async_migrate_v2_2(hass: HomeAssistant, entry: TankWiseConfigEntry) -> None
         for key, value in entry.options.items()
         if key != CONF_SOLAR_FORECAST_SENSOR
     }
-    hass.config_entries.async_update_entry(
-        entry, options=options, minor_version=CONFIG_ENTRY_MINOR_VERSION
-    )
+    hass.config_entries.async_update_entry(entry, options=options, minor_version=3)
     _LOGGER.info("Migrated TankWise entry %s to version 2.3", entry.title)
 
 

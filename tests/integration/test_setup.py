@@ -54,7 +54,7 @@ from .conftest import (
 
 NOW = "2026-11-15 12:00:00+00:00"
 CAPACITY = 0.1163
-MAINS = mains_water_temperature("balearic_islands", date(2026, 11, 15))
+MAINS = mains_water_temperature("mainland", date(2026, 11, 15))
 
 STORED = "sensor.tankwise_stored_energy"
 USEFUL = "sensor.tankwise_useful_energy"

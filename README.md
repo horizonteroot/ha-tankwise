@@ -111,6 +111,15 @@ and no entity ID is fixed in the code.
   after the first minute of each draw), and a very slow mean (24 h) of every
   reading until the first draw.
 
+**Mains water region**
+
+Asked when TankWise is set up, right after the required inputs, with no
+default: the monthly table of the cold water temperature (mainland Spain, the
+Balearic Islands or the Canary Islands) the model starts from. It can be
+changed later in **Options → Parameters**. A cold water sensor, or the *Mains
+water temperature* number set by hand, replaces it. Installations set up
+before 0.17 keep the region they had.
+
 **Options**
 
 The options menu has three parts: installation parameters, inputs and hot
@@ -121,7 +130,8 @@ water region; everything TankWise learns by itself is folded under
 | Parameter | Default |
 |-----------|---------|
 | Volume | 100 L |
-| Mains water region | Balearic Islands |
+| Mains water region | None: chosen at setup |
+| Cooperative mode with SolarSplit (see [Cooperative mode](#cooperative-mode-with-solarsplit)) | Off |
 | *Advanced:* heating power (initial value, then learned) | 1500 W |
 | *Advanced:* ambient temperature without sensor | 20 °C |
 | *Advanced:* thermostat cut-off temperature (initial value, then learned) | 68 °C |
@@ -197,6 +207,7 @@ are translated.
 | Thermostat cut-off temperature (diagnostic, disabled by default) | Median of the last 20 cut-offs (from 3; with 2 within 1 °C, their mean; before, the configured one), never above the highest cut-off observed + 1 °C |
 | Effective capacity factor (diagnostic, disabled by default) | Share of the heating energy seen by the probe |
 | Mains water temperature (diagnostic) | Value in use and its source |
+| Coordination (diagnostic) | State of the coordination with SolarSplit: `independent`, `proposed`, `cooperative` or `degraded`; attributes `agreed_version`, `last_heartbeat`, `last_message`, `peer`, `peer_cooperative` and `cooperative_enabled` (see [Cooperative mode](#cooperative-mode-with-solarsplit)) |
 
 The diagnostics include the learned parameters, the history import result,
 the observed days of the usage profile and the last 50 draws.
@@ -440,6 +451,32 @@ and the whole surplus would cover it, TankWise counts on the whole surplus
 the reason `solar_priority`, so the priority holds; it drops when the plan
 no longer needs it.
 
+### Cooperative mode with SolarSplit
+
+TankWise works on its own. When SolarSplit is installed too and manages the
+same water heater (they share an entity of the regulator, such as its mode
+select, or entities of the same regulator device), the two integrations can
+work in **cooperative mode**: TankWise keeps hot water covered at the lowest
+cost and SolarSplit runs the house's loads on the surplus, without stepping
+on each other. The contract between them is
+[docs/coordination-protocol.md](docs/coordination-protocol.md).
+
+- Cooperative mode is **off by default** (*Options → Parameters → Cooperative
+  mode with SolarSplit*). When SolarSplit is found on the same water heater,
+  a repair notice says it can be enabled; TankWise never enables it by itself.
+  It must be enabled in both integrations.
+- They talk through `energy_coordination` events on the Home Assistant bus: a
+  hello with the protocol version, and a heartbeat every 60 s. Without a
+  heartbeat for 5 minutes the mode is `degraded` and TankWise goes on alone;
+  when SolarSplit comes back (a reload, a restart) they greet each other
+  again and the mode is restored without any action.
+- No version of the protocol in common: each one works on its own and a
+  repair issue asks to update them.
+- In this version cooperative mode only knows whether SolarSplit is there and
+  healthy (the **Coordination** diagnostic sensor): no planning or control
+  decision changes. The *Reserved surplus* input and *Plan at risk* keep
+  working as described above.
+
 **Anti-legionella** (switch, on by default). A cycle is any period of 60 °C
 or more for an hour, read by the tank probe itself (not the model), whatever
 heated it: the sun, a grid heating or a boost. The last cycle is the end of
@@ -613,6 +650,9 @@ so the hours without the tank are not learned.
   switching to auto and cleaning up.
 - [Architecture](docs/architecture.md): how the tank model, the demand
   forecast, the optimiser and the controller work.
+- [Coordination protocol](docs/coordination-protocol.md): the contract with
+  SolarSplit (detection, hello, heartbeat, mode states and the messages of the
+  next phases).
 
 ## Development
 

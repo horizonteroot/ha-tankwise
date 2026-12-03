@@ -17,8 +17,7 @@ from typing import Any
 REGION_BALEARIC_ISLANDS = "balearic_islands"
 REGION_MAINLAND = "mainland"
 REGION_CANARY_ISLANDS = "canary_islands"
-
-DEFAULT_REGION = REGION_BALEARIC_ISLANDS
+# There is no default region: it is chosen when TankWise is set up.
 
 # January .. December
 MAINS_WATER_TEMPERATURES: dict[str, tuple[float, ...]] = {
@@ -33,13 +32,13 @@ MAINS_WATER_TEMPERATURES: dict[str, tuple[float, ...]] = {
 REGIONS: tuple[str, ...] = tuple(MAINS_WATER_TEMPERATURES)
 
 
-def _table(region: str) -> tuple[float, ...]:
+def _table(region: str | None) -> tuple[float, ...]:
     return MAINS_WATER_TEMPERATURES.get(
-        region, MAINS_WATER_TEMPERATURES[REGION_MAINLAND]
+        region or "", MAINS_WATER_TEMPERATURES[REGION_MAINLAND]
     )
 
 
-def monthly_mains_temperature(region: str, month: int) -> float:
+def monthly_mains_temperature(region: str | None, month: int) -> float:
     """Return the tabulated temperature (°C) of a region for a month (1-12).
 
     Unknown regions fall back to the generic mainland table.
@@ -55,7 +54,7 @@ def _mid_month(year: int, month: int) -> float:
     return date(year, month, 1).toordinal() + (days - 1) / 2
 
 
-def mains_water_temperature(region: str, day: date) -> float:
+def mains_water_temperature(region: str | None, day: date) -> float:
     """Return the mains water temperature (°C) for a region and day.
 
     The monthly values are interpolated linearly between the middles of

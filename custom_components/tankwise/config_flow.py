@@ -67,6 +67,7 @@ from .const import (
     CONF_APPOINTMENTS,
     CONF_BILLING_DAY,
     CONF_BOOST_AS_SHORTAGE,
+    CONF_COOPERATIVE_MODE,
     CONF_CUTOFF_CALIBRATION_DAYS,
     CONF_CUTOFF_POWER_THRESHOLD,
     CONF_CUTOFF_TEMPERATURE,
@@ -307,16 +308,21 @@ async def _optional_inputs_schema(hass: HomeAssistant) -> vol.Schema:
     )
 
 
+WATER_REGION_SELECTOR = SelectSelector(
+    SelectSelectorConfig(
+        options=list(REGIONS),
+        translation_key=CONF_WATER_REGION,
+        mode=SelectSelectorMode.DROPDOWN,
+    )
+)
+
+# The region has no default: the user chooses it when setting TankWise up.
+REGION_SCHEMA = vol.Schema({vol.Required(CONF_WATER_REGION): WATER_REGION_SELECTOR})
+
 PARAMETERS_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_VOLUME): _number_selector(10, 500, 1, UnitOfVolume.LITERS),
-        vol.Required(CONF_WATER_REGION): SelectSelector(
-            SelectSelectorConfig(
-                options=list(REGIONS),
-                translation_key=CONF_WATER_REGION,
-                mode=SelectSelectorMode.DROPDOWN,
-            )
-        ),
+        vol.Required(CONF_WATER_REGION): WATER_REGION_SELECTOR,
         vol.Required(CONF_PROBE_POSITION): SelectSelector(
             SelectSelectorConfig(
                 options=list(PROBE_POSITIONS),
@@ -326,6 +332,7 @@ PARAMETERS_SCHEMA = vol.Schema(
         ),
         vol.Required(CONF_RESCUE): BooleanSelector(),
         vol.Required(CONF_BOOST_AS_SHORTAGE): BooleanSelector(),
+        vol.Required(CONF_COOPERATIVE_MODE): BooleanSelector(),
         vol.Required(SECTION_ADVANCED): section(
             vol.Schema(
                 {
@@ -556,6 +563,7 @@ class TankWiseConfigFlow(ConfigFlow, domain=DOMAIN):
     def __init__(self) -> None:
         """Initialise the flow."""
         self._data: dict[str, Any] = {}
+        self._region: str | None = None
 
     @staticmethod
     @callback
@@ -574,7 +582,7 @@ class TankWiseConfigFlow(ConfigFlow, domain=DOMAIN):
             errors = _validate_required_inputs(self.hass, user_input)
             if not errors:
                 self._data = user_input
-                return await self.async_step_inputs()
+                return await self.async_step_region()
 
         return self.async_show_form(
             step_id="user",
@@ -608,6 +616,15 @@ class TankWiseConfigFlow(ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
+    async def async_step_region(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Choose the mains water region (no default)."""
+        if user_input is not None:
+            self._region = user_input[CONF_WATER_REGION]
+            return await self.async_step_inputs()
+        return self.async_show_form(step_id="region", data_schema=REGION_SCHEMA)
+
     async def async_step_inputs(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
@@ -621,6 +638,7 @@ class TankWiseConfigFlow(ConfigFlow, domain=DOMAIN):
                     data=self._data,
                     options={
                         **DEFAULT_PARAMETERS,
+                        CONF_WATER_REGION: self._region,
                         **_clean_optional_inputs(user_input),
                     },
                 )

@@ -61,7 +61,7 @@ async def test_settings_update_derived_values_at_once(
 ) -> None:
     freezer.move_to(NOW)
     await _setup(hass, mock_entry)
-    table = mains_water_temperature("balearic_islands", date(2026, 11, 15))
+    table = mains_water_temperature("mainland", date(2026, 11, 15))
     assert float(hass.states.get(MAINS_SENSOR).state) == pytest.approx(table)
 
     await _set(hass, SHOWER, 45.0)

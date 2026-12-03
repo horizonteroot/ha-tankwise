@@ -20,6 +20,13 @@
           "price_sensor": "Sensor del precio de compra, p. ej. PVPC con los precios horarios de hoy y mañana como atributos."
         }
       },
+      "region": {
+        "title": "Región del agua de red",
+        "description": "TankWise estima la temperatura del agua fría que entra en el termo con una tabla mensual de tu región. Elige la más cercana; se puede cambiar después en las opciones, y un sensor de agua fría o el número 'Temperatura del agua de red' la sustituyen.",
+        "data": {
+          "water_region": "Región del agua de red"
+        }
+      },
       "inputs": {
         "title": "Entradas recomendadas y opcionales",
         "description": "Estas entradas mejoran el aprendizaje y el plan. Todas se pueden cambiar después en las opciones.",
@@ -119,13 +126,15 @@
           "water_region": "Región del agua de red",
           "probe_position": "Posición de la sonda",
           "rescue": "Recarga de rescate dentro de los bloques de las citas",
-          "boost_as_shortage": "Contar el Boost como falta de agua"
+          "boost_as_shortage": "Contar el Boost como falta de agua",
+          "cooperative_mode": "Modo cooperativo con SolarSplit"
         },
         "data_description": {
           "water_region": "Se usa para estimar la temperatura del agua de red de cada día. Se puede fijar a mano con el número 'Temperatura del agua de red'.",
           "probe_position": "Dónde está la sonda de temperatura. Arriba: ve el agua caliente que sale. Vaina del termostato: abajo, junto a la resistencia, donde entra el agua fría; sigue caliente durante los primeros litros de una extracción y cae de golpe cuando llega el frente frío, mucho antes de que se acabe el agua caliente de arriba. Con la vaina, las faltas de agua y el factor de aprovechamiento no se toman de la sonda, y con caudalímetro la sonda no corrige el balance de energía entre llenados.",
           "rescue": "Si los litros útiles que quedan no cubren la demanda habitual que queda en un bloque, calentar solo la energía que falta dentro del bloque. Desactivada: modo estricto, nunca se calienta dentro de un bloque.",
-          "boost_as_shortage": "Desactivado por defecto: un Boost puede tener cualquier motivo y no cambia el perfil de uso. Activado, la previsión alrededor de la hora de cada Boost sube como tras una falta de agua."
+          "boost_as_shortage": "Desactivado por defecto: un Boost puede tener cualquier motivo y no cambia el perfil de uso. Activado, la previsión alrededor de la hora de cada Boost sube como tras una falta de agua.",
+          "cooperative_mode": "Desactivado por defecto. Cuando SolarSplit gestiona el mismo termo, las dos integraciones intercambian un saludo y un latido por el bus de Home Assistant (ver docs/coordination-protocol.md). En esta versión solo comprueban que la otra está y está sana: no cambia ninguna decisión."
         },
         "sections": {
           "advanced": {
@@ -886,6 +895,35 @@
             "name": "Periodo en curso"
           }
         }
+      },
+      "coordination": {
+        "name": "Coordinación",
+        "state": {
+          "independent": "Independiente",
+          "proposed": "Propuesto",
+          "cooperative": "Cooperativo",
+          "degraded": "Degradado"
+        },
+        "state_attributes": {
+          "agreed_version": {
+            "name": "Versión acordada"
+          },
+          "last_heartbeat": {
+            "name": "Último latido"
+          },
+          "last_message": {
+            "name": "Último mensaje"
+          },
+          "peer": {
+            "name": "Otra integración"
+          },
+          "peer_cooperative": {
+            "name": "Modo cooperativo de la otra"
+          },
+          "cooperative_enabled": {
+            "name": "Modo cooperativo"
+          }
+        }
       }
     },
     "number": {
@@ -1080,6 +1118,14 @@
     "flow_meter_suspect": {
       "title": "El caudalímetro de {name} puede estar fallando",
       "description": "Desde el {since} el caudalímetro de agua caliente cuenta mucho menos de lo que muestran las sondas (última comprobación: {counted} L contados donde se extrajeron al menos {expected} L). Puede estar perdiendo pulsos, p. ej. por un cable suelto de su módulo de pulsos.\n\nMientras tanto TankWise estima las extracciones con la sonda. Revisa el caudalímetro; este aviso desaparece solo cuando vuelve a contar bien. Si los datos de un intervalo están mal, llama a **tankwise.invalidate_flow_data** con ese intervalo."
+    },
+    "cooperative_available": {
+      "title": "Puedes activar el modo cooperativo con {peer}",
+      "description": "{peer} gestiona el mismo termo. Las dos pueden trabajar en modo cooperativo: TankWise asegura el agua caliente y {peer} reparte el excedente solar, sin pisarse.\n\nPara activarlo, abre **Ajustes → Dispositivos y servicios → TankWise → Configurar → Parámetros de la instalación**, activa **Modo cooperativo con SolarSplit** y actívalo también en {peer}. Nada cambia hasta que lo hagas; este aviso desaparece al activarlo."
+    },
+    "coordination_incompatible": {
+      "title": "{peer} usa un protocolo de coordinación incompatible",
+      "description": "{peer} gestiona el mismo termo, pero las dos integraciones no tienen ninguna versión del protocolo de coordinación en común, así que cada una funciona por su cuenta. Actualiza las dos a su última versión; este aviso desaparece solo cuando acuerden una versión."
     }
   },
   "services": {

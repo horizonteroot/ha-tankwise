@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import calendar
 import csv
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -36,6 +37,36 @@ from custom_components.tankwise.model.replay import (
 )
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
+
+# Mains water temperature (°C) of the installation the exports were recorded at,
+# January to December. The replays are checked against what was measured there, so
+# they use these values rather than one of the regional tables.
+RECORDED_MAINS: tuple[float, ...] = (11, 11, 12, 13, 15, 18, 21, 22, 20, 17, 14, 12)
+
+
+def recorded_mains_temperature(day: date) -> float:
+    """Mains water temperature of the recorded installation on a day.
+
+    Each monthly value is taken at the middle of its month, linear in between.
+    """
+
+    def middle(year: int, month: int) -> float:
+        days = calendar.monthrange(year, month)[1]
+        return date(year, month, 1).toordinal() + (days - 1) / 2
+
+    def shift(year: int, month: int, step: int) -> tuple[int, int]:
+        index = year * 12 + month - 1 + step
+        return index // 12, index % 12 + 1
+
+    here = (day.year, day.month)
+    before, after = (
+        (here, shift(*here, 1))
+        if day.toordinal() >= middle(*here)
+        else (shift(*here, -1), here)
+    )
+    start, end = middle(*before), middle(*after)
+    low, high = RECORDED_MAINS[before[1] - 1], RECORDED_MAINS[after[1] - 1]
+    return float(low + (high - low) * (day.toordinal() - start) / (end - start))
 
 # Export role -> how its states are read.
 MEASUREMENTS = {

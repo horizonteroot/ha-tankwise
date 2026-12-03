@@ -17,9 +17,8 @@ from custom_components.tankwise.model.replay import (
     replay,
 )
 from custom_components.tankwise.model.tank import TankModel, TankParams
-from custom_components.tankwise.model.water import mains_water_temperature
 
-from .history import find_export, load
+from .history import find_export, load, recorded_mains_temperature
 
 EXPORT = find_export(roles=(ROLE_HOT_WATER_VOLUME, ROLE_OUTLET_TEMPERATURE))
 pytestmark = pytest.mark.skipif(EXPORT is None, reason="no export with a meter")
@@ -40,7 +39,7 @@ def _replay(calibration: OutletCalibration | None = None) -> TankModel:
     def params_at(moment: datetime) -> TankParams:
         day = moment.astimezone(history.tz).date()
         return TankParams(
-            mains_temperature=mains_water_temperature("balearic_islands", day),
+            mains_temperature=recorded_mains_temperature(day),
             cutoff_temperature=68.0,
             probe_at_top=False,
         )

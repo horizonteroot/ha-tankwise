@@ -28,6 +28,7 @@ from homeassistant.util import dt as dt_util
 
 from .bootstrap import BootstrapStatus
 from .const import CONF_AMBIENT_TEMPERATURE, CONF_TEMPERATURE_SENSOR, SHORTAGE_WINDOW
+from .coordination import STATES as COORDINATION_STATES
 from .coordinator import TankWiseConfigEntry, TankWiseCoordinator, TankWiseData
 from .diagnostics import risk_report
 from .entity import AppointmentEntity, TankWiseEntity
@@ -735,6 +736,7 @@ async def async_setup_entry(
         [
             *(TankWiseSensor(coordinator, description) for description in SENSORS),
             HistoryImportSensor(coordinator, "history_import"),
+            CoordinationSensor(coordinator, "coordination"),
             *(
                 SuggestedLitersSensor(coordinator, appointment, "suggested_liters")
                 for appointment in coordinator.appointments
@@ -798,6 +800,39 @@ class TankWiseSensor(TankWiseEntity, SensorEntity):
 
 # Shown while an import waits for the probe and the power to report values.
 HISTORY_IMPORT_WAITING = "waiting"
+
+
+class CoordinationSensor(TankWiseEntity, SensorEntity):
+    """State of the coordination with SolarSplit (docs/coordination-protocol.md)."""
+
+    _platform = "sensor"
+    _attr_translation_key = "coordination"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_options = COORDINATION_STATES
+    _unrecorded_attributes = frozenset({"last_message"})
+
+    async def async_added_to_hass(self) -> None:
+        """Follow the coordination state, not only the coordinator's updates."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            self.coordinator.coordination.async_add_listener(self.async_write_ha_state)
+        )
+
+    @property
+    def available(self) -> bool:
+        """The coordination state is known even without the tank's data."""
+        return True
+
+    @property
+    def native_value(self) -> str:
+        """Independent, proposed, cooperative or degraded."""
+        return self.coordinator.coordination.state
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Agreed version, last heartbeat and last message received."""
+        return self.coordinator.coordination.attributes()
 
 
 class HistoryImportSensor(TankWiseEntity, SensorEntity):

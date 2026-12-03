@@ -5,8 +5,6 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Final
 
-from .model.water import DEFAULT_REGION
-
 DOMAIN: Final = "tankwise"
 
 MANUFACTURER: Final = "Horizonte Root"
@@ -15,7 +13,7 @@ CONFIGURATION_URL: Final = "https://github.com/horizonteroot/ha-tankwise"
 
 UPDATE_INTERVAL: Final = timedelta(seconds=60)
 CONFIG_ENTRY_VERSION: Final = 2
-CONFIG_ENTRY_MINOR_VERSION: Final = 3
+CONFIG_ENTRY_MINOR_VERSION: Final = 4
 
 # ---------------------------------------------------------------------------
 # Required inputs (config entry data, changed with "Reconfigure")
@@ -111,7 +109,9 @@ OPTIONAL_INPUT_KEYS: Final = (
 # ---------------------------------------------------------------------------
 CONF_VOLUME: Final = "volume"
 CONF_RATED_POWER: Final = "rated_power"
-CONF_WATER_REGION: Final = "water_region"
+CONF_WATER_REGION: Final = "water_region"  # no default: chosen at setup
+# Cooperative mode with SolarSplit (docs/coordination-protocol.md).
+CONF_COOPERATIVE_MODE: Final = "cooperative_mode"
 # Where the probe is: at the top (it sees the water leaving) or in the
 # thermostat's sheath, low in the tank next to the element.
 CONF_PROBE_POSITION: Final = "probe_position"
@@ -172,7 +172,6 @@ CONF_APPOINTMENTS: Final = "appointments"
 DEFAULT_NAME: Final = "TankWise"
 DEFAULT_VOLUME: Final = 100  # L
 DEFAULT_RATED_POWER: Final = 1500  # W, initial value (then learned)
-DEFAULT_WATER_REGION: Final = DEFAULT_REGION
 DEFAULT_PROBE_POSITION: Final = PROBE_TOP
 DEFAULT_AMBIENT_TEMPERATURE: Final = 20.0  # °C, without an ambient sensor
 DEFAULT_CUTOFF_TEMPERATURE: Final = 68.0  # °C, initial value (then learned)
@@ -189,11 +188,11 @@ DEFAULT_PROBE_VOLUME_BELOW: Final = 30  # %
 DEFAULT_USEFUL_TEMPERATURE_MARGIN: Final = 2.0  # °C
 DEFAULT_BILLING_DAY: Final = 1
 DEFAULT_ENERGY_TERM_FACTOR: Final = 1.0
+DEFAULT_COOPERATIVE_MODE: Final = False
 
 DEFAULT_PARAMETERS: Final = {
     CONF_VOLUME: DEFAULT_VOLUME,
     CONF_RATED_POWER: DEFAULT_RATED_POWER,
-    CONF_WATER_REGION: DEFAULT_WATER_REGION,
     CONF_PROBE_POSITION: DEFAULT_PROBE_POSITION,
     CONF_AMBIENT_TEMPERATURE: DEFAULT_AMBIENT_TEMPERATURE,
     CONF_CUTOFF_TEMPERATURE: DEFAULT_CUTOFF_TEMPERATURE,
@@ -210,6 +209,7 @@ DEFAULT_PARAMETERS: Final = {
     CONF_USEFUL_TEMPERATURE_MARGIN: DEFAULT_USEFUL_TEMPERATURE_MARGIN,
     CONF_BILLING_DAY: DEFAULT_BILLING_DAY,
     CONF_ENERGY_TERM_FACTOR: DEFAULT_ENERGY_TERM_FACTOR,
+    CONF_COOPERATIVE_MODE: DEFAULT_COOPERATIVE_MODE,
 }
 INTEGER_PARAMETERS: Final = (
     CONF_VOLUME,
@@ -331,3 +331,6 @@ FORECAST_HOURS: Final = 36
 # Planning
 REPLAN_DEVIATION: Final = 3.0  # °C between the plan and the tank
 SURPLUS_EXPORT_W: Final = 50.0  # exporting above this: heating with surplus
+
+# The other integration of the coordination protocol (docs/coordination-protocol.md).
+PEER_DOMAIN: Final = "solarsplit"

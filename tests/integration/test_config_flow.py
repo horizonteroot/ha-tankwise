@@ -3,18 +3,21 @@
 from __future__ import annotations
 
 from collections.abc import Generator
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
-from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.data_entry_flow import FlowResultType, InvalidData
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
+import voluptuous as vol
 
 from custom_components.tankwise.const import (
     CONF_AMBIENT_SENSOR,
     CONF_AMBIENT_TEMPERATURE,
     CONF_APPOINTMENTS,
+    CONF_COOPERATIVE_MODE,
     CONF_CUTOFF_POWER_THRESHOLD,
     CONF_CUTOFF_TEMPERATURE,
     CONF_ENERGY_SENSOR,
@@ -68,6 +71,7 @@ from .conftest import (
     set_optional_states,
 )
 
+REGION = "canary_islands"
 ALL_OPTIONAL = {
     CONF_ENERGY_SENSOR: ENERGY,
     CONF_REGULATOR_SENSOR: REGULATOR,
@@ -104,13 +108,49 @@ async def _start_flow(hass: HomeAssistant) -> str:
     return result["flow_id"]
 
 
+async def _submit_required(hass: HomeAssistant, flow_id: str) -> dict[str, Any]:
+    """Submit the required inputs and, once they are valid, the water region."""
+    result = await hass.config_entries.flow.async_configure(flow_id, REQUIRED_INPUT)
+    if result.get("step_id") == "region":
+        result = await hass.config_entries.flow.async_configure(
+            flow_id, {CONF_WATER_REGION: REGION}
+        )
+    return result
+
+
+async def test_region_is_chosen_without_a_default(
+    hass: HomeAssistant, mock_setup_entry: AsyncMock
+) -> None:
+    """The mains water region is asked for, with no value chosen beforehand."""
+    set_input_states(hass)
+    flow_id = await _start_flow(hass)
+    result = await hass.config_entries.flow.async_configure(flow_id, REQUIRED_INPUT)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "region"
+    (key,) = result["data_schema"].schema
+    assert key == CONF_WATER_REGION
+    assert key.default is vol.UNDEFINED
+    assert key.description is None  # nothing suggested either
+    with pytest.raises(InvalidData):
+        await hass.config_entries.flow.async_configure(flow_id, {})
+
+    result = await hass.config_entries.flow.async_configure(
+        flow_id, {CONF_WATER_REGION: REGION}
+    )
+    assert result["step_id"] == "inputs"
+    result = await hass.config_entries.flow.async_configure(flow_id, {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["options"][CONF_WATER_REGION] == REGION
+    assert result["options"][CONF_COOPERATIVE_MODE] is False
+
+
 async def test_full_flow(hass: HomeAssistant, mock_setup_entry: AsyncMock) -> None:
     """Valid inputs create a version 2 entry with default parameters."""
     set_input_states(hass)
     set_optional_states(hass)
     flow_id = await _start_flow(hass)
 
-    result = await hass.config_entries.flow.async_configure(flow_id, REQUIRED_INPUT)
+    result = await _submit_required(hass, flow_id)
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "inputs"
 
@@ -120,7 +160,11 @@ async def test_full_flow(hass: HomeAssistant, mock_setup_entry: AsyncMock) -> No
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == "Water heater"
     assert result["data"] == REQUIRED_INPUT
-    assert result["options"] == {**DEFAULT_PARAMETERS, **ALL_OPTIONAL}
+    assert result["options"] == {
+        **DEFAULT_PARAMETERS,
+        CONF_WATER_REGION: REGION,
+        **ALL_OPTIONAL,
+    }
     assert result["result"].unique_id == TEMPERATURE
     assert result["result"].version == 2
     assert len(mock_setup_entry.mock_calls) == 1
@@ -132,11 +176,11 @@ async def test_flow_without_optional_inputs(
     """All optional inputs (even the energy sensor) can be skipped."""
     set_input_states(hass)
     flow_id = await _start_flow(hass)
-    await hass.config_entries.flow.async_configure(flow_id, REQUIRED_INPUT)
+    await _submit_required(hass, flow_id)
     result = await hass.config_entries.flow.async_configure(flow_id, {})
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["options"] == DEFAULT_PARAMETERS
+    assert result["options"] == {**DEFAULT_PARAMETERS, CONF_WATER_REGION: REGION}
 
 
 @pytest.mark.parametrize(
@@ -157,12 +201,12 @@ async def test_invalid_required_input(
     """Inputs with a wrong unit or state are rejected, then recover."""
     set_input_states(hass, **states)
     flow_id = await _start_flow(hass)
-    result = await hass.config_entries.flow.async_configure(flow_id, REQUIRED_INPUT)
+    result = await _submit_required(hass, flow_id)
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {field: error}
 
     set_input_states(hass)
-    result = await hass.config_entries.flow.async_configure(flow_id, REQUIRED_INPUT)
+    result = await _submit_required(hass, flow_id)
     assert result["step_id"] == "inputs"
 
 
@@ -172,7 +216,7 @@ async def test_unavailable_price_is_accepted(
     """The price sensor may be momentarily unavailable during setup."""
     set_input_states(hass, price="unavailable")
     flow_id = await _start_flow(hass)
-    result = await hass.config_entries.flow.async_configure(flow_id, REQUIRED_INPUT)
+    result = await _submit_required(hass, flow_id)
     assert result["step_id"] == "inputs"
 
 
@@ -183,7 +227,7 @@ async def test_missing_required_entity(
     set_input_states(hass)
     hass.states.async_remove(missing)
     flow_id = await _start_flow(hass)
-    result = await hass.config_entries.flow.async_configure(flow_id, REQUIRED_INPUT)
+    result = await _submit_required(hass, flow_id)
     field = next(key for key, value in REQUIRED_INPUT.items() if value == missing)
     assert result["errors"] == {field: "entity_not_found"}
 
@@ -193,7 +237,7 @@ async def test_alternative_units_accepted(
 ) -> None:
     set_input_states(hass, temperature_unit="°F", power_unit="kW")
     flow_id = await _start_flow(hass)
-    result = await hass.config_entries.flow.async_configure(flow_id, REQUIRED_INPUT)
+    result = await _submit_required(hass, flow_id)
     assert result["step_id"] == "inputs"
 
 
@@ -254,7 +298,7 @@ async def test_invalid_optional_input(
     if state is not None:
         hass.states.async_set(entity_id, state, attributes)
     flow_id = await _start_flow(hass)
-    await hass.config_entries.flow.async_configure(flow_id, REQUIRED_INPUT)
+    await _submit_required(hass, flow_id)
     result = await hass.config_entries.flow.async_configure(flow_id, {field: entity_id})
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {field: error}
@@ -266,7 +310,7 @@ async def test_unitless_regulator_is_accepted(
     set_input_states(hass)
     hass.states.async_set(REGULATOR, "50")
     flow_id = await _start_flow(hass)
-    await hass.config_entries.flow.async_configure(flow_id, REQUIRED_INPUT)
+    await _submit_required(hass, flow_id)
     result = await hass.config_entries.flow.async_configure(
         flow_id, {CONF_REGULATOR_SENSOR: REGULATOR}
     )
@@ -279,7 +323,7 @@ async def test_already_configured(
     mock_entry.add_to_hass(hass)
     set_input_states(hass)
     flow_id = await _start_flow(hass)
-    result = await hass.config_entries.flow.async_configure(flow_id, REQUIRED_INPUT)
+    result = await _submit_required(hass, flow_id)
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
 
@@ -307,6 +351,7 @@ async def test_options_parameters_with_advanced_section(
         "probe_position",
         "rescue",
         "boost_as_shortage",
+        "cooperative_mode",
         "advanced",
     ]
 
@@ -318,6 +363,7 @@ async def test_options_parameters_with_advanced_section(
             "probe_position": "sheath",
             "rescue": False,
             "boost_as_shortage": True,
+            "cooperative_mode": True,
             "advanced": {
                 CONF_RATED_POWER: 2000.0,
                 CONF_AMBIENT_TEMPERATURE: 15.0,
@@ -357,6 +403,7 @@ async def test_options_parameters_with_advanced_section(
         "energy_term_factor": 0.6,
         "rescue": False,
         "boost_as_shortage": True,
+        "cooperative_mode": True,
         CONF_ENERGY_SENSOR: ENERGY,  # inputs are kept
     }
     assert isinstance(mock_entry.options[CONF_PROFILE_DAYS], int)

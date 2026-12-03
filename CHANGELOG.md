@@ -7,6 +7,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-03
+
+### Added
+
+- Cooperative mode with SolarSplit, phases 1 and 2. The contract between the
+  two integrations is the new
+  [docs/coordination-protocol.md](docs/coordination-protocol.md), the same
+  file in both repositories: detection, the `energy_coordination` events on
+  the Home Assistant bus, the hello with the protocol version (1), the
+  heartbeat every 60 s, the mode states and the behaviour in every situation,
+  and the data messages of the next phases (defined, not implemented).
+- TankWise detects a loaded SolarSplit entry that manages the same water
+  heater (an entity of the regulator in common, or entities of the same
+  regulator device), greets it and sends it a heartbeat every 60 s. Without
+  a heartbeat for 5 minutes the mode is `degraded` and TankWise goes on
+  alone; a reload or a restart of either one recovers by itself. Only one
+  of them installed: nothing is sent and the mode stays `independent`.
+- New option *Cooperative mode with SolarSplit* (*Options → Parameters*), off
+  by default. When SolarSplit is found on the same water heater, a repair
+  notice says it can be enabled; it is never enabled by itself. With no
+  protocol version in common, another repair issue asks to update them.
+- New diagnostic sensor *Coordination*: `independent`, `proposed`,
+  `cooperative` or `degraded`, with the agreed version, the time of the last
+  heartbeat received and the last message as attributes; also in the
+  diagnostics.
+
+### Changed
+
+- The mains water region has no default any more: it is chosen in its own
+  step when TankWise is set up. Installations set up before keep theirs (an
+  entry that never stored one gets the region it was using, the former
+  default; config entry version 2.4).
+- Tests, fixtures and examples use other regions; the replays of recorded
+  histories use the mains water temperatures of the recorded installation.
+
+### Notes
+
+- In this version cooperative mode only knows whether SolarSplit is there
+  and healthy: no planning or control decision changes, and the *Reserved
+  surplus* input keeps working as before. The data messages and the single
+  owner of the regulator come in the next phases.
+
 ## [0.16.5] - 2026-12-03
 
 ### Fixed
@@ -1192,7 +1234,8 @@ and the heating plan will follow.
 - The output contract entities (energy needed, deadline, grid allowed,
   requested power and urgency) arrive in a later release.
 
-[Unreleased]: https://github.com/horizonteroot/ha-tankwise/compare/v0.16.5...HEAD
+[Unreleased]: https://github.com/horizonteroot/ha-tankwise/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/horizonteroot/ha-tankwise/compare/v0.16.5...v0.17.0
 [0.16.5]: https://github.com/horizonteroot/ha-tankwise/compare/v0.16.4...v0.16.5
 [0.16.4]: https://github.com/horizonteroot/ha-tankwise/compare/v0.16.3...v0.16.4
 [0.16.3]: https://github.com/horizonteroot/ha-tankwise/releases/tag/v0.16.3

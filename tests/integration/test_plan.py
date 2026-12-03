@@ -20,6 +20,7 @@ from custom_components.tankwise.const import (
     CONF_ENERGY_SENSOR,
     CONF_EXPORT_POWER_SENSOR,
     CONF_INJECTION_PRICE_SENSOR,
+    CONF_WATER_REGION,
     DEFAULT_PARAMETERS,
     DOMAIN,
 )
@@ -59,6 +60,7 @@ def _prices(base: float, cheap_hours: tuple[int, ...], cheap: float) -> dict[str
 def entry_options() -> dict[str, Any]:
     return {
         **DEFAULT_PARAMETERS,
+        CONF_WATER_REGION: "canary_islands",
         CONF_ENERGY_SENSOR: ENERGY,
         CONF_INJECTION_PRICE_SENSOR: INJECTION,
         CONF_EXPORT_POWER_SENSOR: EXPORT_POWER,
@@ -226,7 +228,7 @@ async def test_planned_cost_is_committed_slot_by_slot(
 ) -> None:
     """At 14:30 the plan heats: its slot cost becomes the planned cost."""
     freezer.move_to("2026-11-18 14:28:00+01:00")
-    await _setup(hass, mock_entry, temperature="40.0")
+    await _setup(hass, mock_entry, temperature="38.0")
     for _ in range(4):
         await _tick(hass, freezer)
     # The coordinator jitters its refreshes: make sure one ran after 14:30.

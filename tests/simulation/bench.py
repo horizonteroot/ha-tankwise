@@ -51,9 +51,8 @@ from custom_components.tankwise.model.tank import (
     TankModel,
     TankParams,
 )
-from custom_components.tankwise.model.water import mains_water_temperature
 
-from .history import History, find_export, load
+from .history import History, find_export, load, recorded_mains_temperature
 
 COMFORT = 38.0
 SHOWER = 40.0
@@ -115,7 +114,7 @@ def _params_at(history: History):
     def params_at(moment: datetime) -> TankParams:
         day = moment.astimezone(history.tz).date()
         return TankParams(
-            mains_temperature=mains_water_temperature("balearic_islands", day),
+            mains_temperature=recorded_mains_temperature(day),
             comfort_min_temperature=COMFORT,
             shower_temperature=SHOWER,
         )

@@ -36,8 +36,9 @@ from .conftest import set_input_states, set_optional_states
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
 RELEASES = ("compat_0_16_2", "compat_0_16_3", "compat_0_16_4")
-# Entities added since (unique ID suffix): 0.16.5, the Insufficient capacity sensor.
-NEW_ENTITIES = ("insufficient_capacity",)
+# Entities added since (unique ID suffix): 0.16.5, the Insufficient capacity
+# sensor; 0.17.0, the Coordination sensor.
+NEW_ENTITIES = ("insufficient_capacity", "coordination")
 FIXTURE = FIXTURES / os.environ.get("TANKWISE_WRITE_COMPAT", RELEASES[-1])
 NOW = datetime(2026, 12, 1, 20, 15, tzinfo=UTC)  # end of the export
 # The end of the export each fixture was written from (0.16.4 replayed the
@@ -67,7 +68,7 @@ def _options() -> dict[str, Any]:
         **DEFAULT_PARAMETERS,
         "volume": 80,
         "rated_power": 1500,
-        "water_region": "balearic_islands",
+        "water_region": "mainland",
         "probe_position": "sheath",
         "cutoff_temperature": 68.0,
         "energy_sensor": "sensor.heater_energy",
@@ -155,7 +156,7 @@ async def test_write_the_fixture(
     def params_at(moment: datetime) -> TankParams:
         day = moment.astimezone(history.tz).date()
         return TankParams(
-            mains_temperature=mains_water_temperature("balearic_islands", day),
+            mains_temperature=mains_water_temperature("mainland", day),
             cutoff_temperature=68.0,
             probe_at_top=False,
         )
@@ -268,13 +269,13 @@ async def test_entry_and_store_of_0_16_load_unchanged(
     await _start(hass, entry)
     assert entry.state is ConfigEntryState.LOADED
 
-    # No migration: the entry is as it was saved.
-    assert (entry.version, entry.minor_version) == (
-        config["version"],
-        config["minor_version"],
-    )
+    # Only the minor version moves (0.17 stores the region of entries without
+    # one; these have theirs): data and options are as they were saved.
+    assert (entry.version, entry.minor_version) == (config["version"], 4)
+    assert config["minor_version"] == 3
     assert dict(entry.data) == config["data"]
     assert dict(entry.options) == config["options"]
+    assert entry.options[const.CONF_WATER_REGION] == "mainland"
     # ... and every key of it is still one the code reads.
     known = {
         value
@@ -344,8 +345,8 @@ async def test_entry_and_store_of_0_16_load_unchanged(
     # added since are new.
     names, before = _names(hass, entry), _read("names.json", release)
     added = [item for item in names["entities"] if item not in before["entities"]]
-    assert sorted(unique_id.rsplit("_", 2)[-2:] for _, unique_id, _ in added) == [
-        key.split("_") for key in NEW_ENTITIES
-    ]
+    prefix = f"{config['entry_id']}_"
+    keys = sorted(unique_id.removeprefix(prefix) for _, unique_id, _ in added)
+    assert keys == sorted(NEW_ENTITIES)
     names["entities"] = [item for item in names["entities"] if item not in added]
     assert names == before

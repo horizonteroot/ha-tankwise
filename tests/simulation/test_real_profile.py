@@ -29,9 +29,8 @@ from custom_components.tankwise.model.tank import (
     TankSample,
     TankState,
 )
-from custom_components.tankwise.model.water import mains_water_temperature
 
-from .history import History, find_export, load
+from .history import History, find_export, load, recorded_mains_temperature
 
 EXPORT = find_export(min_days=7)
 pytestmark = pytest.mark.skipif(
@@ -50,7 +49,7 @@ def learned() -> tuple[History, TankModel, DemandModel, datetime]:
     def params_at(moment: datetime) -> TankParams:
         day = moment.astimezone(history.tz).date()
         return TankParams(
-            mains_temperature=mains_water_temperature("balearic_islands", day)
+            mains_temperature=recorded_mains_temperature(day)
         )
 
     def feed(sample: TankSample, state: TankState, values: Mapping[str, Value]) -> None:

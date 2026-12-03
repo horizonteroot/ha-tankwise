@@ -20,10 +20,12 @@ from custom_components.tankwise.const import (
     CONF_REGULATOR_SENSOR,
     CONF_TEMPERATURE_SENSOR,
     CONF_VOLUME,
+    CONF_WATER_REGION,
     CONFIG_ENTRY_MINOR_VERSION,
     DEFAULT_PARAMETERS,
     DOMAIN,
 )
+from custom_components.tankwise.model.water import REGION_BALEARIC_ISLANDS
 
 from .conftest import (
     ENERGY,
@@ -45,7 +47,7 @@ V1_DATA = {
 V1_OPTIONS = {
     "volume": 100,
     "rated_power": 1450,
-    "water_region": "balearic_islands",
+    "water_region": "mainland",
     "mains_water_temperature": 16.5,
     "min_useful_temperature": 32.0,
     "cutoff_power_threshold": 50,
@@ -121,7 +123,7 @@ async def test_v1_entry_is_migrated(
     assert v1_entry.options == {
         CONF_VOLUME: 100,
         "rated_power": 1500,  # 0.2 default replaced
-        "water_region": "balearic_islands",
+        "water_region": "mainland",
         "cutoff_power_threshold": 50,
         CONF_CUTOFF_TEMPERATURE: 68.0,  # 0.2 default replaced
         CONF_ENERGY_SENSOR: ENERGY,
@@ -253,3 +255,45 @@ async def test_daily_solar_forecast_sensor_is_dropped(hass: HomeAssistant) -> No
     assert entry.minor_version == CONFIG_ENTRY_MINOR_VERSION
     assert "solar_forecast_sensor" not in entry.options
     assert entry.options["volume"] == DEFAULT_PARAMETERS["volume"]
+
+
+async def test_entry_without_region_keeps_the_former_default(
+    hass: HomeAssistant,
+) -> None:
+    """0.16 → 0.17: the region has no default any more; the one used is stored."""
+    options = {**DEFAULT_PARAMETERS}
+    options.pop(CONF_WATER_REGION, None)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=2,
+        minor_version=3,
+        data=dict(REQUIRED_INPUT),
+        options=options,
+    )
+    entry.add_to_hass(hass)
+    set_input_states(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.minor_version == CONFIG_ENTRY_MINOR_VERSION == 4
+    assert entry.options[CONF_WATER_REGION] == REGION_BALEARIC_ISLANDS
+    assert {**entry.options, CONF_WATER_REGION: None} == {
+        **options,
+        CONF_WATER_REGION: None,
+    }
+
+
+async def test_entry_with_region_keeps_it(hass: HomeAssistant) -> None:
+    """A stored region is never replaced by the migration."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=2,
+        minor_version=3,
+        data=dict(REQUIRED_INPUT),
+        options={**DEFAULT_PARAMETERS, CONF_WATER_REGION: "canary_islands"},
+    )
+    entry.add_to_hass(hass)
+    set_input_states(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.minor_version == 4
+    assert entry.options[CONF_WATER_REGION] == "canary_islands"

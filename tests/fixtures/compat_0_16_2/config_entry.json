@@ -65,7 +65,7 @@
   "rescue": true,
   "usable_factor_default": 0.85,
   "volume": 80,
-  "water_region": "balearic_islands",
+  "water_region": "mainland",
   "workday_entity": "binary_sensor.workday_sensor"
  },
  "title": "Water heater",

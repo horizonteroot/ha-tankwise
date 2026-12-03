@@ -30,9 +30,8 @@ from custom_components.tankwise.model.tank import (
     TankParams,
     TankState,
 )
-from custom_components.tankwise.model.water import mains_water_temperature
 
-from .history import find_export, load
+from .history import find_export, load, recorded_mains_temperature
 
 EXPORT = find_export(roles=(ROLE_HOT_WATER_VOLUME, ROLE_OUTLET_TEMPERATURE))
 COVERS = EXPORT is not None and date.fromisoformat(
@@ -57,7 +56,7 @@ def run() -> tuple[TankModel, list[tuple[datetime, TankState]]]:
     def params_at(moment: datetime) -> TankParams:
         day = moment.astimezone(history.tz).date()
         return TankParams(
-            mains_temperature=mains_water_temperature("balearic_islands", day),
+            mains_temperature=recorded_mains_temperature(day),
             cutoff_temperature=68.0,
             probe_at_top=False,
         )

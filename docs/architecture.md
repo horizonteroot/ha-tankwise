@@ -492,6 +492,40 @@ to the history. Every replay role needs a conversion in
 made every import fail); `sensor.tankwise_history_import` publishes the
 `BootstrapInfo` and whether an import is waiting for its inputs or running.
 
+## Coordination with SolarSplit
+
+`coordination.py` implements phase 2 of the
+[coordination protocol](coordination-protocol.md): detection of a loaded
+SolarSplit entry, the hello with the protocol version and the regulator's
+entities, the heartbeat every 60 s, the bye on unload, and the mode states
+(`independent`, `proposed`, `cooperative`, `degraded`). It only listens to and
+fires `energy_coordination` events on the bus; it imports nothing from
+SolarSplit, and the same module is kept in both repositories with each
+integration's domain as a parameter.
+
+The coordinator creates it with the *Cooperative mode* option, the regulator's
+entities (manual mode switch, mode entity, output switch and regulator
+sensor) and whether a maintenance window is open (sent in the heartbeat). It
+is started at the end of the entry's setup and stopped (bye) before the unload.
+Nothing in the planner, the optimiser or the controller reads it: in this
+phase cooperative mode changes no decision. The **Coordination** diagnostic
+sensor follows its state through a listener, not the coordinator's updates,
+and the repair issues (`cooperative_available`, `coordination_incompatible`)
+are raised and removed by it.
+
+The data messages of the next phases (the water heater's need, capacity,
+urgency, the value of the sun, and from SolarSplit the allocation, the
+expected and reserved surplus, the solar state and the power margin) are only
+defined in the protocol.
+
+## Mains water region
+
+The region of the mains water table has no default: the config flow asks for
+it in its own step after the required inputs. The entry migration to 2.4
+stores the former default (the Balearic Islands table) in entries that never
+stored a region, so no installation changes its mains water temperature. At
+runtime an entry without a region would use the generic mainland table.
+
 ## Testing
 
 - `tests/model`: unit tests of the pure models, with a tank simulator (noise,

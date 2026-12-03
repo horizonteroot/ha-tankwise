@@ -47,6 +47,7 @@ from .const import (
     CONF_AMBIENT_SENSOR,
     CONF_AMBIENT_TEMPERATURE,
     CONF_APPOINTMENTS,
+    CONF_COOPERATIVE_MODE,
     CONF_CUTOFF_POWER_THRESHOLD,
     CONF_CUTOFF_TEMPERATURE,
     CONF_ENERGY_SENSOR,
@@ -101,6 +102,7 @@ from .const import (
     PART_DEMAND,
     PART_LOSSES,
     PART_TANK,
+    PEER_DOMAIN,
     PROBE_SHEATH,
     REQUIRED_INPUT_KEYS,
     SETTING_COMFORT_MIN_TEMPERATURE,
@@ -110,6 +112,7 @@ from .const import (
     UPDATE_INTERVAL,
 )
 from .controller import TankWiseController
+from .coordination import Coordination
 from .inputs import (
     InputError,
     parse_bool,
@@ -284,6 +287,16 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         # Workday status of the coming days, from the workday integration.
         self._workdays: dict[date, bool] = {}
         self.planner = Planner(self)
+        # Coordination with SolarSplit: only whether it is there and healthy.
+        self.coordination = Coordination(
+            hass,
+            domain=DOMAIN,
+            peer_domain=PEER_DOMAIN,
+            entry_id=entry.entry_id,
+            cooperative=bool(entry.options.get(CONF_COOPERATIVE_MODE, False)),
+            regulator_entities=self._regulator_entities,
+            maintenance=lambda: self.maintenance_status(dt_util.utcnow()).active,
+        )
         # Cold water sensor (cistern or inlet pipe), and the readings of the
         # outlet probe and of the hot water meter since the last sample.
         self.mains_sensor = MainsSensor(
@@ -765,6 +778,20 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
                 )
             )
 
+    def _regulator_entities(self) -> list[str]:
+        """Regulator entities, announced to SolarSplit to tell the same heater."""
+        options = self.config_entry.options
+        return [
+            entity
+            for entity in (
+                self.config_entry.data.get(CONF_MANUAL_MODE_SWITCH),
+                options.get(CONF_REGULATOR_MODE_ENTITY),
+                options.get(CONF_REGULATOR_OUTPUT_SWITCH),
+                options.get(CONF_REGULATOR_SENSOR),
+            )
+            if entity
+        ]
+
     def maintenance_status(self, now: datetime) -> MaintenanceStatus:
         """The maintenance window open now, if any."""
         return self.maintenance.status(now)
@@ -794,7 +821,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             return measured, MAINS_SOURCE_SENSOR
         local = dt_util.as_local(moment).date()
         return (
-            mains_water_temperature(self.parameters[CONF_WATER_REGION], local),
+            mains_water_temperature(self.parameters.get(CONF_WATER_REGION), local),
             MAINS_SOURCE_TABLE,
         )
 
