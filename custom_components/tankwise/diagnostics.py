@@ -172,7 +172,10 @@ async def async_get_config_entry_diagnostics(
     tank_state.pop("last_consumption")
     return {
         "entry": {"data": dict(entry.data), "options": dict(entry.options)},
-        "coordination": coordinator.coordination.diagnostics(),
+        "coordination": {
+            **coordinator.coordination.diagnostics(),
+            "reserve_source": coordinator.planner.reserve_source,
+        },
         "parameters": asdict(params),
         "settings": dict(coordinator.settings),
         "readings": asdict(data.readings),

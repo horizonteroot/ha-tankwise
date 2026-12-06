@@ -40,6 +40,7 @@ from .const import (
     SETTING_SURPLUS_VALUE,
     SURPLUS_EXPORT_W,
 )
+from .coordination import MESSAGE_SURPLUS_FORECAST
 from .messages import log
 from .model.compensation import (
     CompensationEstimate,
@@ -115,6 +116,9 @@ class Planner:
         # the whole surplus: with the reserve it would be at risk, and while
         # it is at risk SolarSplit gives the water heater priority.
         self.reserved_surplus: dict[datetime, float] = {}
+        # Where it came from: "protocol" (cooperative mode with SolarSplit),
+        # "entity" (the Reserved surplus sensor) or None (no reserve known).
+        self.reserve_source: str | None = None
         self.solar_priority = False
         self._requested: str | None = "start"
         self._tomorrow_known: bool | None = None
@@ -482,12 +486,26 @@ class Planner:
         )
 
     def update_reserved_surplus(self) -> None:
-        """Read the surplus SolarSplit reserves for loads ahead of the heater."""
-        entity_id = self.coordinator.config_entry.options.get(
-            CONF_RESERVED_SURPLUS_ENTITY
-        )
-        state = self.hass.states.get(entity_id) if entity_id else None
-        reserved = parse_reserved_surplus(state.attributes) if state else {}
+        """Read the surplus SolarSplit reserves for loads ahead of the heater.
+
+        In a cooperative session it comes in SolarSplit's ``surplus_forecast``
+        message; otherwise (or until the first one arrives) from the Reserved
+        surplus sensor, if configured.
+        """
+        forecast = self.coordinator.coordination.received(MESSAGE_SURPLUS_FORECAST)
+        if forecast is not None:
+            reserved = parse_reserved_surplus(
+                {"hours": forecast.get("reserved_if_not_urgent")}
+            )
+            source: str | None = "protocol"
+        else:
+            entity_id = self.coordinator.config_entry.options.get(
+                CONF_RESERVED_SURPLUS_ENTITY
+            )
+            state = self.hass.states.get(entity_id) if entity_id else None
+            reserved = parse_reserved_surplus(state.attributes) if state else {}
+            source = "entity" if state is not None else None
+        self.reserve_source = source
         if reserved != self.reserved_surplus:
             self.reserved_surplus = reserved
             self.request("reserved_surplus")

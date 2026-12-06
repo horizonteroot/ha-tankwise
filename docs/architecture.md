@@ -494,7 +494,7 @@ made every import fail); `sensor.tankwise_history_import` publishes the
 
 ## Coordination with SolarSplit
 
-`coordination.py` implements phase 2 of the
+`coordination.py` implements phases 2 and 3 of the
 [coordination protocol](coordination-protocol.md): detection of a loaded
 SolarSplit entry, the hello with the protocol version and the regulator's
 entities, the heartbeat every 60 s, the bye on unload, and the mode states
@@ -507,16 +507,31 @@ The coordinator creates it with the *Cooperative mode* option, the regulator's
 entities (manual mode switch, mode entity, output switch and regulator
 sensor) and whether a maintenance window is open (sent in the heartbeat). It
 is started at the end of the entry's setup and stopped (bye) before the unload.
-Nothing in the planner, the optimiser or the controller reads it: in this
-phase cooperative mode changes no decision. The **Coordination** diagnostic
+The **Coordination** diagnostic
 sensor follows its state through a listener, not the coordinator's updates,
 and the repair issues (`cooperative_available`, `coordination_incompatible`)
 are raised and removed by it.
 
-The data messages of the next phases (the water heater's need, capacity,
-urgency, the value of the sun, and from SolarSplit the allocation, the
-expected and reserved surplus, the solar state and the power margin) are only
-defined in the protocol.
+**Data messages (phase 3).** The module also sends and receives the data
+messages. `publish()` sends one only in a cooperative session and only if the
+peer announced it, when it changed enough (at most once a minute) or when its
+interval has elapsed; `received()` hands out the peer's last payload only
+while the state is `cooperative`, and the received data is dropped on every
+hello and whenever the state leaves `cooperative`. Every update the
+coordinator builds TankWise's payloads with the pure functions of
+`coordination_data.py` from the plan and the tank: `heater_need` (energy to
+the next block's required temperature, or to the useful floor without a block;
+every 15 min or on change), `capacity_now` (the learned heater power, 0 within
+1 °C of the cut-off or in mode Off, and the power request; every 60 s),
+`urgency` (`critical` for the plan's reasons `appointments`, `demand` and
+`solar_priority`, until the end of the last risk; `soon` for a high priority
+power request), `solar_value` (per hour, the mean price of the grid heating of
+the next 24 h; 0 where the plan sells the surplus or the tank is full) and
+`grid_heating_plan` (the plan's grid heating runs). A failure there is logged
+and never stops the update. The planner takes the reserve from SolarSplit's
+`surplus_forecast` (`reserved_if_not_urgent`) while it is received, and from
+the *Reserved surplus* input otherwise (`reserve_source` in the diagnostics).
+The optimiser and the controller do not read the coordination.
 
 ## Mains water region
 

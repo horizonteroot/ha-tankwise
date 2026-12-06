@@ -36,11 +36,12 @@ made in both at once.
 | --- | --- | --- |
 | 1 | This specification. | Done |
 | 2 | Detection, hello, heartbeat, mode states and the fallback to independent. The *Cooperative mode* option and the *Coordination* sensor. No allocation or planning decision changes. | Done (SolarSplit 0.6.0, TankWise 0.17.0) |
-| 3 | The data messages (water heater need, surplus forecast and reserve, solar allocation). The *Reserved surplus* sensor moves to the protocol. | Defined only |
+| 3 | The data messages (water heater need, surplus forecast and reserve, solar allocation). The *Reserved surplus* sensor moves to the protocol. | Done (SolarSplit 0.7.0, TankWise 0.19.0) |
 | 4 | Ownership of the regulator: in cooperative mode only TankWise writes to it. | Defined only |
 
-Until phase 4 is implemented, cooperative mode only knows whether the other integration
-is there and healthy: both keep acting exactly as they do in independent mode.
+Until phase 4 is implemented, each integration keeps writing what it writes in
+independent mode (SolarSplit the heater's limit, TankWise its mode and manual switch).
+Phase 3 only changes what they know: see *Use of the data* below.
 
 ## Detection
 
@@ -122,7 +123,9 @@ repair issue (*incompatible coordination protocol*) until a compatible hello arr
 the other entry goes away.
 
 **Capabilities.** A data message is only sent if the receiver announced its capability.
-Phase 2 announces none: it only implements hello, heartbeat and bye.
+Phase 2 announces none: it only implements hello, heartbeat and bye. From phase 3 both
+announce the nine data messages of version 1 (each one sends its own and understands
+the other side's).
 
 ## Heartbeat
 
@@ -144,12 +147,19 @@ Sent by both when their entry is unloaded (a reload, a removal, disabling it). N
 The receiver ends the session at once instead of waiting 5 min: a cooperative session
 becomes degraded, any other one is closed (independent).
 
-## Data messages (phase 3 and later)
+## Data messages (phase 3)
 
-Defined here, not implemented yet. All belong to version 1 and each one is its own
-capability (its message type): a side only sends it once the other side announced it.
-"On change" means when the value changes enough to matter, at most once a minute unless
-stated.
+All belong to version 1 and each one is its own capability (its message type): a side
+only sends it once the other side announced it. They are addressed to the peer of the
+session and only sent while the state is `cooperative`. "On change" means when the value
+changes enough to matter, at most once a minute unless stated; a message sent "on change"
+only is also sent again at least every 15 min.
+
+Received data only counts while the state is `cooperative`. It is dropped when the state
+leaves `cooperative` and on every hello (a hello opens or renews the session, so the
+other side may have lost what it had): after a hello, or when a session becomes
+cooperative, each side sends all its data messages again. Until a message arrives, each
+side uses what it would use alone (an entity, or nothing).
 
 ### `heater_need`: water heater need
 
@@ -157,8 +167,8 @@ From TankWise. When its plan changes, and at least every 15 min.
 
 | Field | Type | Unit | Meaning |
 | --- | --- | --- | --- |
-| `energy_kwh` | float | kWh | Energy the tank still needs before the next deadline. |
-| `deadline` | str or null | ISO 8601 | When that energy is needed (the next appointment block or reserve check). |
+| `energy_kwh` | float | kWh | Energy the tank still needs before the next deadline (from the temperature now to the target, without losses). |
+| `deadline` | str or null | ISO 8601 | When that energy is needed: the start of the next appointment block; null without one (the target is then the reserve check, the useful floor). |
 | `target_temperature` | float | °C | Temperature the plan wants at the deadline. |
 | `tank_temperature` | float or null | °C | Temperature now. |
 | `full` | bool | | The tank cannot take more now (the thermostat has cut). |
@@ -169,7 +179,7 @@ From TankWise. With every heartbeat and on change.
 
 | Field | Type | Unit | Meaning |
 | --- | --- | --- | --- |
-| `max_w` | float | W | What the heater can take now (its learned rated power; 0 when the thermostat has cut or the tank is full). |
+| `max_w` | float | W | What the heater can take now (its learned rated power; 0 when the thermostat has cut or the tank is full, within 1 °C of the learned cut-off, or TankWise is off). |
 | `wanted_w` | float | W | What the plan wants from the sun now (0 to `max_w`). |
 
 ### `urgency`: urgency
@@ -182,8 +192,12 @@ From TankWise. On change.
 | `reason` | str or null | | Why (the plan's reason code). |
 | `until` | str or null | ISO 8601 | When the level is expected to drop. |
 
-`critical` replaces the *Plan at risk* binary sensor that SolarSplit reads today as the
-heater's urgency entity.
+`critical` replaces the *Plan at risk* binary sensor that SolarSplit reads as the
+heater's urgency entity in independent mode. It is on for the plan's own reasons
+(`appointments`, `demand`, `solar_priority`); the controller's reasons (the regulator or
+the probe unavailable) are not helped by the sun and do not raise it. `soon` is sent
+while the plan needs the surplus to avoid buying grid energy (TankWise's high priority
+power request).
 
 ### `solar_value`: value of the sun per hour
 
@@ -192,6 +206,10 @@ From TankWise. When its plan changes.
 | Field | Type | Unit | Meaning |
 | --- | --- | --- | --- |
 | `hours` | object | €/kWh | `{local hour start: value}`: what one kWh of sun into the heater at that hour saves in grid energy the plan would buy later. 0 when the heater does not need it. |
+
+An estimate: the mean price of the grid heating the plan buys in the 24 hours after
+that hour; 0 in an hour where the plan lets the surplus go to the grid, where the tank
+is full, or with no grid heating after it.
 
 ### `grid_heating_plan`: planned grid heating
 
@@ -209,7 +227,7 @@ From SolarSplit. With every heartbeat while there is solar production, and on ch
 | --- | --- | --- | --- |
 | `now_w` | float | W | Surplus allocated to the heater now. |
 | `today_kwh` | float | kWh | Surplus the heater has got today. |
-| `priority` | int | | The heater's place in SolarSplit's priority walk now. |
+| `priority` | int | | The heater's place in SolarSplit's priority walk now (1 = first). |
 
 ### `surplus_forecast`: expected and reserved surplus per hour
 
@@ -224,7 +242,7 @@ Replaces the *Reserved surplus* sensor that TankWise reads today.
 
 ### `solar_state`: solar state
 
-From SolarSplit. On change.
+From SolarSplit. On change, and at least every 15 min.
 
 | Field | Type | Unit | Meaning |
 | --- | --- | --- | --- |
@@ -240,6 +258,22 @@ From SolarSplit. With every heartbeat, and on change of more than 200 W.
 | --- | --- | --- | --- |
 | `margin_w` | float or null | W | Import the house can still take now before the contracted power less the grid margin; null when the contracted power is unknown. |
 | `grid_fill_w` | float | W | Power SolarSplit is filling from the grid now. |
+
+## Use of the data
+
+Phase 3 changes what each side knows in a cooperative session, not who writes to the
+regulator (that is phase 4):
+
+| Integration | Uses | Instead of (alone, or outside `cooperative`) |
+| --- | --- | --- |
+| SolarSplit | `urgency`: `critical` gives the heater its urgency priority; `none` and `soon` keep its normal place. | The heater's urgency entity. |
+| SolarSplit | `capacity_now` with `max_w` 0: the heater is saturated at once, so the loads behind it take the surplus without waiting the saturation time. | Seeing it in the surplus (export while the heater draws below its limit). |
+| TankWise | `reserved_if_not_urgent` of `surplus_forecast`: the reserve subtracted from the expected surplus. | The *Reserved surplus* sensor, if configured. |
+
+The heater SolarSplit applies TankWise's data to is the regulable load whose regulator
+entities TankWise announced (the same entity or device), or else its first regulable
+load. Every other message is kept for the diagnostics; phase 4 uses them to allocate the
+sun and to plan the grid heating within the power margin.
 
 ## Mode states
 
@@ -282,8 +316,10 @@ The state is evaluated on every message received and every 60 s.
 | Incompatible versions | Independent and a repair issue. | Independent and a repair issue. |
 | Firmware update of the regulator | Its maintenance window opens: heartbeats keep going with `maintenance: true`, the regulator's unavailability is not a failure of the peer, and the owner of the regulator does not write to it until the window ends; then it writes its value again. | The same: `maintenance: true`, no write to the regulator during the window, and the session is kept. |
 
-In phase 2 every row behaves as in independent mode for allocation and planning; only the
-states, the heartbeats and the notifications are implemented.
+In phases 2 and 3 SolarSplit keeps writing the heater's limit in every row, as in
+independent mode. Phase 3 adds the data messages and their use (see *Use of the data*);
+when the session is lost, each side drops the other's data and works as if it were
+alone.
 
 ## User interface
 
@@ -295,7 +331,8 @@ states, the heartbeats and the notifications are implemented.
   `cooperative` or `degraded`), with attributes `agreed_version`, `last_heartbeat` (time
   of the last heartbeat received), `last_message` (type, sender and time of the last
   message received), `peer` (the other entry's domain and ID), `peer_cooperative` and
-  `cooperative_enabled`.
+  `cooperative_enabled`; and `data_received`, the time each data message type last
+  arrived (empty outside `cooperative`).
 
 ## Example
 

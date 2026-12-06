@@ -66,7 +66,7 @@
           "ambient_sensor": "Temperatura de la estancia donde está el termo. Sin ella se usa el valor fijo de las opciones.",
           "workday_entity": "Sensor binario de la integración Workday. Con él, los festivos se aprenden aparte de los laborables y las citas se pueden fijar para laborables o festivos.",
           "solar_forecast_entries": "Entradas de Forecast.Solar, Solcast u Open-Meteo Solar Forecast (varias se suman, p. ej. una por cada orientación del tejado). El plan cuenta con el excedente esperado: la previsión menos lo que consume la casa en cada hora, aprendido de la exportación a red.",
-          "reserved_surplus_entity": "Opcional. Sensor Excedente reservado de SolarSplit: el excedente que se llevan las cargas que van delante del termo, en W por hora en su atributo `hours`. El plan lo resta del excedente previsto, para no contar con sol que no llegará al termo. Mientras el plan está en riesgo SolarSplit da prioridad al termo, y el plan cuenta entonces con todo el excedente.",
+          "reserved_surplus_entity": "Opcional. Sensor Excedente reservado de SolarSplit: el excedente que se llevan las cargas que van delante del termo, en W por hora en su atributo `hours`. El plan lo resta del excedente previsto, para no contar con sol que no llegará al termo. Mientras el plan está en riesgo SolarSplit da prioridad al termo, y el plan cuenta entonces con todo el excedente. En modo cooperativo la reserva llega de SolarSplit por el protocolo de coordinación, y este sensor solo se usa mientras la sesión no es cooperativa.",
           "regulator_output_switch": "Interruptor que habilita la salida del regulador ('PWM enabled' de FreeDS). Con él, cuando la inyección se paga más de lo que cuesta calentar después, TankWise lo apaga para vender el excedente; se vuelve a encender antes de cualquier calentamiento.",
           "regulator_mode_entity": "Selector con el modo del regulador. Una caída de potencia mientras está en un modo que no calienta (o no disponible) no es un corte del termostato.",
           "regulator_active_modes": "Modos del regulador que calientan. Por defecto, Auto y Manual.",
@@ -209,7 +209,7 @@
           "ambient_sensor": "Temperatura de la estancia donde está el termo. Sin ella se usa el valor fijo de los parámetros.",
           "workday_entity": "Sensor binario de la integración Workday. Con él, los festivos se aprenden aparte de los laborables y las citas se pueden fijar para laborables o festivos.",
           "solar_forecast_entries": "Entradas de Forecast.Solar, Solcast u Open-Meteo Solar Forecast (varias se suman, p. ej. una por cada orientación del tejado). El plan cuenta con el excedente esperado: la previsión menos lo que consume la casa en cada hora, aprendido de la exportación a red.",
-          "reserved_surplus_entity": "Opcional. Sensor Excedente reservado de SolarSplit: el excedente que se llevan las cargas que van delante del termo, en W por hora en su atributo `hours`. El plan lo resta del excedente previsto, para no contar con sol que no llegará al termo. Mientras el plan está en riesgo SolarSplit da prioridad al termo, y el plan cuenta entonces con todo el excedente.",
+          "reserved_surplus_entity": "Opcional. Sensor Excedente reservado de SolarSplit: el excedente que se llevan las cargas que van delante del termo, en W por hora en su atributo `hours`. El plan lo resta del excedente previsto, para no contar con sol que no llegará al termo. Mientras el plan está en riesgo SolarSplit da prioridad al termo, y el plan cuenta entonces con todo el excedente. En modo cooperativo la reserva llega de SolarSplit por el protocolo de coordinación, y este sensor solo se usa mientras la sesión no es cooperativa.",
           "regulator_output_switch": "Interruptor que habilita la salida del regulador ('PWM enabled' de FreeDS). Con él, cuando la inyección se paga más de lo que cuesta calentar después, TankWise lo apaga para vender el excedente; se vuelve a encender antes de cualquier calentamiento.",
           "regulator_mode_entity": "Selector con el modo del regulador. Una caída de potencia mientras está en un modo que no calienta (o no disponible) no es un corte del termostato.",
           "regulator_active_modes": "Modos del regulador que calientan. Por defecto, Auto y Manual.",
@@ -924,6 +924,9 @@
           },
           "cooperative_enabled": {
             "name": "Modo cooperativo"
+          },
+          "data_received": {
+            "name": "Datos recibidos"
           }
         }
       }

@@ -66,7 +66,7 @@
           "ambient_sensor": "Temperature of the room where the tank is. Without it, the fixed value of the options is used.",
           "workday_entity": "Binary sensor of the Workday integration. With it, holidays are learned apart from workdays and appointments can be set for workdays or holidays.",
           "solar_forecast_entries": "Forecast.Solar, Solcast or Open-Meteo Solar Forecast entries (several are summed, e.g. one per roof plane). The plan counts on the expected surplus: the forecast minus what the house uses at each hour, learned from the grid export.",
-          "reserved_surplus_entity": "Optional. SolarSplit's Reserved surplus sensor: the surplus that loads ahead of the water heater take, in W per hour in its `hours` attribute. The plan subtracts it from the expected surplus, so it does not count on sun the water heater will not get. While the plan is at risk SolarSplit gives the water heater priority, and the plan then counts on the whole surplus.",
+          "reserved_surplus_entity": "Optional. SolarSplit's Reserved surplus sensor: the surplus that loads ahead of the water heater take, in W per hour in its `hours` attribute. The plan subtracts it from the expected surplus, so it does not count on sun the water heater will not get. While the plan is at risk SolarSplit gives the water heater priority, and the plan then counts on the whole surplus. In cooperative mode the reserve comes from SolarSplit through the coordination protocol, and this sensor is only used while the session is not cooperative.",
           "regulator_output_switch": "Switch that enables the regulator output (FreeDS 'PWM enabled'). With it, when the injection price pays more than heating later costs, TankWise switches it off so the surplus is sold; it is switched on again before any heating.",
           "regulator_mode_entity": "Select with the regulator mode. A power drop while it is in a mode that does not heat (or unavailable) is not a thermostat cut-off.",
           "regulator_active_modes": "Modes of the regulator that heat. Default: Auto and Manual.",
@@ -209,7 +209,7 @@
           "ambient_sensor": "Temperature of the room where the tank is. Without it, the fixed value of the parameters is used.",
           "workday_entity": "Binary sensor of the Workday integration. With it, holidays are learned apart from workdays and appointments can be set for workdays or holidays.",
           "solar_forecast_entries": "Forecast.Solar, Solcast or Open-Meteo Solar Forecast entries (several are summed, e.g. one per roof plane). The plan counts on the expected surplus: the forecast minus what the house uses at each hour, learned from the grid export.",
-          "reserved_surplus_entity": "Optional. SolarSplit's Reserved surplus sensor: the surplus that loads ahead of the water heater take, in W per hour in its `hours` attribute. The plan subtracts it from the expected surplus, so it does not count on sun the water heater will not get. While the plan is at risk SolarSplit gives the water heater priority, and the plan then counts on the whole surplus.",
+          "reserved_surplus_entity": "Optional. SolarSplit's Reserved surplus sensor: the surplus that loads ahead of the water heater take, in W per hour in its `hours` attribute. The plan subtracts it from the expected surplus, so it does not count on sun the water heater will not get. While the plan is at risk SolarSplit gives the water heater priority, and the plan then counts on the whole surplus. In cooperative mode the reserve comes from SolarSplit through the coordination protocol, and this sensor is only used while the session is not cooperative.",
           "regulator_output_switch": "Switch that enables the regulator output (FreeDS 'PWM enabled'). With it, when the injection price pays more than heating later costs, TankWise switches it off so the surplus is sold; it is switched on again before any heating.",
           "regulator_mode_entity": "Select with the regulator mode. A power drop while it is in a mode that does not heat (or unavailable) is not a thermostat cut-off.",
           "regulator_active_modes": "Modes of the regulator that heat. Default: Auto and Manual.",
@@ -924,6 +924,9 @@
           },
           "cooperative_enabled": {
             "name": "Cooperative mode"
+          },
+          "data_received": {
+            "name": "Data received"
           }
         }
       }

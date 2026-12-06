@@ -1,8 +1,9 @@
 """Coordination with the other energy integration on the same water heater.
 
-Implements phase 2 of docs/coordination-protocol.md: detection, hello, heartbeat,
-bye and the mode states. It only knows whether the other integration is there and
-healthy; it changes no allocation or planning decision.
+Implements phases 2 and 3 of docs/coordination-protocol.md: detection, hello,
+heartbeat, bye, the mode states and the data messages. Data received from the other
+integration is only handed out while the session is cooperative: in any other state
+each integration works as if it were alone.
 
 The same module is kept in TankWise and SolarSplit; each one passes its own domain
 and the other one's. Neither imports code from the other: they only exchange events
@@ -33,6 +34,45 @@ HEARTBEAT_TIMEOUT = timedelta(minutes=5)
 MESSAGE_HELLO = "hello"
 MESSAGE_HEARTBEAT = "heartbeat"
 MESSAGE_BYE = "bye"
+
+# Data messages (phase 3), by the domain that sends them.
+MESSAGE_HEATER_NEED = "heater_need"
+MESSAGE_CAPACITY_NOW = "capacity_now"
+MESSAGE_URGENCY = "urgency"
+MESSAGE_SOLAR_VALUE = "solar_value"
+MESSAGE_GRID_HEATING_PLAN = "grid_heating_plan"
+MESSAGE_SOLAR_ALLOCATION = "solar_allocation"
+MESSAGE_SURPLUS_FORECAST = "surplus_forecast"
+MESSAGE_SOLAR_STATE = "solar_state"
+MESSAGE_POWER_MARGIN = "power_margin"
+DATA_MESSAGES: dict[str, tuple[str, ...]] = {
+    "tankwise": (
+        MESSAGE_HEATER_NEED,
+        MESSAGE_CAPACITY_NOW,
+        MESSAGE_URGENCY,
+        MESSAGE_SOLAR_VALUE,
+        MESSAGE_GRID_HEATING_PLAN,
+    ),
+    "solarsplit": (
+        MESSAGE_SOLAR_ALLOCATION,
+        MESSAGE_SURPLUS_FORECAST,
+        MESSAGE_SOLAR_STATE,
+        MESSAGE_POWER_MARGIN,
+    ),
+}
+# Both sides implement every data message of version 1: each one sends its own and
+# understands the other side's.
+DATA_CAPABILITIES: tuple[str, ...] = tuple(
+    kind for kinds in DATA_MESSAGES.values() for kind in kinds
+)
+# A changed value is sent at most once a minute. Update cycles are not exact, so
+# an interval counts as elapsed a few seconds early.
+MIN_SEND_INTERVAL = timedelta(seconds=60)
+SEND_TOLERANCE = timedelta(seconds=5)
+
+URGENCY_NONE = "none"
+URGENCY_SOON = "soon"
+URGENCY_CRITICAL = "critical"
 
 STATE_INDEPENDENT = "independent"
 STATE_PROPOSED = "proposed"
@@ -95,6 +135,10 @@ class Coordination:
         self._seq = 0
         self._unsubs: list[CALLBACK_TYPE] = []
         self._listeners: list[Callable[[], None]] = []
+        # Data messages: the last payload sent of each type and when, and the last
+        # one received of each type from the peer and when.
+        self._sent: dict[str, tuple[dict[str, Any], datetime]] = {}
+        self._received: dict[str, tuple[dict[str, Any], datetime]] = {}
 
     # ------------------------------------------------------------------
     # Life cycle
@@ -160,6 +204,9 @@ class Coordination:
             else {"domain": self.peer_domain, "entry_id": peer.entry_id},
             "peer_cooperative": None if peer is None else peer.cooperative,
             "cooperative_enabled": self.cooperative,
+            "data_received": {
+                kind: at.isoformat() for kind, (_, at) in sorted(self._received.items())
+            },
         }
 
     def diagnostics(self) -> dict[str, Any]:
@@ -180,7 +227,78 @@ class Coordination:
                 "maintenance": peer.maintenance,
                 "stale": peer.stale,
             },
+            "data_sent": {
+                kind: {"time": at.isoformat(), "payload": payload}
+                for kind, (payload, at) in sorted(self._sent.items())
+            },
+            "data_received_detail": {
+                kind: {"time": at.isoformat(), "payload": payload}
+                for kind, (payload, at) in sorted(self._received.items())
+            },
         }
+
+    # ------------------------------------------------------------------
+    # Data messages (phase 3)
+    # ------------------------------------------------------------------
+
+    def can_send(self, kind: str) -> bool:
+        """Whether a data message of this type goes out now.
+
+        Only in a cooperative session, only the sender's own types, and only those
+        the peer announced in its hello.
+        """
+        peer = self.peer
+        return (
+            self.state == STATE_COOPERATIVE
+            and peer is not None
+            and kind in DATA_MESSAGES.get(self.domain, ())
+            and kind in self.capabilities
+            and kind in peer.capabilities
+        )
+
+    def publish(
+        self,
+        kind: str,
+        payload: dict[str, Any],
+        *,
+        every: timedelta,
+        changed: Callable[[dict[str, Any], dict[str, Any]], bool] | None = None,
+    ) -> bool:
+        """Send a data message if it changed enough, or if `every` has elapsed.
+
+        Call it on every update cycle with the current payload. A change goes out
+        at most once a minute; `changed(old, new)` says whether it matters (by
+        default, any difference). Returns True when the message was sent.
+        """
+        if not self.can_send(kind):
+            return False
+        assert self.peer is not None
+        now = dt_util.utcnow()
+        if (last := self._sent.get(kind)) is not None:
+            previous, at = last
+            age = now - at + SEND_TOLERANCE
+            moved = (
+                (previous != payload) if changed is None else changed(previous, payload)
+            )
+            if not ((moved and age >= MIN_SEND_INTERVAL) or age >= every):
+                return False
+        self._send(kind, payload, to=self.peer.entry_id)
+        self._sent[kind] = (payload, now)
+        return True
+
+    def received(self, kind: str) -> dict[str, Any] | None:
+        """The last payload of this type from the peer; None outside cooperative."""
+        if self.state != STATE_COOPERATIVE:
+            return None
+        found = self._received.get(kind)
+        return None if found is None else found[0]
+
+    def received_at(self, kind: str) -> datetime | None:
+        """When the last payload of this type arrived; None outside cooperative."""
+        if self.state != STATE_COOPERATIVE:
+            return None
+        found = self._received.get(kind)
+        return None if found is None else found[1]
 
     # ------------------------------------------------------------------
     # Messages
@@ -239,6 +357,9 @@ class Coordination:
             self._on_heartbeat(entry_id, payload, now)
         elif kind == MESSAGE_BYE:
             self._on_bye(entry_id)
+        elif kind in DATA_MESSAGES.get(self.peer_domain, ()):
+            if not self._on_data(entry_id, kind, payload, now):
+                return
         else:
             return  # a message type of a later phase or version: ignored
         self.last_message = {"type": kind, "sender": sender, "time": now.isoformat()}
@@ -263,6 +384,11 @@ class Coordination:
             last_seen=now,
         )
         current = self.peer
+        # A hello opens or renews the session: the other side may have lost what
+        # it had, so everything is sent again, and what it sent before is dropped
+        # until it sends it again.
+        self._sent.clear()
+        self._received.clear()
         if not (
             current is not None
             and current.entry_id != entry_id
@@ -274,6 +400,22 @@ class Coordination:
             self.peer = candidate
         if not payload.get("reply", False):
             self._send(MESSAGE_HELLO, self._hello_payload(reply=True), to=entry_id)
+
+    def _on_data(
+        self, entry_id: str, kind: str, payload: dict[str, Any], now: datetime
+    ) -> bool:
+        """Keep a data message from the peer of the session; False: ignored."""
+        peer = self.peer
+        if (
+            peer is None
+            or peer.entry_id != entry_id
+            or peer.stale
+            or not self._in_session(peer)
+            or kind not in self.capabilities
+        ):
+            return False
+        self._received[kind] = (payload, now)
+        return True
 
     def _on_heartbeat(
         self, entry_id: str, payload: dict[str, Any], now: datetime
@@ -338,6 +480,11 @@ class Coordination:
         state = self._evaluate()
         if state == STATE_INDEPENDENT and self.peer is not None and self.peer.stale:
             self.peer = None  # a lost session that is not degraded is over
+        if state != STATE_COOPERATIVE:
+            self._received.clear()
+            self._sent.clear()
+        elif self.state != STATE_COOPERATIVE:
+            self._sent.clear()  # a new cooperative session: send everything
         if state == STATE_COOPERATIVE:
             self._was_cooperative = True
         elif state in (STATE_INDEPENDENT, STATE_PROPOSED):

@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-06
+
+### Added
+
+- Cooperative mode with SolarSplit, phase 3: the data messages of
+  `docs/coordination-protocol.md`. In a cooperative session, and only to a
+  SolarSplit that announced them, TankWise sends `heater_need` (energy and
+  target temperature before the next appointment, the tank temperature and
+  whether it is full), `capacity_now` (what the heater can take now, 0 W
+  when the tank is full, and what the plan wants from the sun),
+  `urgency` (`critical` while the plan puts hot water at risk for its own
+  reasons, `soon` while it needs the sun to avoid the grid), `solar_value`
+  (what one kWh of sun saves per hour, an estimate from the plan's later grid
+  heating) and `grid_heating_plan` (the plan's grid heating periods).
+- The *Coordination* sensor has a new attribute `data_received` (when each
+  message from SolarSplit last arrived); the diagnostics show the payloads
+  sent and received and where the reserve came from (`reserve_source`).
+
+### Changed
+
+- In a cooperative session the plan takes the reserve from SolarSplit's
+  `surplus_forecast` message instead of the *Reserved surplus* input. Until
+  the first message arrives, and whenever the session is not cooperative
+  (SolarSplit not installed, cooperative mode off, `degraded`), the input
+  works as before.
+- SolarSplit 0.7.0 takes the water heater's urgency from the `urgency`
+  message instead of *Plan at risk*. The regulator or probe being unavailable
+  still turns *Plan at risk* on, but no longer moves the heater ahead in
+  SolarSplit's priorities in a cooperative session (the sun does not help
+  there).
+
+### When updating
+
+Nothing to do: the settings and the entities do not change. Update SolarSplit
+to 0.7.0 too so that the data messages flow; with an older SolarSplit the
+session works as in 0.18.0.
+
 ## [0.18.0] - 2026-12-03
 
 ### Added

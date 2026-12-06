@@ -208,7 +208,7 @@ are translated.
 | Thermostat cut-off temperature (diagnostic, disabled by default) | Median of the last 20 cut-offs (from 3; with 2 within 1 °C, their mean; before, the configured one), never above the highest cut-off observed + 1 °C |
 | Effective capacity factor (diagnostic, disabled by default) | Share of the heating energy seen by the probe |
 | Mains water temperature (diagnostic) | Value in use and its source |
-| Coordination (diagnostic) | State of the coordination with SolarSplit: `independent`, `proposed`, `cooperative` or `degraded`; attributes `agreed_version`, `last_heartbeat`, `last_message`, `peer`, `peer_cooperative` and `cooperative_enabled` (see [Cooperative mode](#cooperative-mode-with-solarsplit)) |
+| Coordination (diagnostic) | State of the coordination with SolarSplit: `independent`, `proposed`, `cooperative` or `degraded`; attributes `agreed_version`, `last_heartbeat`, `last_message`, `peer`, `peer_cooperative`, `cooperative_enabled` and `data_received` (see [Cooperative mode](#cooperative-mode-with-solarsplit)) |
 
 The diagnostics include the learned parameters, the history import result,
 the observed days of the usage profile and the last 50 draws.
@@ -494,10 +494,22 @@ on each other. The contract between them is
   again and the mode is restored without any action.
 - No version of the protocol in common: each one works on its own and a
   repair issue asks to update them.
-- In this version cooperative mode only knows whether SolarSplit is there and
-  healthy (the **Coordination** diagnostic sensor): no planning or control
-  decision changes. The *Reserved surplus* input and *Plan at risk* keep
-  working as described above.
+- In a cooperative session the two exchange data messages. TankWise sends
+  the water heater's need (energy and target before the next appointment),
+  its capacity now (0 W when the tank is full), its urgency (`critical` while
+  the plan puts hot water at risk, `soon` while it needs the sun), the value
+  of the sun per hour and its planned grid heating. SolarSplit sends the solar
+  state, the power margin, the sun allocated to the heater and the expected
+  and reserved surplus per hour.
+- TankWise then plans with the reserve SolarSplit sends instead of reading
+  the *Reserved surplus* input, and SolarSplit takes the heater's urgency from
+  TankWise's message instead of *Plan at risk*. TankWise still writes the
+  regulator's mode and manual switch as in independent mode.
+- Outside a cooperative session (SolarSplit not installed, cooperative mode
+  off, or `degraded`) none of this is used: the *Reserved surplus* input and
+  *Plan at risk* work as described above. The **Coordination** diagnostic
+  sensor shows the state and, in `data_received`, when each message last
+  arrived.
 
 **Anti-legionella** (switch, on by default). A cycle is any period of 60 °C
 or more for an hour, read by the tank probe itself (not the model), whatever

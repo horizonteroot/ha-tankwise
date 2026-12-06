@@ -38,6 +38,7 @@ from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 
+from . import coordination_data
 from .bootstrap import BootstrapInfo, BootstrapStatus, async_bootstrap
 from .compensation_history import async_import_compensation
 from .const import (
@@ -112,7 +113,15 @@ from .const import (
     UPDATE_INTERVAL,
 )
 from .controller import TankWiseController
-from .coordination import Coordination
+from .coordination import (
+    DATA_CAPABILITIES,
+    MESSAGE_CAPACITY_NOW,
+    MESSAGE_GRID_HEATING_PLAN,
+    MESSAGE_HEATER_NEED,
+    MESSAGE_SOLAR_VALUE,
+    MESSAGE_URGENCY,
+    Coordination,
+)
 from .inputs import (
     InputError,
     parse_bool,
@@ -287,7 +296,8 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         # Workday status of the coming days, from the workday integration.
         self._workdays: dict[date, bool] = {}
         self.planner = Planner(self)
-        # Coordination with SolarSplit: only whether it is there and healthy.
+        # Coordination with SolarSplit: the session, and the data messages
+        # (TankWise sends its need and receives SolarSplit's reserve).
         self.coordination = Coordination(
             hass,
             domain=DOMAIN,
@@ -296,6 +306,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             cooperative=bool(entry.options.get(CONF_COOPERATIVE_MODE, False)),
             regulator_entities=self._regulator_entities,
             maintenance=lambda: self.maintenance_status(dt_util.utcnow()).active,
+            capabilities=DATA_CAPABILITIES,
         )
         # Cold water sensor (cistern or inlet pipe), and the readings of the
         # outlet probe and of the hot water meter since the last sample.
@@ -1237,6 +1248,10 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
                     "priority": power_request[1],
                 },
             )
+        try:
+            self._publish_coordination(now, tank, risk_reasons, power_request)
+        except Exception:  # never let the messages stop the control loop
+            _LOGGER.exception("Could not publish the coordination data")
         totals_today, totals_month = self.planner.ledger.current(now)
         return TankWiseData(
             plan=self.planner.plan,
@@ -1264,6 +1279,63 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             legionella_last=self.planner.legionella.last_cycle,
             maintenance=maintenance,
             compensation=self.planner.compensation_estimate,
+        )
+
+    def _publish_coordination(
+        self,
+        now: datetime,
+        tank: TankState,
+        risk_reasons: list[str],
+        power_request: tuple[float, str],
+    ) -> None:
+        """Send SolarSplit TankWise's data messages (only in a cooperative session)."""
+        coordination = self.coordination
+        if coordination.peer is None:
+            return
+        plan = self.planner.plan
+        temperature = tank.equivalent_temperature
+        cutoff = tank.cutoff_temperature
+        full = coordination_data.tank_full(temperature, cutoff)
+        quarter = timedelta(minutes=15)
+        coordination.publish(
+            MESSAGE_HEATER_NEED,
+            coordination_data.heater_need(
+                now,
+                plan,
+                temperature=temperature,
+                cutoff=cutoff,
+                floor_temperature=tank.useful_floor_temperature,
+                heat_capacity=self.tank_params_at(now).heat_capacity,
+            ),
+            every=quarter,
+            changed=coordination_data.heater_need_changed,
+        )
+        coordination.publish(
+            MESSAGE_CAPACITY_NOW,
+            coordination_data.capacity_now(
+                heater_power_w=tank.heater_power_w,
+                full=full,
+                off=self.planner.mode is Mode.OFF,
+                wanted_w=power_request[0],
+            ),
+            every=timedelta(seconds=60),
+            changed=coordination_data.capacity_changed,
+        )
+        coordination.publish(
+            MESSAGE_URGENCY,
+            coordination_data.urgency(plan, risk_reasons, power_request[1]),
+            every=quarter,
+        )
+        coordination.publish(
+            MESSAGE_SOLAR_VALUE,
+            coordination_data.solar_value(plan, cutoff=cutoff),
+            every=quarter,
+            changed=coordination_data.values_changed(0.005),
+        )
+        coordination.publish(
+            MESSAGE_GRID_HEATING_PLAN,
+            coordination_data.grid_heating_plan(plan),
+            every=quarter,
         )
 
     def _risk_reasons(self, at_risk: list[str]) -> list[str]:

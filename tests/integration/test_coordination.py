@@ -1,4 +1,4 @@
-"""Coordination with SolarSplit (phase 2 of docs/coordination-protocol.md).
+"""Coordination with SolarSplit (phases 2 and 3 of docs/coordination-protocol.md).
 
 SolarSplit is simulated: a loaded config entry of its domain and a peer that only
 talks through the ``energy_coordination`` events, as the real one does.
@@ -50,8 +50,10 @@ class FakeSolarSplit:
         cooperative: bool = True,
         versions: tuple[int, ...] = (1,),
         entities: tuple[str, ...] = ("number.diverter_limit", MODE_ENTITY),
+        capabilities: tuple[str, ...] = (),
     ) -> None:
         self.hass = hass
+        self.capabilities = capabilities
         self.cooperative = cooperative
         self.versions = versions
         self.entities = entities
@@ -91,7 +93,7 @@ class FakeSolarSplit:
             "hello",
             {
                 "versions": list(self.versions),
-                "capabilities": [],
+                "capabilities": list(self.capabilities),
                 "cooperative": self.cooperative,
                 "regulator_entities": list(self.entities),
                 "reply": reply,
@@ -108,6 +110,9 @@ class FakeSolarSplit:
 
     def bye(self) -> None:
         self._fire("bye", {})
+
+    def data(self, kind: str, payload: dict[str, Any]) -> None:
+        self._fire(kind, payload, to=None)
 
     def sent(self, kind: str) -> list[dict[str, Any]]:
         return [message for message in self.received if message["type"] == kind]
@@ -463,3 +468,196 @@ async def test_incompatible_issue_stays_while_solarsplit_is_there(
     peer.entry.mock_state(hass, ConfigEntryState.NOT_LOADED)
     await _tick(hass, freezer)
     assert _issues(hass) == set()
+
+
+# ----------------------------------------------------------------------
+# Phase 3: data messages
+# ----------------------------------------------------------------------
+
+TANKWISE_DATA = (
+    "heater_need",
+    "capacity_now",
+    "urgency",
+    "solar_value",
+    "grid_heating_plan",
+)
+ALL_DATA = (
+    *TANKWISE_DATA,
+    "solar_allocation",
+    "surplus_forecast",
+    "solar_state",
+    "power_margin",
+)
+RESERVED = "sensor.solarsplit_reserved_surplus"
+DAY = "2026-11-18"
+
+
+def _surplus_forecast(watts: float) -> dict[str, Any]:
+    """SolarSplit's forecast: ``watts`` reserved from 11:00 to 14:00, heater urgent."""
+    hours = {f"{DAY}T{hour:02d}:00:00+01:00": watts for hour in range(11, 14)}
+    return {
+        "hours": {key: {"expected_w": 3000.0, "reserved_w": 0.0} for key in hours},
+        "reserved_if_not_urgent": hours,
+    }
+
+
+async def test_hello_announces_the_data_messages(
+    hass: HomeAssistant, cooperative_entry: MockConfigEntry
+) -> None:
+    """TankWise implements every data message of version 1."""
+    peer = FakeSolarSplit(hass)
+    await _start(hass, cooperative_entry)
+    (hello,) = peer.sent("hello")
+    assert sorted(hello["payload"]["capabilities"]) == sorted(ALL_DATA)
+
+
+async def test_no_data_to_a_peer_that_did_not_announce_it(
+    hass: HomeAssistant,
+    cooperative_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """A SolarSplit of phase 2 announces nothing: TankWise sends it no data."""
+    freezer.move_to(NOW)
+    peer = FakeSolarSplit(hass)
+    await _setup_with_plan(hass, cooperative_entry)
+    for _ in range(3):
+        peer.heartbeat()
+        await _tick(hass, freezer)
+    assert _state(hass) == "cooperative"
+    assert not any(peer.sent(kind) for kind in TANKWISE_DATA)
+
+
+async def test_data_messages_sent_in_cooperative_mode(
+    hass: HomeAssistant,
+    cooperative_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Need, capacity, urgency, value of the sun and grid heating, to the peer."""
+    freezer.move_to(NOW)
+    peer = FakeSolarSplit(hass, capabilities=ALL_DATA)
+    await _setup_with_plan(hass, cooperative_entry)
+    peer.heartbeat()
+    await _tick(hass, freezer)
+    assert _state(hass) == "cooperative"
+    for kind in TANKWISE_DATA:
+        (message,) = peer.sent(kind)
+        assert message["to"] == PEER_ID
+        assert message["protocol"] == 1
+        assert message["entry_id"] == cooperative_entry.entry_id
+
+    need = peer.sent("heater_need")[0]["payload"]
+    assert set(need) == {
+        "energy_kwh",
+        "deadline",
+        "target_temperature",
+        "tank_temperature",
+        "full",
+    }
+    assert need["full"] is False
+    assert need["tank_temperature"] is not None
+    capacity = peer.sent("capacity_now")[0]["payload"]
+    assert capacity["max_w"] > 0
+    assert 0 <= capacity["wanted_w"] <= capacity["max_w"]
+    assert peer.sent("urgency")[0]["payload"]["level"] in ("none", "soon", "critical")
+    heating = peer.sent("grid_heating_plan")[0]["payload"]["slots"]
+    plan = cooperative_entry.runtime_data.planner.plan
+    assert len(heating) == len(plan.heatings())
+    assert all(slot["power_w"] > 0 for slot in heating)
+    values = peer.sent("solar_value")[0]["payload"]["hours"]
+    assert values and all(value >= 0 for value in values.values())
+
+    # Capacity goes with every heartbeat; the need only on change or every 15 min.
+    for _ in range(3):
+        peer.heartbeat()
+        await _tick(hass, freezer)
+    assert len(peer.sent("capacity_now")) == 4
+    assert len(peer.sent("heater_need")) == 1
+    for _ in range(12):
+        peer.heartbeat()
+        await _tick(hass, freezer)
+    assert len(peer.sent("heater_need")) == 2
+
+
+async def test_reserve_comes_through_the_protocol(
+    hass: HomeAssistant,
+    entry_options: dict[str, Any],
+    mock_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Cooperative: the reserve is SolarSplit's message; degraded: the sensor again."""
+    from custom_components.tankwise.const import CONF_RESERVED_SURPLUS_ENTITY
+
+    freezer.move_to(NOW)
+    hass.states.async_set(
+        RESERVED,
+        "500",
+        {"hours": {}, "hours_if_not_urgent": {f"{DAY}T12:00:00+01:00": 500.0}},
+    )
+    entry = _with_cooperative(
+        {**entry_options, CONF_RESERVED_SURPLUS_ENTITY: RESERVED}, mock_entry
+    )
+    peer = FakeSolarSplit(hass, capabilities=ALL_DATA)
+    await _setup_with_plan(hass, entry)
+    planner = entry.runtime_data.planner
+    # No message yet: the sensor stands in.
+    assert planner.reserve_source == "entity"
+    assert list(planner.reserved_surplus.values()) == [500.0]
+
+    peer.data("surplus_forecast", _surplus_forecast(1200.0))
+    peer.heartbeat()
+    await _tick(hass, freezer)
+    assert planner.reserve_source == "protocol"
+    assert sorted(planner.reserved_surplus.values()) == [1200.0] * 3
+    assert planner.plan_reason == "reserved_surplus"
+    attributes = hass.states.get(SENSOR).attributes
+    assert "surplus_forecast" in attributes["data_received"]
+
+    # SolarSplit goes silent: degraded, and TankWise goes on with what it has alone.
+    for _ in range(6):
+        await _tick(hass, freezer)
+    assert _state(hass) == "degraded"
+    assert planner.reserve_source == "entity"
+    assert list(planner.reserved_surplus.values()) == [500.0]
+    assert hass.states.get(SENSOR).attributes["data_received"] == {}
+
+
+async def test_data_from_another_entry_is_ignored(
+    hass: HomeAssistant,
+    cooperative_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Data from an entry that is not the peer of the session counts for nothing."""
+    freezer.move_to(NOW)
+    peer = FakeSolarSplit(hass, capabilities=ALL_DATA)
+    await _setup_with_plan(hass, cooperative_entry)
+    hass.bus.async_fire(
+        EVENT_COORDINATION,
+        {
+            "protocol": 1,
+            "type": "surplus_forecast",
+            "sender": "solarsplit",
+            "entry_id": "01KSOMEONEELSE00000000000",
+            "to": None,
+            "sent_at": "2026-11-18T09:00:00+00:00",
+            "payload": _surplus_forecast(1500.0),
+        },
+    )
+    peer.heartbeat()
+    await _tick(hass, freezer)
+    assert cooperative_entry.runtime_data.planner.reserved_surplus == {}
+    assert hass.states.get(SENSOR).attributes["data_received"] == {}
+
+
+async def test_no_data_and_no_reserve_from_the_protocol_when_proposed(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    """Cooperative mode off here: nothing is sent and SolarSplit's data is not used."""
+    freezer.move_to(NOW)
+    peer = FakeSolarSplit(hass, capabilities=ALL_DATA)
+    await _setup_with_plan(hass, mock_entry)
+    peer.data("surplus_forecast", _surplus_forecast(1200.0))
+    peer.heartbeat()
+    await _tick(hass, freezer)
+    assert _state(hass) == "proposed"
+    assert not any(peer.sent(kind) for kind in TANKWISE_DATA)
+    assert mock_entry.runtime_data.planner.reserved_surplus == {}
