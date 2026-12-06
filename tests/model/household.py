@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 from tankwise_model.demand import DemandModel
 from tankwise_model.tank import ConsumptionEvent
 
-TZ = ZoneInfo("Europe/Madrid")
+TZ = ZoneInfo("Europe/Berlin")
 MORNING_KWH = 1.4
 EVENING_KWH = 1.3
 SHOWER = timedelta(minutes=10)

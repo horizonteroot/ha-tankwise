@@ -113,7 +113,7 @@ async def _setup(
     temperature: str = "45.0",
     mode: Mode = Mode.AUTO,
 ) -> list[ServiceCall]:
-    await hass.config.async_set_time_zone("Europe/Madrid")
+    await hass.config.async_set_time_zone("Europe/Berlin")
     set_input_states(hass, temperature=temperature)
     hass.states.async_set(PRICE, "0.20", buy)
     hass.states.async_set(INJECTION, "0.05", injection)
@@ -144,7 +144,7 @@ async def test_forecast_entries_are_listed_and_summed(
 ) -> None:
     entries = await async_forecast_entries(hass)
     assert [entry_id for entry_id, _label in entries] == forecast_entries
-    tz = dt_util.get_time_zone("Europe/Madrid")
+    tz = dt_util.get_time_zone("Europe/Berlin")
     total = await async_hourly_forecast(hass, forecast_entries, tz)
     assert total is not None
     noon = datetime(2026, 11, 18, 12, tzinfo=tz)
@@ -231,7 +231,7 @@ def _fill_month(
     tracker: CompensationTracker, *, export_kwh: float, now: datetime
 ) -> None:
     """The month so far: 0.4 kWh/h imported at 0.20, ``export_kwh`` in the sun."""
-    tz = dt_util.get_time_zone("Europe/Madrid")
+    tz = dt_util.get_time_zone("Europe/Berlin")
     hour = datetime(2026, 11, 1, tzinfo=tz)
     while hour < now - timedelta(hours=1):
         sunny = 10 <= hour.hour < 16

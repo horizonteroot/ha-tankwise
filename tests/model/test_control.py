@@ -18,7 +18,7 @@ from tankwise_model.control import (
     heating_time,
 )
 
-TZ = ZoneInfo("Europe/Madrid")
+TZ = ZoneInfo("Europe/Berlin")
 T0 = datetime(2026, 11, 18, 14, 0, tzinfo=TZ)
 MARGIN = timedelta(minutes=2)
 CAPACITY = 100 * 0.001163

@@ -28,7 +28,7 @@ NOW = datetime(2026, 11, 30, 12, 0, tzinfo=dt_util.UTC)
 
 
 async def _setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
-    await hass.config.async_set_time_zone("Europe/Madrid")
+    await hass.config.async_set_time_zone("Europe/Berlin")
     set_input_states(hass, temperature="60.0")
     hass.states.async_set(OCCUPANCY, "on")
     hass.states.async_set(METER, "1000", {"unit_of_measurement": "L"})
@@ -64,7 +64,7 @@ async def test_invalidate_flow_data(
     [result] = response["results"]
     assert result["config_entry_id"] == mock_entry.entry_id
     assert result["days_forgotten"] == ["2026-11-28", "2026-11-29"]
-    zone = dt_util.get_time_zone("Europe/Madrid")
+    zone = dt_util.get_time_zone("Europe/Berlin")
     start = datetime(2026, 11, 28, 22, 0, tzinfo=zone)
     end = datetime(2026, 11, 29, 14, 22, tzinfo=zone)
     assert coordinator.model.meter_invalid == [(start, end)]

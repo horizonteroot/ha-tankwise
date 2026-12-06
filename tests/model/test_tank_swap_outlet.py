@@ -32,7 +32,7 @@ from tankwise_model.water import PLACEMENT_CISTERN, PLACEMENT_PIPE, MainsSensor
 
 from .simulator import PARAMS as SIM_PARAMS, TankSimulator, calibrate_outlet
 
-TZ = ZoneInfo("Europe/Madrid")
+TZ = ZoneInfo("Europe/Berlin")
 MAINS = 13.4
 C = WATER_HEAT_CAPACITY_KWH_PER_L_K
 PARAMS = TankParams(mains_temperature=MAINS, cutoff_temperature=68.0)

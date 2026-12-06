@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from tankwise_model.boost import Boost, BoostEnd
 
-T0 = datetime(2026, 11, 18, 20, 0, tzinfo=ZoneInfo("Europe/Madrid"))
+T0 = datetime(2026, 11, 18, 20, 0, tzinfo=ZoneInfo("Europe/Berlin"))
 
 
 def test_end_reasons() -> None:

@@ -26,7 +26,7 @@ from tankwise_model.replay import (
 )
 from tankwise_model.tank import TankModel, TankParams, TankSample
 
-TZ = ZoneInfo("Europe/Madrid")
+TZ = ZoneInfo("Europe/Berlin")
 TOP = TankParams(mains_temperature=13.4, cutoff_temperature=68.5)
 SHEATH = replace(TOP, probe_at_top=False)
 

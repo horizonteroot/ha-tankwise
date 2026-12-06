@@ -95,7 +95,7 @@ async def _setup(
     history: int = 0,
     options: dict[str, Any] | None = None,
 ) -> None:
-    await hass.config.async_set_time_zone("Europe/Madrid")
+    await hass.config.async_set_time_zone("Europe/Berlin")
     set_input_states(hass, temperature="60.0")
     hass.states.async_set(OCCUPANCY, "on")
     entry.add_to_hass(hass)

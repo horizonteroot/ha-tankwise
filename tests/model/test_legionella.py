@@ -11,7 +11,7 @@ from tankwise_model.legionella import (
     target_temperature,
 )
 
-TZ = ZoneInfo("Europe/Madrid")
+TZ = ZoneInfo("Europe/Berlin")
 T0 = datetime(2026, 11, 18, 12, 0, tzinfo=TZ)
 
 

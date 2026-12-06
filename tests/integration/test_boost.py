@@ -47,7 +47,7 @@ async def _setup(
     mode: Mode = Mode.SHADOW,
     temperature: str = "40.0",
 ) -> list[ServiceCall]:
-    await hass.config.async_set_time_zone("Europe/Madrid")
+    await hass.config.async_set_time_zone("Europe/Berlin")
     set_input_states(hass, temperature=temperature)
     hass.states.async_set(PRICE, "0.20", {"unit_of_measurement": "€/kWh"})
     entry.add_to_hass(hass)
@@ -233,7 +233,7 @@ async def test_boost_and_the_demand_profile(
         mock_entry,
         options={**mock_entry.options, CONF_BOOST_AS_SHORTAGE: as_shortage},
     )
-    await hass.config.async_set_time_zone("Europe/Madrid")
+    await hass.config.async_set_time_zone("Europe/Berlin")
     set_input_states(hass, temperature="40.0")
     assert await hass.config_entries.async_setup(mock_entry.entry_id)
     await hass.async_block_till_done()

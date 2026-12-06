@@ -18,7 +18,7 @@ from tankwise_model.tank import (
     TankSample,
 )
 
-TZ = ZoneInfo("Europe/Madrid")
+TZ = ZoneInfo("Europe/Berlin")
 PARAMS = TankParams(mains_temperature=14.0, cutoff_temperature=47.0)
 
 # (local time "HH:MM:SS", "power" | "regulator", value)

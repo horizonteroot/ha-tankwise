@@ -25,7 +25,7 @@ from tankwise_model.tank import TankModel
 from .simulator import PARAMS, TankSimulator, feed
 from .test_optimizer import _input
 
-TZ = ZoneInfo("Europe/Madrid")
+TZ = ZoneInfo("Europe/Berlin")
 TWO = [63.942133632884286, 64.21865461090147]
 CONFIGURED = replace(PARAMS, cutoff_temperature=68.0)
 
@@ -82,7 +82,7 @@ def test_plan_never_predicts_beyond_the_cutoff() -> None:
 # The sample is the probe at the cut-off, not three minutes later
 # ---------------------------------------------------------------------------
 
-# 29-11-2026 11:15-11:45 (Europe/Madrid): the thermostat cut at 11:36:23 with
+# 29-11-2026 11:15-11:45 (local time): the thermostat cut at 11:36:23 with
 # the regulator at 100 %; the probe in the sheath kept rising to 64.75 °C
 # for a minute, then fell. The sample learned live was 63.94 °C.
 _PROBE = [

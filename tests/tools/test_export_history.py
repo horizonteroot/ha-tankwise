@@ -52,7 +52,7 @@ class FakeHomeAssistant:
         parsed = urllib.parse.urlparse(request.full_url)
         query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
         if parsed.path == "/api/config":
-            body: Any = {"time_zone": "Europe/Madrid"}
+            body: Any = {"time_zone": "Europe/Berlin"}
         elif parsed.path.startswith("/api/states/"):
             body = {"attributes": {"unit_of_measurement": "°C"}}
         else:
@@ -128,7 +128,7 @@ def test_export_writes_one_csv_per_role_and_a_manifest(
     }
 
     manifest = json.loads((tmp_path / "manifest.json").read_text())
-    assert manifest["time_zone"] == "Europe/Madrid"
+    assert manifest["time_zone"] == "Europe/Berlin"
     assert manifest["roles"]["temperature"] == {
         "entity_id": "sensor.tank",
         "unit": "°C",

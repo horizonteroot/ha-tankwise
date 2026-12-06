@@ -19,7 +19,7 @@ AVAILABLE = "sensor.tankwise_available_liters"
 
 
 async def _setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
-    await hass.config.async_set_time_zone("Europe/Madrid")
+    await hass.config.async_set_time_zone("Europe/Berlin")
     set_input_states(hass, temperature="56.9")
     hass.states.async_set(METER, "1000", {"unit_of_measurement": "L"})
     entry.add_to_hass(hass)

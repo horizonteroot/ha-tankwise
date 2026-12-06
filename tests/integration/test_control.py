@@ -96,7 +96,7 @@ async def _setup(
     prices: bool = True,
     mode: Mode = Mode.AUTO,
 ) -> None:
-    await hass.config.async_set_time_zone("Europe/Madrid")
+    await hass.config.async_set_time_zone("Europe/Berlin")
     set_input_states(hass, temperature=temperature)
     if prices:
         hass.states.async_set(PRICE, "0.20", _prices(0.20, (14, 15), 0.08))

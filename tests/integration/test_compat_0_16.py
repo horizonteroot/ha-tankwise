@@ -105,7 +105,7 @@ def _options() -> dict[str, Any]:
 
 
 async def _start(hass: HomeAssistant, entry: MockConfigEntry) -> None:
-    await hass.config.async_set_time_zone("Europe/Madrid")
+    await hass.config.async_set_time_zone("Europe/Berlin")
     set_input_states(hass, temperature="58.0")
     set_optional_states(hass)
     entry.add_to_hass(hass)

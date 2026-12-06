@@ -1,7 +1,7 @@
 {
   "start": "2026-11-28",
   "end": "2026-12-01",
-  "time_zone": "Europe/Madrid",
+  "time_zone": "Europe/Berlin",
   "exported": "2026-12-01T20:15:50+00:00",
   "roles": {
     "temperature": {

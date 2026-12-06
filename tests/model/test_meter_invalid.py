@@ -21,7 +21,7 @@ from tankwise_model.replay import (
 )
 from tankwise_model.tank import ConsumptionEvent, TankModel, TankParams, TankSample
 
-TZ = ZoneInfo("Europe/Madrid")
+TZ = ZoneInfo("Europe/Berlin")
 START = datetime(2026, 11, 28, 20, 0, tzinfo=TZ)
 PARAMS = TankParams(mains_temperature=13.4, cutoff_temperature=68.0)
 SHEATH = TankParams(

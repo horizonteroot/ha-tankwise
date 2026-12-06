@@ -10,7 +10,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from tankwise_model.optimizer import Block, PlanInput, optimise
 
-TZ = ZoneInfo("Europe/Madrid")
+TZ = ZoneInfo("Europe/Berlin")
 START = datetime(2026, 11, 23, 0, 0, tzinfo=TZ)  # a Monday, 00:00
 SLOTS = 96  # 24 hours
 

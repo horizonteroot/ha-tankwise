@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from tankwise_model.prices import SlotPrices, parse_hourly_prices, slot_prices
 
-TZ = ZoneInfo("Europe/Madrid")
+TZ = ZoneInfo("Europe/Berlin")
 TODAY = date(2026, 11, 20)
 
 

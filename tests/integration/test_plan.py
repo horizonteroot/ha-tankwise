@@ -71,7 +71,7 @@ def entry_options() -> dict[str, Any]:
 async def _setup(
     hass: HomeAssistant, entry: MockConfigEntry, temperature: str = "45.0"
 ) -> None:
-    await hass.config.async_set_time_zone("Europe/Madrid")
+    await hass.config.async_set_time_zone("Europe/Berlin")
     set_input_states(hass, temperature=temperature)
     hass.states.async_set(PRICE, "0.20", _prices(0.20, (14, 15), 0.08))
     hass.states.async_set(INJECTION, "0.05", _prices(0.05, (), 0.05))

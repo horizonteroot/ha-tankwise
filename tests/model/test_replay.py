@@ -19,7 +19,7 @@ from tankwise_model.tank import TankModel, TankParams
 
 from .simulator import PARAMS, TankSimulator, drive
 
-TZ = ZoneInfo("Europe/Madrid")
+TZ = ZoneInfo("Europe/Berlin")
 
 
 def _at(hhmmss: str, day: int = 15) -> datetime:

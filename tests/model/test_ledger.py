@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from tankwise_model.ledger import Ledger
 
-TZ = ZoneInfo("Europe/Madrid")
+TZ = ZoneInfo("Europe/Berlin")
 T0 = datetime(2026, 11, 30, 22, 0, tzinfo=TZ)
 
 

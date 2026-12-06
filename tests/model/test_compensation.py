@@ -12,7 +12,7 @@ from tankwise_model.compensation import (
     free_surplus_values,
 )
 
-TZ = ZoneInfo("Europe/Madrid")
+TZ = ZoneInfo("Europe/Berlin")
 UTC = ZoneInfo("UTC")
 BUY = 0.20  # €/kWh
 INJECTION = 0.10  # €/kWh

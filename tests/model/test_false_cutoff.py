@@ -38,7 +38,7 @@ from tankwise_model.tank import (
     TankSample,
 )
 
-TZ = ZoneInfo("Europe/Madrid")
+TZ = ZoneInfo("Europe/Berlin")
 PARAMS = TankParams(mains_temperature=13.5, cutoff_temperature=68.0)
 UNAVAILABLE = None
 

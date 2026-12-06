@@ -36,7 +36,7 @@ from tankwise_model.tank import (
 from .layered import LayeredTank
 from .simulator import PARAMS as SIM_PARAMS, TankSimulator, drive
 
-TZ = ZoneInfo("Europe/Madrid")
+TZ = ZoneInfo("Europe/Berlin")
 MAINS = 13.4
 PARAMS = TankParams(mains_temperature=MAINS, cutoff_temperature=68.0)
 TOTAL_AT_START = 351890.0

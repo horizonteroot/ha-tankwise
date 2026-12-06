@@ -25,7 +25,7 @@ from tankwise_model.tank import (
     TankSample,
 )
 
-TZ = ZoneInfo("Europe/Madrid")
+TZ = ZoneInfo("Europe/Berlin")
 NOW = datetime(2026, 11, 23, 20, 45, tzinfo=TZ)
 PARAMS = TankParams(
     volume_l=100,

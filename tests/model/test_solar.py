@@ -16,7 +16,7 @@ from tankwise_model.solar import (
     sum_forecasts,
 )
 
-TZ = ZoneInfo("Europe/Madrid")
+TZ = ZoneInfo("Europe/Berlin")
 
 
 def _at(hour: int, minute: int = 0, day: int = 18) -> datetime:
@@ -142,7 +142,7 @@ def test_missing_days_repeat_the_last_forecast_day() -> None:
 
 def test_reserved_surplus_from_solarsplit() -> None:
     """The W SolarSplit reserves per hour, as if the heater were not urgent."""
-    noon = datetime(2026, 12, 3, 12, 0, tzinfo=ZoneInfo("Europe/Madrid"))
+    noon = datetime(2026, 12, 3, 12, 0, tzinfo=ZoneInfo("Europe/Berlin"))
     attributes = {
         "hours": {},  # the heater is urgent: nothing reserved now
         "hours_if_not_urgent": {
