@@ -10,6 +10,7 @@ from tankwise_model.control import (
     Action,
     ControlInput,
     Controller,
+    CutHold,
     DegradedTarget,
     Due,
     Order,
@@ -159,25 +160,52 @@ def test_mode_without_action_gives_the_regulator_back() -> None:
     assert _orders(controller, _input(2, active=False, manual=True)) == []
 
 
-def test_regulator_lost_while_heating_cuts_the_heater_switch() -> None:
-    controller = Controller()
+CUT = "context-of-the-cut"
+OTHER = "context-of-something-else"
+LOST = {"plan_heat": True, "manual": None, "power": 1500}
+# The switch as TankWise's cut left it.
+OPEN = {"heater_switch": False, "heater_switch_context": CUT}
+
+
+def _cut(controller: Controller, *, confirm: bool = True) -> None:
+    """TankWise heats, the regulator is lost and the heater switch is cut."""
     _orders(controller, _input(0, plan_heat=True))
-    lost = {"plan_heat": True, "manual": None, "power": 1500}
-    assert _orders(controller, _input(1, **lost)) == []
-    assert _orders(controller, _input(2, **lost)) == []
-    assert _orders(controller, _input(3, **lost)) == [
+    assert _orders(controller, _input(1, **LOST)) == []
+    assert _orders(controller, _input(2, **LOST)) == []
+    assert _orders(controller, _input(3, **LOST)) == [
         Order(Action.HEATER_OFF, Reason.REGULATOR_LOST)
     ]
-    assert controller.heater_cut
-    assert _orders(controller, _input(4, **lost)) == []
+    controller.cut_ordered(CUT)
+    if confirm:
+        assert controller.on_heater_switch(False, CUT)
+
+
+def test_regulator_lost_while_heating_cuts_the_heater_switch() -> None:
+    controller = Controller()
+    _cut(controller, confirm=False)
+    # The cut is TankWise's own once the switch goes off with its context.
+    assert not controller.heater_cut
+    assert controller.on_heater_switch(False, CUT)
+    assert controller.heater_cut and controller.cut_context == CUT
+    assert controller.cuts == [T0 + timedelta(minutes=3)]
+    decision = controller.step(_input(4, **LOST, **OPEN))
+    assert decision.orders == []
+    assert not decision.heater_switch_off and decision.heater_open is None
     # Back: automatic first, then the heater switch.
-    assert _orders(
-        controller, _input(10, manual=True, heater_switch=False, plan_heat=True)
-    ) == [
+    assert _orders(controller, _input(10, manual=True, plan_heat=True, **OPEN)) == [
         Order(Action.MANUAL_OFF, Reason.REGULATOR_BACK),
         Order(Action.HEATER_ON, Reason.REGULATOR_BACK),
     ]
-    assert not controller.heater_cut
+    assert not controller.heater_cut and controller.cut_context is None
+
+
+def test_the_cut_is_ordered_again_while_the_switch_stays_on() -> None:
+    controller = Controller()
+    _cut(controller, confirm=False)
+    assert _orders(controller, _input(4, **LOST)) == [
+        Order(Action.HEATER_OFF, Reason.REGULATOR_LOST)
+    ]
+    assert not controller.heater_cut and controller.cuts == []
 
 
 def test_regulator_lost_at_rest_is_not_cut_unless_it_heats() -> None:
@@ -190,16 +218,181 @@ def test_regulator_lost_at_rest_is_not_cut_unless_it_heats() -> None:
     ]
 
 
-def test_heater_cut_survives_a_restart() -> None:
+def test_no_cut_in_a_mode_that_does_not_act() -> None:
+    controller = Controller()
+    _orders(controller, _input(0, plan_heat=True, manual=True, power=1500))
+    for minute in range(1, 10):
+        lost = _input(minute, active=False, manual=None, power=1500)
+        assert _orders(controller, lost) == []
+    assert not controller.heater_cut
+
+
+def test_a_switch_already_open_is_not_cut_nor_marked() -> None:
+    """Something else opened the switch within the margin."""
     controller = Controller()
     _orders(controller, _input(0, plan_heat=True))
-    _orders(controller, _input(1, plan_heat=True, manual=None))
-    _orders(controller, _input(4, plan_heat=True, manual=None))
-    restored = Controller.from_dict(controller.as_dict())
-    assert restored.heater_cut and restored.cuts == controller.cuts
-    assert _orders(restored, _input(10, heater_switch=False)) == [
+    assert _orders(controller, _input(1, **LOST)) == []
+    assert not controller.on_heater_switch(False, OTHER)
+    foreign = {"heater_switch": False, "heater_switch_context": OTHER}
+    for minute in (2, 3, 4):
+        decision = controller.step(_input(minute, **{**LOST, **foreign}))
+        assert decision.orders == []
+        assert decision.heater_switch_off and decision.heater_open is None
+    assert not controller.heater_cut and controller.cuts == []
+    # The regulator is back: the switch is left open.
+    decision = controller.step(_input(10, **foreign))
+    assert decision.orders == [] and decision.heater_switch_off
+
+
+def test_a_switch_opened_by_something_else_after_the_order_is_not_marked() -> None:
+    controller = Controller()
+    _cut(controller, confirm=False)
+    assert not controller.on_heater_switch(False, OTHER)
+    assert not controller.heater_cut
+    # TankWise's own state change, if it came later, would not count either.
+    assert not controller.on_heater_switch(None, CUT)
+    foreign = {"heater_switch": False, "heater_switch_context": OTHER}
+    decision = controller.step(_input(10, **foreign))
+    assert decision.orders == [] and decision.heater_switch_off
+
+
+def test_a_change_by_something_else_after_the_cut_ends_the_mark() -> None:
+    controller = Controller()
+    _cut(controller)
+    # Unavailable and off again, e.g. the relay restarted: not TankWise's.
+    assert controller.on_heater_switch(None, OTHER)
+    assert not controller.heater_cut
+    assert controller.cut_released is CutHold.TOUCHED
+    assert not controller.on_heater_switch(False, "one-more")
+    foreign = {"heater_switch": False, "heater_switch_context": "one-more"}
+    decision = controller.step(_input(10, manual=True, **foreign))
+    assert Order(Action.HEATER_ON, Reason.REGULATOR_BACK) not in decision.orders
+    assert decision.heater_open is CutHold.TOUCHED
+    assert not decision.heater_switch_off
+    # Reported until somebody closes the switch.
+    assert controller.on_heater_switch(True, OTHER)
+    decision = controller.step(_input(11))
+    assert decision.heater_open is None and controller.cut_released is None
+
+
+def test_an_order_by_something_else_after_the_cut_ends_the_mark() -> None:
+    """Off ordered on a switch already off: no state change, but not ours."""
+    controller = Controller()
+    _cut(controller)
+    assert not controller.on_heater_switch_order(CUT)  # TankWise's own order
+    assert controller.heater_cut
+    assert controller.on_heater_switch_order(OTHER)
+    assert not controller.heater_cut
+    decision = controller.step(_input(10, **OPEN))
+    assert decision.orders == [] and decision.heater_open is CutHold.TOUCHED
+
+
+def test_the_cut_is_not_closed_if_its_last_change_is_not_the_cut() -> None:
+    controller = Controller()
+    _cut(controller)
+    restarted = {"heater_switch": False, "heater_switch_context": "after-restart"}
+    decision = controller.step(_input(10, manual=True, **restarted))
+    assert decision.orders == [Order(Action.MANUAL_OFF, Reason.REGULATOR_BACK)]
+    assert decision.heater_open is CutHold.CONTEXT
+    assert not controller.heater_cut
+    # Given up for good, also when the context is the cut's again.
+    assert _orders(controller, _input(11, **OPEN)) == []
+
+
+def test_the_cut_waits_for_the_probe_and_the_safety_maximum() -> None:
+    controller = Controller()
+    _cut(controller)
+    decision = controller.step(_input(10, temperature=None, **OPEN))
+    assert decision.orders == [] and decision.heater_open is CutHold.PROBE
+    decision = controller.step(_input(11, temperature=72.0, **OPEN))
+    assert decision.orders == [] and decision.heater_open is CutHold.TOO_HOT
+    assert controller.heater_cut
+    decision = controller.step(_input(12, temperature=71.9, **OPEN))
+    assert decision.orders == [Order(Action.HEATER_ON, Reason.REGULATOR_BACK)]
+    assert decision.heater_open is None
+
+
+def test_safety_cut_on_ends_the_mark_and_blocks_the_manual_mode() -> None:
+    controller = Controller()
+    _cut(controller)
+    decision = controller.step(_input(10, safety_cut=True, **OPEN))
+    assert decision.orders == [] and decision.heater_open is CutHold.SAFETY_CUT
+    assert not controller.heater_cut
+    # Off again: the cut is no longer TankWise's and stays open.
+    decision = controller.step(_input(11, plan_heat=True, **OPEN))
+    assert Order(Action.HEATER_ON, Reason.REGULATOR_BACK) not in decision.orders
+    assert decision.heater_open is CutHold.SAFETY_CUT
+
+    controller = Controller()
+    assert _orders(controller, _input(0, plan_heat=True, safety_cut=True)) == []
+    assert _orders(controller, _input(1, plan_heat=True, safety_cut=None)) == []
+    boost = _input(2, plan_heat=True, boost=True, safety_cut=True)
+    assert _orders(controller, boost) == []
+    assert _orders(controller, _input(3, plan_heat=True)) == ON
+    # It goes on while heating: back to automatic.
+    heating = {"plan_heat": True, "manual": True, "power": 1500}
+    assert _orders(controller, _input(4, safety_cut=True, **heating)) == [
+        Order(Action.MANUAL_OFF, Reason.PLAN_DONE)
+    ]
+
+
+def test_safety_cut_event_ends_the_mark() -> None:
+    controller = Controller()
+    assert not controller.on_safety_cut()
+    _cut(controller)
+    assert controller.on_safety_cut()
+    assert not controller.heater_cut
+    assert controller.cut_released is CutHold.SAFETY_CUT
+
+
+def test_safety_cut_unknown_keeps_the_mark_but_does_not_close() -> None:
+    controller = Controller()
+    _cut(controller)
+    decision = controller.step(_input(10, safety_cut=None, **OPEN))
+    assert decision.orders == []
+    assert decision.heater_open is CutHold.SAFETY_UNKNOWN
+    assert controller.heater_cut
+    assert _orders(controller, _input(11, **OPEN)) == [
         Order(Action.HEATER_ON, Reason.REGULATOR_BACK)
     ]
+
+
+def test_own_cut_is_closed_in_a_mode_that_does_not_act() -> None:
+    """Shadow or off when the regulator returns: TankWise gives back its cut."""
+    controller = Controller()
+    _cut(controller)
+    assert _orders(controller, _input(10, active=False, manual=True, **OPEN)) == [
+        Order(Action.MANUAL_OFF, Reason.REGULATOR_BACK),
+        Order(Action.HEATER_ON, Reason.REGULATOR_BACK),
+    ]
+    # Not one that something else touched.
+    controller = Controller()
+    _cut(controller)
+    controller.on_heater_switch_order(OTHER)
+    decision = controller.step(_input(10, active=False, **OPEN))
+    assert decision.orders == [] and decision.heater_open is CutHold.TOUCHED
+
+
+def test_heater_cut_survives_a_restart() -> None:
+    controller = Controller()
+    _cut(controller)
+    restored = Controller.from_dict(controller.as_dict())
+    assert restored.heater_cut and restored.cut_context == CUT
+    assert restored.cuts == controller.cuts
+    assert _orders(restored, _input(10, **OPEN)) == [
+        Order(Action.HEATER_ON, Reason.REGULATOR_BACK)
+    ]
+    controller.on_heater_switch_order(OTHER)
+    restored = Controller.from_dict(controller.as_dict())
+    assert not restored.heater_cut and restored.cut_released is CutHold.TOUCHED
+
+
+def test_a_cut_stored_without_its_context_is_not_closed() -> None:
+    """A cut stored by a version that did not keep the context."""
+    restored = Controller.from_dict({"heater_cut": True, "cuts": []})
+    assert not restored.heater_cut and restored.cut_released is CutHold.CONTEXT
+    decision = restored.step(_input(10, heater_switch=False))
+    assert decision.orders == [] and decision.heater_open is CutHold.CONTEXT
 
 
 def test_repeated_cuts() -> None:

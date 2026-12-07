@@ -150,6 +150,7 @@
               "profile_mode": "Agrupar los días del perfil de uso",
               "profile_days": "Días de cada tipo en el perfil de uso",
               "regulator_margin": "Minutos antes de cortar el interruptor del termo",
+              "safety_cut_entity": "Entidad de corte de seguridad",
               "cutoff_calibration_days": "Días entre calibraciones del corte del termostato",
               "probe_volume_below": "Volumen bajo la sonda",
               "billing_day": "Día de inicio del periodo de facturación",
@@ -162,7 +163,8 @@
               "rated_power": "Después se aprende del sensor de potencia.",
               "cutoff_temperature": "Después se aprende de los cortes detectados.",
               "profile_days": "Más días dan una previsión más estable cuando el uso cambia de un día a otro; menos días se adaptan antes.",
-              "regulator_margin": "Si el regulador sigue sin estar disponible este tiempo mientras TankWise lo tiene en manual (o la resistencia calienta fuera del plan), se abre el interruptor del termo como último recurso. Se vuelve a cerrar cuando el regulador vuelve.",
+              "regulator_margin": "Si el regulador sigue sin estar disponible este tiempo mientras TankWise lo tiene en manual (o la resistencia calienta fuera del plan), se abre el interruptor del termo como último recurso. Cuando el regulador vuelve se cierra de nuevo, pero solo si lo abrió TankWise y nada más lo ha tocado desde entonces.",
+              "safety_cut_entity": "Opcional. Un sensor binario, un ayudante o un interruptor que tu automatización de seguridad pone en on cuando corta la alimentación del termo. Mientras esté en on, sea desconocida o no esté disponible, TankWise nunca cierra el interruptor del termo ni pone el regulador en manual; cuando se pone en on, un corte hecho por TankWise deja de ser suyo y tampoco se cierra.",
               "cutoff_calibration_days": "Si no se ha visto un corte del termostato en estos días, la siguiente carga completa del plan sigue calentando (también de la red) hasta que corte el termostato, para volver a aprender el corte. 0: nunca.",
               "probe_volume_below": "Con la sonda en la vaina del termostato: parte del depósito que queda por debajo, que el agua fría llena antes de llegar a la sonda (aproximadamente los litros extraídos tras un llenado antes de que la sonda empiece a bajar). La temperatura media nunca se considera menor que esa parte a la temperatura de red y el resto a la de la sonda.",
               "billing_day": "Día del mes en que empieza el periodo de facturación de la luz (1: el mes natural). El tope de compensación automático suma la compensación y el término de energía desde ese día.",
@@ -1110,7 +1112,11 @@
     },
     "heater_switch_off": {
       "title": "El interruptor del termo de {name} está apagado",
-      "description": "TankWise no puede calentar el agua mientras el interruptor de alimentación del termo esté apagado, y no lo enciende por su cuenta. Vuelve a encenderlo si no fue a propósito."
+      "description": "TankWise no puede calentar el agua mientras el interruptor de alimentación del termo esté apagado, y nunca enciende un interruptor que no haya apagado él. Vuelve a encenderlo si no fue a propósito."
+    },
+    "heater_cut_open": {
+      "title": "El interruptor del termo de {name} sigue apagado",
+      "description": "TankWise abrió el interruptor del termo como último recurso y no lo vuelve a cerrar: {reason}.\n\nTankWise nunca cierra un interruptor que haya podido abrir otra cosa (por ejemplo, una automatización de seguridad). Comprueba por qué está apagado y enciéndelo tú cuando sea seguro."
     },
     "regulator_lost": {
       "title": "El regulador de {name} se desconecta a menudo",

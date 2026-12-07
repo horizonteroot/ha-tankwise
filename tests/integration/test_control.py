@@ -281,8 +281,15 @@ async def test_regulator_lost_while_heating(
     assert "regulator_unavailable" in at_risk.attributes["reasons"]
     assert events and "regulator_unavailable" in events[-1].data["new_reasons"]
 
+    # The switch goes off with the context of TankWise's order: its own cut.
+    cut = next(
+        call for call in switch_calls[1] if call.data["entity_id"] == HEATER_SWITCH
+    )
+    hass.states.async_set(HEATER_SWITCH, "off", context=cut.context)
+    await hass.async_block_till_done()
+    assert mock_entry.runtime_data.controller.state.heater_cut
+
     # The regulator is back: automatic, then the heater switch again.
-    hass.states.async_set(HEATER_SWITCH, "off")
     hass.states.async_set(MANUAL, "on")
     await _minute(hass, mock_entry, freezer)
     orders = _orders(switch_calls)
@@ -290,10 +297,8 @@ async def test_regulator_lost_while_heating(
     assert (HEATER_SWITCH, "turn_on") in orders
     assert "The regulator is back" in caplog.text
     issues = ir.async_get(hass)
-    assert (
-        issues.async_get_issue(DOMAIN, f"heater_switch_off_{mock_entry.entry_id}")
-        is None
-    )
+    for kind in ("heater_switch_off", "heater_cut_open"):
+        assert issues.async_get_issue(DOMAIN, f"{kind}_{mock_entry.entry_id}") is None
 
 
 async def test_heater_switch_off_creates_a_repair_issue(

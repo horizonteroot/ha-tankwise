@@ -141,6 +141,8 @@ water region; everything TankWise learns by itself is folded under
 | *Advanced:* group days of the usage profile | Workdays and weekends/holidays |
 | *Advanced:* days of each type in the usage profile | 16 |
 | *Advanced:* rescue margin (shower litres a rescue recharge adds over the draws it covers) | 5 L |
+| *Advanced:* minutes before cutting the heater switch (see [Control and safeties](#control-and-safeties)) | 2 min |
+| *Advanced:* safety cut entity (see [The heater switch](#the-heater-switch)) | None |
 
 **Settings (number entities)**
 
@@ -287,8 +289,9 @@ respected until the next change; the safeties still apply to it.
 | No power for 3 minutes in manual mode | Thermostat cut-off: back to automatic, same pause |
 | More than 2 hours in a row in manual mode | Back to automatic for 15 minutes |
 | Probe unavailable or not updated for 10 minutes | Back to automatic, degraded mode, no grid heating |
-| Regulator unavailable beyond a margin (2 minutes, advanced option) while TankWise has it in manual mode, or while the element heats outside the plan | The heater switch is opened as a last resort; when the regulator returns it is set to automatic and the heater switch is closed again. A repair issue appears if this happens three times in a week |
-| Heater switch off (not by TankWise) | No action; repair issue |
+| Regulator unavailable beyond a margin (2 minutes, advanced option) while TankWise has it in manual mode, or while the element heats outside the plan | The heater switch is opened as a last resort; when the regulator returns it is set to automatic and the heater switch is closed again, but only a cut that TankWise made itself and nothing touched since (see [The heater switch](#the-heater-switch)). A repair issue appears if this happens three times in a week |
+| Heater switch off (not by TankWise) | No action, ever; repair issue |
+| Safety cut entity (advanced option) on, unknown or unavailable | The heater switch is never closed and the manual mode is never switched on (back to automatic if TankWise had it in manual mode); a boost ends |
 | Other enabled automations switch the regulator manual mode, its output or the heater switch | Repair issue listing them (they would fight the controller), except the [safety automations](#conflicting-automations) |
 | Mode changed to shadow or off | The regulator is given back in automatic if TankWise had it in manual mode |
 
@@ -299,6 +302,55 @@ the learned thermostat cut-off), starting as early as the learned power
 requires. Only when there are no active appointments it uses two fixed
 windows: up to 50 °C between 04:00 and 06:15 and up to the thermostat
 cut-off between 15:00 and 16:00. The safeties are the same.
+
+### The heater switch
+
+TankWise opens the heater switch in one case only: in a mode that acts (or
+during a boost), when the regulator has been unavailable for the whole margin
+and either TankWise had it in manual mode or the element is heating outside
+the plan. It never does in shadow or off. The order is repeated every minute
+while the switch stays on.
+
+**TankWise never closes a switch that it did not open itself.** Something
+else may have opened it for a reason TankWise cannot see, for example your
+own safety automation that cuts the water heater's supply. When in doubt the
+switch stays open and a repair issue says why: a cold tank with a notice is
+better than switching a safety cut back on.
+
+- The cut is TankWise's own only if the switch was on when TankWise ordered
+  it off and then went off with the context of that order. A switch that was
+  already off, or that something else switched off meanwhile, is not
+  TankWise's: it is left alone and the *water heater switch is off* repair
+  issue appears.
+- After its own cut, anything else that touches the switch makes the cut
+  somebody else's for good: a state change with another context (also the
+  switch becoming unavailable), or an order to switch it on, off or toggle it
+  from an automation, a script or the interface, even when the switch is
+  already off and its state does not change. An order aimed at an area, a
+  device, a label or every entity counts too.
+- When the regulator comes back, TankWise sets it to automatic and closes
+  the switch only if all of this holds: the cut is still its own, the last
+  change of the switch is that cut, the switch is still off, the probe is
+  available and below the safety maximum, and the safety cut entity is off.
+  If the probe or the safety cut entity are not available it waits and
+  closes the switch when they are back. Otherwise the switch stays open and
+  the *water heater switch stays off* repair issue gives the reason, until
+  you switch it on yourself.
+- This also applies in shadow and off: TankWise gives back its own cut, as it
+  gives back the manual mode, and nothing else.
+- The cut and its context are saved at once, so they survive a reload of the
+  integration. After a restart of Home Assistant the switch has a new state
+  and TankWise cannot tell whether it was touched meanwhile: the switch stays
+  open, with the repair issue.
+
+**Safety cut entity** (advanced option, empty by default): a binary sensor, a
+helper (`input_boolean`) or a switch that your safety automation switches on
+when it cuts the water heater's supply, and that you switch off once the
+problem is solved. While it is on, unknown or unavailable, TankWise never
+closes the heater switch nor switches the regulator's manual mode on, and a
+boost ends. When it goes on, a cut made by TankWise stops being its own and is
+not closed either. Configure it if you have such an automation: it tells
+TankWise about a cut even when the automation does nothing TankWise can see.
 
 ### Conflicting automations
 

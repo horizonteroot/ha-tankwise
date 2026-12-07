@@ -430,6 +430,31 @@ temperature, thermostat cut-off, two hours in manual mode, probe unavailable.
 If the regulator becomes unavailable while heating, the heater switch is
 opened as a last resort and restored when the regulator returns.
 
+The heater switch is closed again only after a cut that is TankWise's own.
+`Controller.heater_cut` is that mark, kept with the context of the order
+that opened the switch (`cut_context`) and saved at once when it changes:
+
+- It is set when the switch was on, TankWise ordered it off
+  (`cut_ordered`) and the switch then went off with the context of that
+  order (`on_heater_switch`). A switch already off is not cut nor marked.
+- It is dropped for good by any later state change of the switch with
+  another context, by an order for the switch from something else
+  (`on_heater_switch_order`: `controller.py` listens to the service calls,
+  because switching off a switch that is already off changes no state) and
+  by the safety cut entity going on (`on_safety_cut`). `cut_released` keeps
+  the reason until the switch is seen on again.
+- When the regulator returns the switch is closed, in any mode, only if the
+  mark is there, the context of the switch's current state is the cut's, the
+  switch is off, the probe is available and below the safety maximum and the
+  safety cut entity is off. A missing probe or an unknown safety cut entity
+  waits; anything else gives the cut up (`CutHold`).
+
+A switch that is off without the mark was opened by something else (for
+example the user's safety automation) and is never closed. While the safety
+cut entity is on, unknown or unavailable the manual mode is never switched
+on either. The rule is one-sided on purpose: when in doubt the switch stays
+open and a repair issue gives the reason.
+
 Orders are sent on changes of the desired state and retried if they do not
 take effect; an external order is respected until the next change. Every
 order is written to the logbook with its reason.

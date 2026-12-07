@@ -374,6 +374,7 @@ async def test_options_parameters_with_advanced_section(
                 CONF_PROFILE_MODE: "weekday",
                 CONF_PROFILE_DAYS: 20.0,
                 "regulator_margin": 5.0,
+                "safety_cut_entity": "binary_sensor.heater_safety_cut",
                 "cutoff_calibration_days": 0.0,
                 "usable_factor_default": 0.8,
                 "probe_volume_below": 25.0,
@@ -396,6 +397,7 @@ async def test_options_parameters_with_advanced_section(
         CONF_PROFILE_MODE: "weekday",
         CONF_PROFILE_DAYS: 20,
         "regulator_margin": 5,
+        "safety_cut_entity": "binary_sensor.heater_safety_cut",
         "cutoff_calibration_days": 0,
         "usable_factor_default": 0.8,
         "probe_volume_below": 25,
@@ -411,7 +413,8 @@ async def test_options_parameters_with_advanced_section(
     }
     assert isinstance(mock_entry.options[CONF_PROFILE_DAYS], int)
 
-    # The field cleared: the list is stored empty, not kept.
+    # The fields cleared: the list is stored empty and the entity as none,
+    # not kept.
     result = await _options_menu(hass, mock_entry, "parameters")
     schema = result["data_schema"].schema
     advanced = [str(key) for key in schema["advanced"].schema.schema]
@@ -419,12 +422,16 @@ async def test_options_parameters_with_advanced_section(
     values = {
         key: mock_entry.options[key] for key in top if key != "safety_automations"
     }
-    values["advanced"] = {key: mock_entry.options[key] for key in advanced}
+    assert "safety_cut_entity" in advanced
+    values["advanced"] = {
+        key: mock_entry.options[key] for key in advanced if key != "safety_cut_entity"
+    }
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], values
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert mock_entry.options["safety_automations"] == []
+    assert mock_entry.options["safety_cut_entity"] is None
 
 
 async def test_options_inputs(

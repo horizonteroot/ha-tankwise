@@ -25,7 +25,12 @@ must be in manual mode (full power from the grid) or in automatic mode
   in manual mode (or the element heats outside the plan) and is still
   unavailable after a margin, the heater switch is opened as a last resort.
   When the regulator comes back it is set to automatic and the heater
-  switch is closed again.
+  switch is closed again, but only a cut that TankWise made itself and
+  nobody touched since (see :class:`Controller`). A switch that TankWise
+  did not open is never closed: when in doubt it stays open and the reason
+  is reported.
+* Safety cut entity: while it is on, unknown or unavailable the heater
+  switch is never closed and the manual mode is never switched on.
 
 Orders are sent on changes of the desired state (and retried if they did
 not take effect), so an external order is respected until the next change;
@@ -99,6 +104,19 @@ class Reason(StrEnum):
     SELL = "sell"
     SELL_DONE = "sell_done"
     HEAT = "heat"
+
+
+class CutHold(StrEnum):
+    """Why a heater switch that TankWise opened is not closed again."""
+
+    # Given up for good: the cut is no longer TankWise's.
+    TOUCHED = "touched"  # switched, or ordered, by something else since
+    SAFETY_CUT = "safety_cut"  # the safety cut entity went on
+    CONTEXT = "context"  # its last change is not TankWise's cut
+    # Waiting: closed as soon as the condition clears.
+    SAFETY_UNKNOWN = "safety_unknown"  # safety cut entity unknown
+    PROBE = "probe"  # probe unavailable
+    TOO_HOT = "too_hot"  # tank at or above the safety maximum
 
 
 # Safeties that end the manual mode (and a boost).
@@ -252,6 +270,11 @@ class ControlInput:
     # A maintenance window is open: safeties still act, but a cut is not
     # counted as a sign of a lost regulator.
     maintenance: bool = False
+    # Context of the last state change of the heater switch.
+    heater_switch_context: str | None = None
+    # Safety cut entity: True while on, None while unknown or unavailable,
+    # False while off or when there is none.
+    safety_cut: bool | None = False
 
 
 @dataclass(slots=True)
@@ -261,6 +284,9 @@ class Decision:
     orders: list[Order] = field(default_factory=list)
     # The heater switch is open and TankWise did not open it.
     heater_switch_off: bool = False
+    # The heater switch is open after a cut of TankWise that it does not
+    # close again, and why.
+    heater_open: CutHold | None = None
 
     def add(self, action: Action, reason: Reason) -> None:
         """Add an order."""
@@ -268,7 +294,24 @@ class Decision:
 
 
 class Controller:
-    """State machine of the orders sent to the regulator and heater switch."""
+    """State machine of the orders sent to the regulator and heater switch.
+
+    The heater switch is only closed again after a cut that is TankWise's
+    own. ``heater_cut`` is that mark, with the context of the order that
+    opened the switch (``cut_context``):
+
+    * it is set when the switch was on, TankWise ordered it off and the
+      switch then went off with the context of that order
+      (:meth:`cut_ordered`, :meth:`on_heater_switch`);
+    * it is dropped for good by any later change of the switch with another
+      context, by an order for the switch from something else
+      (:meth:`on_heater_switch_order`) and by the safety cut entity going on
+      (:meth:`on_safety_cut`). ``cut_released`` keeps why, until the switch
+      is seen on again.
+
+    A switch that is off without the mark was opened by something else and
+    is never closed.
+    """
 
     def __init__(self) -> None:
         """Initialise the controller."""
@@ -276,6 +319,8 @@ class Controller:
         self.owns_manual = False
         self.owns_output_off = False
         self.heater_cut = False
+        self.cut_context: str | None = None
+        self.cut_released: CutHold | None = None
         self.cuts: list[datetime] = []
         # Runtime state.
         self.desired: bool | None = None
@@ -289,6 +334,11 @@ class Controller:
         self._command: tuple[bool, datetime] | None = None
         self._overridden = False
         self._boosting = False
+        # Cut ordered and not confirmed yet: context of the order, when it
+        # was decided and whether it counts as a lost regulator.
+        self._cut_pending: str | None = None
+        self._cut_time: datetime | None = None
+        self._cut_counts = False
 
     # ------------------------------------------------------------------
     # Persistence
@@ -300,15 +350,30 @@ class Controller:
             "owns_manual": self.owns_manual,
             "owns_output_off": self.owns_output_off,
             "heater_cut": self.heater_cut,
+            "cut_context": self.cut_context,
+            "cut_released": self.cut_released.value if self.cut_released else None,
             "cuts": [moment.isoformat() for moment in self.cuts],
         }
+
+    @property
+    def cut_state(self) -> tuple[bool, str | None, CutHold | None]:
+        """Return what must be saved at once when it changes."""
+        return self.heater_cut, self.cut_context, self.cut_released
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Controller:
         """Rebuild the controller from :meth:`as_dict` output."""
         controller = cls()
         controller.owns_manual = bool(data.get("owns_manual", False))
+        context = data.get("cut_context")
+        controller.cut_context = str(context) if context else None
+        released = data.get("cut_released")
+        controller.cut_released = CutHold(released) if released else None
         controller.heater_cut = bool(data.get("heater_cut", False))
+        if controller.heater_cut and controller.cut_context is None:
+            # A cut stored without its context cannot be told from one made
+            # by something else: it is not closed.
+            controller._release(CutHold.CONTEXT)
         controller.owns_output_off = bool(data.get("owns_output_off", False))
         controller.cuts = [
             datetime.fromisoformat(value) for value in data.get("cuts", [])
@@ -338,6 +403,78 @@ class Controller:
         ]
         return len(self.cuts) >= REPEATED_CUTS
 
+    def cut_ordered(self, context: str) -> None:
+        """The order to open the heater switch is being sent with this context."""
+        self._cut_pending = context
+
+    def on_heater_switch(self, value: bool | None, context: str | None) -> bool:
+        """Record a state change of the heater switch.
+
+        ``value`` is None when the switch became unknown or unavailable.
+        Returns True if the mark of TankWise's own cut changed.
+        """
+        before = self.cut_state
+        pending, self._cut_pending = self._cut_pending, None
+        if value:
+            # Closed again: nothing is left to give back or to report.
+            self.heater_cut = False
+            self.cut_context = None
+            self.cut_released = None
+        elif pending is not None:
+            if value is False and context == pending:
+                self.heater_cut = True
+                self.cut_context = pending
+                self.cut_released = None
+                if self._cut_counts and self._cut_time is not None:
+                    self.cuts.append(self._cut_time)
+        elif self.heater_cut and context != self.cut_context:
+            self._release(CutHold.TOUCHED)
+        return self.cut_state != before
+
+    def on_heater_switch_order(self, context: str | None) -> bool:
+        """Something ordered the heater switch on or off; True if the mark changed.
+
+        An order that does not change the state (off when it is already off)
+        is not seen as a state change, but the cut is no longer TankWise's.
+        """
+        if context is not None and context in (self._cut_pending, self.cut_context):
+            return False
+        self._cut_pending = None
+        if not self.heater_cut:
+            return False
+        self._release(CutHold.TOUCHED)
+        return True
+
+    def on_safety_cut(self) -> bool:
+        """The safety cut entity went on; return True if the mark changed."""
+        self._cut_pending = None
+        if not self.heater_cut:
+            return False
+        self._release(CutHold.SAFETY_CUT)
+        return True
+
+    def _release(self, reason: CutHold) -> None:
+        """Give TankWise's own cut up: it is never closed by TankWise."""
+        self.heater_cut = False
+        self.cut_context = None
+        self.cut_released = reason
+
+    def _cut_hold(self, data: ControlInput) -> CutHold | None:
+        """Return why TankWise's own cut cannot be closed now, if anything."""
+        if (
+            data.heater_switch is not False
+            or data.heater_switch_context is None
+            or data.heater_switch_context != self.cut_context
+        ):
+            return CutHold.CONTEXT
+        if data.safety_cut is None:
+            return CutHold.SAFETY_UNKNOWN
+        if data.temperature is None:
+            return CutHold.PROBE
+        if data.temperature >= data.max_temperature:
+            return CutHold.TOO_HOT
+        return None
+
     def on_manual_change(self, now: datetime, value: bool) -> bool:
         """Record a manual mode change; return True if TankWise caused it."""
         command = self._command
@@ -360,6 +497,23 @@ class Controller:
     def step(self, data: ControlInput) -> Decision:
         """Decide the orders for this minute."""
         decision = Decision()
+        if data.safety_cut and self.heater_cut:
+            self._release(CutHold.SAFETY_CUT)
+        if data.heater_switch:
+            # Closed (again): nothing is left to give back or to report.
+            self.heater_cut = False
+            self.cut_context = None
+            self.cut_released = None
+        self._step(data, decision)
+        closing = any(order.action is Action.HEATER_ON for order in decision.orders)
+        if data.heater_switch is False and not self.heater_cut and not closing:
+            if self.cut_released is not None:
+                decision.heater_open = self.cut_released
+            else:
+                decision.heater_switch_off = True
+        return decision
+
+    def _step(self, data: ControlInput, decision: Decision) -> None:
         now = data.now
         boost_ended = self._boosting and not data.boost
         self._boosting = data.boost
@@ -377,15 +531,25 @@ class Controller:
             self._low_since = None
             self._hot_since = None
 
-        # The regulator is back after the heater switch was opened.
+        # The regulator is back after TankWise opened the heater switch: set
+        # to automatic and, in any mode, the switch closed again. Only its
+        # own cut, untouched since, with the probe below the safety maximum
+        # and no safety cut.
         if self.heater_cut and data.manual is not None:
             if data.manual:
                 self._send(decision, Action.MANUAL_OFF, Reason.REGULATOR_BACK, now)
-            decision.add(Action.HEATER_ON, Reason.REGULATOR_BACK)
-            self.heater_cut = False
             self.owns_manual = False
             self.desired = None
-            return decision
+            hold = self._cut_hold(data)
+            if hold is None:
+                decision.add(Action.HEATER_ON, Reason.REGULATOR_BACK)
+                self.heater_cut = False
+                self.cut_context = None
+            elif hold is CutHold.CONTEXT:
+                self._release(hold)
+            else:
+                decision.heater_open = hold  # waiting
+            return
 
         if not active:
             self.degraded = None
@@ -395,24 +559,23 @@ class Controller:
                 self._send(decision, Action.MANUAL_OFF, reason, now)
             self.owns_manual = False
             self.desired = None
-            return decision
+            return
 
         if data.manual is None:
             heating = data.power is not None and data.power > data.power_threshold
             outside_plan = heating and not self.desired
             if (
-                not self.heater_cut
+                # Only a switch that is on can be opened by TankWise: one
+                # that is already off was opened by something else. The
+                # order is repeated while the switch stays on.
+                data.heater_switch
                 and self.regulator_lost(now, data.regulator_margin)
                 and (self.owns_manual or outside_plan)
             ):
                 decision.add(Action.HEATER_OFF, Reason.REGULATOR_LOST)
-                self.heater_cut = True
-                if not data.maintenance:
-                    self.cuts.append(now)
-            return decision
-
-        if data.heater_switch is False and not self.heater_cut:
-            decision.heater_switch_off = True
+                self._cut_time = now
+                self._cut_counts = not data.maintenance
+            return
 
         desired, reason_on, reason_off = self._desired(data)
         if boost_ended:
@@ -423,7 +586,7 @@ class Controller:
             self._send(decision, Action.MANUAL_OFF, safety, now)
             self.owns_manual = False
             self.desired = False
-            return decision
+            return
 
         self._output(
             decision, data, sell=data.sell_surplus, heat=desired, reason=Reason.SELL
@@ -445,7 +608,6 @@ class Controller:
         elif not desired and data.manual and self.owns_manual and (changed or retry):
             self._send(decision, Action.MANUAL_OFF, reason_off, now)
         self.desired = desired
-        return decision
 
     def _desired(self, data: ControlInput) -> tuple[bool, Reason, Reason]:
         """Return whether to heat from the grid now, and the order reasons."""
@@ -461,6 +623,8 @@ class Controller:
             self.degraded = data.degraded
             desired = bool(data.degraded and data.degraded.heat)
             reasons = Reason.DEGRADED, Reason.DEGRADED_DONE
+        if data.safety_cut is not False:
+            desired = False  # safety cut on or unknown: no manual mode
         if data.temperature is None:
             desired = False
         elif (

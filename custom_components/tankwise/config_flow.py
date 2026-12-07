@@ -106,6 +106,7 @@ from .const import (
     CONF_RESCUE_MARGIN_LITERS,
     CONF_RESERVED_SURPLUS_ENTITY,
     CONF_SAFETY_AUTOMATIONS,
+    CONF_SAFETY_CUT_ENTITY,
     CONF_SOLAR_FORECAST_ENTRIES,
     CONF_TEMPERATURE_SENSOR,
     CONF_USABLE_FACTOR_DEFAULT,
@@ -362,6 +363,11 @@ PARAMETERS_SCHEMA = vol.Schema(
                     vol.Required(CONF_PROFILE_DAYS): _number_selector(4, 60, 1, "d"),
                     vol.Required(CONF_REGULATOR_MARGIN): _number_selector(
                         1, 30, 1, UnitOfTime.MINUTES
+                    ),
+                    vol.Optional(CONF_SAFETY_CUT_ENTITY): EntitySelector(
+                        EntitySelectorConfig(
+                            domain=["binary_sensor", "input_boolean", "switch"]
+                        )
                     ),
                     vol.Required(CONF_CUTOFF_CALIBRATION_DAYS): _number_selector(
                         0, 60, 1, "d"
@@ -692,6 +698,8 @@ class TankWiseOptionsFlow(OptionsFlowWithReload):
             # A cleared list is missing from the input: store it empty.
             safety = flat.get(CONF_SAFETY_AUTOMATIONS) or []
             flat[CONF_SAFETY_AUTOMATIONS] = list(safety)
+            # A cleared entity is missing too: store that there is none.
+            flat[CONF_SAFETY_CUT_ENTITY] = flat.get(CONF_SAFETY_CUT_ENTITY) or None
             return self._save(**_clean_parameters(flat))
 
         current = {**DEFAULT_PARAMETERS, **self.config_entry.options}
@@ -700,7 +708,9 @@ class TankWiseOptionsFlow(OptionsFlowWithReload):
             for key, value in current.items()
             if key in PARAMETERS_SCHEMA.schema
         }
-        suggested[SECTION_ADVANCED] = {key: current[key] for key in ADVANCED_PARAMETERS}
+        suggested[SECTION_ADVANCED] = {
+            key: current[key] for key in ADVANCED_PARAMETERS if current[key] is not None
+        }
         return self.async_show_form(
             step_id="parameters",
             data_schema=self.add_suggested_values_to_schema(

@@ -115,6 +115,10 @@ CONF_COOPERATIVE_MODE: Final = "cooperative_mode"
 # Safety automations (they only switch the heater or the manual mode off) that
 # are not reported as conflicting automations.
 CONF_SAFETY_AUTOMATIONS: Final = "safety_automations"
+# Entity that the user's safety automation switches on when it cuts the water
+# heater's supply: while it is on (or unknown) TankWise never closes the heater
+# switch nor switches the manual mode on.
+CONF_SAFETY_CUT_ENTITY: Final = "safety_cut_entity"
 # Where the probe is: at the top (it sees the water leaving) or in the
 # thermostat's sheath, low in the tank next to the element.
 CONF_PROBE_POSITION: Final = "probe_position"
@@ -160,6 +164,7 @@ ADVANCED_PARAMETERS: Final = (
     "profile_mode",
     "profile_days",
     "regulator_margin",
+    "safety_cut_entity",
     "cutoff_calibration_days",
     "usable_factor_default",
     "probe_volume_below",
@@ -214,6 +219,7 @@ DEFAULT_PARAMETERS: Final = {
     CONF_ENERGY_TERM_FACTOR: DEFAULT_ENERGY_TERM_FACTOR,
     CONF_COOPERATIVE_MODE: DEFAULT_COOPERATIVE_MODE,
     CONF_SAFETY_AUTOMATIONS: [],
+    CONF_SAFETY_CUT_ENTITY: None,
 }
 INTEGER_PARAMETERS: Final = (
     CONF_VOLUME,
@@ -285,6 +291,8 @@ SHORTAGE_WINDOW: Final = timedelta(days=7)
 ISSUE_MISSING_INPUTS: Final = "missing_required_inputs"
 ISSUE_HEATER_SWITCH_OFF: Final = "heater_switch_off"
 ISSUE_REGULATOR_LOST: Final = "regulator_lost"
+# The heater switch stays open after a cut of TankWise that it does not close.
+ISSUE_HEATER_CUT_OPEN: Final = "heater_cut_open"
 ISSUE_CONFLICTING_AUTOMATIONS: Final = "conflicting_automations"
 # The hot water meter counts much less than the probes show.
 ISSUE_FLOW_METER_SUSPECT: Final = "flow_meter_suspect"

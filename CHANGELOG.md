@@ -7,6 +7,83 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-07
+
+### Fixed
+
+- **TankWise could close a heater switch that something else had opened.**
+  When the regulator stays unavailable while TankWise heats, TankWise opens
+  the heater switch as a last resort and closes it again when the regulator
+  returns. It only remembered that it had ordered the cut, so it also closed
+  the switch in two cases where the cut was not its own, for example with a
+  safety automation that cuts the water heater's supply:
+  - the switch was opened by something else within the margin, before
+    TankWise's own order: TankWise ordered the cut anyway, took it as its
+    own and closed the switch later;
+  - something else ordered the switch off after TankWise's cut: nothing
+    told the two cuts apart.
+
+  Now the cut is TankWise's own only if the switch was on when TankWise
+  ordered it off and then went off with the context of that order. A switch
+  already off is not cut nor marked. After its own cut, any state change of
+  the switch with another context (also becoming unavailable) and any order
+  to switch it on, off or toggle it from something else (also when the
+  switch is already off and its state does not change, and when the order
+  is aimed at an area, a device, a label or every entity) make the cut
+  somebody else's for good. The rule does not change: a switch that
+  TankWise did not open is never closed; when in doubt it stays open and a
+  repair issue says why.
+- The mark of TankWise's own cut was saved up to 300 s later, so a crash of
+  Home Assistant could lose it or bring back an old one. It is now saved at
+  once, with the context of the cut, whenever it is set or dropped.
+
+### Added
+
+- Advanced option *Safety cut entity* (*Configure → Installation parameters
+  → Advanced options*), empty by default: a binary sensor, an
+  `input_boolean` or a switch that your safety automation switches on when
+  it cuts the water heater's supply. While it is on, unknown or unavailable,
+  TankWise never closes the heater switch nor switches the regulator's
+  manual mode on (it goes back to automatic if TankWise had it in manual
+  mode, and a boost ends). When it goes on, a cut made by TankWise is no
+  longer its own.
+- Repair issue *The water heater switch stays off*, in every mode, when
+  TankWise does not close a switch that it opened, with the reason:
+  something else touched it, the safety cut entity went on, its last change
+  is not TankWise's cut, or TankWise is waiting for the probe, for the tank
+  to cool below the safety maximum or for the safety cut entity. The reason
+  is also written to the logbook, and the diagnostics show `heater_cut`,
+  `heater_cut_released`, `heater_open`, `safety_cut_entity` and
+  `safety_cut`.
+
+### Changed
+
+- When the regulator returns after TankWise's own cut, the heater switch is
+  closed only if the last change of the switch is that cut, the switch is
+  still off, the probe is available and below the safety maximum and the
+  safety cut entity is off. Without the probe, with the tank at the safety
+  maximum or with the safety cut entity unknown, TankWise waits and closes
+  it afterwards. This also applies in shadow and off, where TankWise still
+  gives back its own cut and nothing else.
+- After a restart of Home Assistant in the middle of a cut the switch has a
+  new state, so TankWise cannot tell whether it was touched: it stays open,
+  with the repair issue. A reload of the integration keeps the cut.
+- The cut is ordered only when the switch is on, and the order is repeated
+  every minute while it stays on. It counts for the *regulator keeps
+  disconnecting* repair issue once the switch has gone off.
+
+### When updating
+
+No migration, and nothing learned is lost. The only new option, *Safety cut
+entity*, is empty: without it TankWise already stops closing a switch that
+something else touched. If you have a safety automation that cuts the water
+heater's supply, configure it: create a helper (`input_boolean`), make the
+automation switch it on when it cuts, and choose it in *Configure →
+Installation parameters → Advanced options → Safety cut entity*. Switch the
+helper off yourself once the problem is solved. If TankWise had the heater
+switch open at the moment of the update, it stays open with a repair issue:
+switch it on yourself.
+
 ## [0.19.0] - 2026-12-06
 
 ### Added

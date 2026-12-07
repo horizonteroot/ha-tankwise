@@ -6,6 +6,11 @@ keeps the repair issues of the controller up to date. It acts only in the
 modes that act (auto, eco, comfort and holiday); in shadow mode it only
 gives the regulator back if TankWise had it in manual mode. A boost (the
 user wants hot water now) acts in every mode except off.
+
+It also tells the model who touches the heater switch (its state changes and
+the orders sent to it, with their context), so that TankWise only closes
+again a cut that it made itself and nobody touched since, and reads the
+safety cut entity. A change of that mark is saved at once.
 """
 
 from __future__ import annotations
@@ -14,10 +19,31 @@ from datetime import datetime, timedelta
 import logging
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.const import SERVICE_TURN_OFF, SERVICE_TURN_ON
-from homeassistant.core import HomeAssistant
+from homeassistant.const import (
+    ATTR_AREA_ID,
+    ATTR_DEVICE_ID,
+    ATTR_DOMAIN,
+    ATTR_ENTITY_ID,
+    ATTR_FLOOR_ID,
+    ATTR_LABEL_ID,
+    ATTR_SERVICE,
+    ATTR_SERVICE_DATA,
+    ENTITY_MATCH_ALL,
+    EVENT_CALL_SERVICE,
+    SERVICE_TOGGLE,
+    SERVICE_TURN_OFF,
+    SERVICE_TURN_ON,
+)
+from homeassistant.core import (
+    Context,
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    callback,
+)
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 
 from .const import (
@@ -29,16 +55,19 @@ from .const import (
     CONF_REGULATOR_MARGIN,
     CONF_REGULATOR_OUTPUT_SWITCH,
     CONF_SAFETY_AUTOMATIONS,
+    CONF_SAFETY_CUT_ENTITY,
     DOMAIN,
     EVENT_BOOST_FINISHED,
     EVENT_BOOST_STARTED,
     ISSUE_CONFLICTING_AUTOMATIONS,
+    ISSUE_HEATER_CUT_OPEN,
     ISSUE_HEATER_SWITCH_OFF,
     ISSUE_REGULATOR_LOST,
     SETTING_BOOST_DURATION,
     SETTING_BOOST_TARGET,
     SETTING_MAX_TEMPERATURE,
 )
+from .inputs import InputError, parse_bool
 from .messages import log, message
 from .model.appointments import required_temperature
 from .model.boost import Boost, BoostEnd
@@ -49,6 +78,7 @@ from .model.control import (
     Action,
     ControlInput,
     Controller,
+    CutHold,
     DegradedTarget,
     Due,
     Order,
@@ -80,6 +110,9 @@ DEGRADED_PROBE = "probe"
 DEGRADED_NO_PLAN = "no_plan"
 RISK_REGULATOR = "regulator_unavailable"
 RISK_PROBE = "probe_unavailable"
+# Orders for the heater switch from something else: they end TankWise's own cut.
+SWITCH_SERVICES = frozenset({SERVICE_TURN_ON, SERVICE_TURN_OFF, SERVICE_TOGGLE})
+INDIRECT_TARGETS = (ATTR_DEVICE_ID, ATTR_AREA_ID, ATTR_FLOOR_ID, ATTR_LABEL_ID)
 
 
 # In a maintenance window, an appointment this close still makes a missing
@@ -90,6 +123,14 @@ MAINTENANCE_RISK_HORIZON = timedelta(hours=1)
 # this long at most.
 CALIBRATION_FULL_MARGIN = 0.5  # °C
 CALIBRATION_MAX = timedelta(hours=2)
+
+
+def _on_off(value: str) -> bool | None:
+    """Return an on/off state, or None when it is unknown or unavailable."""
+    try:
+        return parse_bool(value)
+    except InputError:
+        return None
 
 
 def issue_id(kind: str, entry_id: str) -> str:
@@ -123,6 +164,86 @@ class TankWiseController:
         self._excused = False
         # A full charge let run until the thermostat cuts (cut-off calibration).
         self.calibrating_since: datetime | None = None
+        # Why the heater switch stays open after a cut of TankWise.
+        self.heater_open: CutHold | None = None
+
+    # ------------------------------------------------------------------
+    # Heater switch: who touches it
+    # ------------------------------------------------------------------
+
+    @callback
+    def async_start(self) -> None:
+        """Watch the heater switch and the safety cut entity."""
+        entry = self.coordinator.config_entry
+        switch = entry.data.get(CONF_HEATER_SWITCH)
+        safety = self.safety_cut_entity
+        if not switch:
+            return
+        domains = {switch.split(".", 1)[0], "homeassistant"}
+
+        @callback
+        def _async_changed(event: Event[EventStateChangedData]) -> None:
+            old_state = event.data["old_state"]
+            new_state = event.data["new_state"]
+            if old_state is None or new_state is None:
+                return  # entity added or removed, not a change of its state
+            if old_state.state == new_state.state:
+                return
+            if event.data["entity_id"] == safety:
+                if _on_off(new_state.state) and self.state.on_safety_cut():
+                    self._async_save_cut()
+            elif self.state.on_heater_switch(
+                _on_off(new_state.state), new_state.context.id
+            ):
+                self._async_save_cut()
+
+        @callback
+        def _async_called(event: Event) -> None:
+            data = event.data
+            if (
+                data.get(ATTR_SERVICE) not in SWITCH_SERVICES
+                or data.get(ATTR_DOMAIN) not in domains
+            ):
+                return
+            service_data = data.get(ATTR_SERVICE_DATA) or {}
+            entities = service_data.get(ATTR_ENTITY_ID) or []
+            if isinstance(entities, str):
+                entities = [entities]
+            # A target that is not a list of entities may include the switch.
+            if (
+                switch in entities
+                or ENTITY_MATCH_ALL in entities
+                or any(service_data.get(key) for key in INDIRECT_TARGETS)
+            ) and self.state.on_heater_switch_order(event.context.id):
+                self._async_save_cut()
+
+        entry.async_on_unload(
+            async_track_state_change_event(
+                self.hass, [item for item in (switch, safety) if item], _async_changed
+            )
+        )
+        entry.async_on_unload(
+            self.hass.bus.async_listen(EVENT_CALL_SERVICE, _async_called)
+        )
+
+    @callback
+    def _async_save_cut(self) -> None:
+        """Save the mark of TankWise's own cut at once, not after the delay."""
+        self.coordinator.config_entry.async_create_task(
+            self.hass, self.coordinator.async_save_now(), "tankwise_save_heater_cut"
+        )
+
+    @property
+    def safety_cut_entity(self) -> str | None:
+        """Return the safety cut entity of the options, if any."""
+        return self.coordinator.parameters.get(CONF_SAFETY_CUT_ENTITY) or None
+
+    def safety_cut(self) -> bool | None:
+        """Return the safety cut: on, off (or no entity) or None if unknown."""
+        if (entity_id := self.safety_cut_entity) is None:
+            return False
+        state = self.hass.states.get(entity_id)
+        return _on_off(state.state) if state is not None else None
 
     # ------------------------------------------------------------------
     # Persistence
@@ -217,9 +338,17 @@ class TankWiseController:
             at_risk or any(item.due - now <= MAINTENANCE_RISK_HORIZON for item in dues)
         )
 
+        safety_cut = self.safety_cut()
+        switch_state = self.hass.states.get(
+            coordinator.config_entry.data.get(CONF_HEATER_SWITCH) or ""
+        )
+        cut_state = self.state.cut_state
+
         if (boost := self.boost) is not None:
             if coordinator.planner.mode is Mode.OFF:
                 self._finish_boost(now, BoostEnd.CANCELLED, temperature)
+            elif safety_cut is not False:
+                self._finish_boost(now, BoostEnd.SAFETY, temperature)
             else:
                 self.boost = boost = boost.account(now, readings.power, readings.price)
                 if (end := boost.end_reason(now, temperature)) is not None:
@@ -268,6 +397,10 @@ class TankWiseController:
                 sell_surplus=self._sell_surplus(now, tank),
                 output=readings.regulator_output,
                 maintenance=maintenance,
+                heater_switch_context=switch_state.context.id
+                if switch_state is not None
+                else None,
+                safety_cut=safety_cut,
             )
         )
         for order in decision.orders:
@@ -282,6 +415,9 @@ class TankWiseController:
                 self._finish_boost(now, end, temperature)
 
         self._update_issues(now, active and decision.heater_switch_off)
+        self._update_heater_open(decision.heater_open)
+        if self.state.cut_state != cut_state:
+            await coordinator.async_save_now()
         self.risk_reasons = self._risk_reasons(now, temperature, dues, degraded)
 
     def calibration_due(self, now: datetime, tank: TankState) -> bool:
@@ -600,12 +736,18 @@ class TankWiseController:
         if not entity_id:
             return
         on = order.action in (Action.MANUAL_ON, Action.HEATER_ON, Action.OUTPUT_ON)
+        context = Context()
+        if order.action is Action.HEATER_OFF:
+            # The cut is TankWise's own only if the switch goes off with
+            # this context.
+            self.state.cut_ordered(context.id)
         try:
             await self.hass.services.async_call(
                 entity_id.split(".", 1)[0],
                 SERVICE_TURN_ON if on else SERVICE_TURN_OFF,
                 {"entity_id": entity_id},
                 blocking=True,
+                context=context,
             )
         except (HomeAssistantError, ValueError) as err:
             _LOGGER.warning("Could not switch %s: %s", entity_id, err)
@@ -792,6 +934,29 @@ class TankWiseController:
                 )
             else:
                 ir.async_delete_issue(self.hass, DOMAIN, identifier)
+
+    def _update_heater_open(self, reason: CutHold | None) -> None:
+        """Report a cut of TankWise that it does not close again, in any mode."""
+        entry = self.coordinator.config_entry
+        identifier = issue_id(ISSUE_HEATER_CUT_OPEN, entry.entry_id)
+        if reason is None:
+            self.heater_open = None
+            ir.async_delete_issue(self.hass, DOMAIN, identifier)
+            return
+        text = message(self.hass, f"cut_hold_{reason.value}")
+        if reason is not self.heater_open:
+            log(self.hass, entry.title, "heater_cut_open", reason=text)
+        self.heater_open = reason
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            identifier,
+            is_fixable=False,
+            is_persistent=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key=ISSUE_HEATER_CUT_OPEN,
+            translation_placeholders={"name": entry.title, "reason": text},
+        )
 
     def _risk_reasons(
         self,

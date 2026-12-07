@@ -715,6 +715,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         self.config_entry.async_on_unload(
             async_track_state_change_event(self.hass, tracked, _async_changed)
         )
+        self.controller.async_start()
         self._async_start_maintenance()
         self._async_start_outlet()
 

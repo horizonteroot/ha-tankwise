@@ -45,6 +45,26 @@ MESSAGES: dict[str, dict[str, str]] = {
         "regulator_back": (
             "The regulator is back: set to automatic and heater switch closed again"
         ),
+        "heater_cut_open": "The heater switch is not closed again: {reason}",
+        "cut_hold_touched": (
+            "something else switched it, or it became unavailable, after "
+            "TankWise opened it"
+        ),
+        "cut_hold_safety_cut": "the safety cut entity went on",
+        "cut_hold_context": (
+            "its last change is not TankWise's cut (for example, after a "
+            "restart of Home Assistant)"
+        ),
+        "cut_hold_safety_unknown": (
+            "the safety cut entity is unknown or unavailable; it is closed "
+            "when the entity is off again"
+        ),
+        "cut_hold_probe": (
+            "the tank temperature is not available; it is closed when the probe is back"
+        ),
+        "cut_hold_too_hot": (
+            "the tank is at the safety maximum; it is closed when the tank cools"
+        ),
         "degraded_on_probe": (
             "Degraded mode: the tank temperature is not available, "
             "no grid heating until it is back"
@@ -115,6 +135,27 @@ MESSAGES: dict[str, dict[str, str]] = {
         "regulator_back": (
             "El regulador ha vuelto: en automático y el interruptor del termo "
             "cerrado de nuevo"
+        ),
+        "heater_cut_open": "El interruptor del termo no se vuelve a cerrar: {reason}",
+        "cut_hold_touched": (
+            "otra cosa lo cambió, o dejó de estar disponible, después de que "
+            "TankWise lo abriera"
+        ),
+        "cut_hold_safety_cut": "la entidad de corte de seguridad se activó",
+        "cut_hold_context": (
+            "su último cambio no es el corte de TankWise (por ejemplo, tras "
+            "reiniciar Home Assistant)"
+        ),
+        "cut_hold_safety_unknown": (
+            "la entidad de corte de seguridad es desconocida o no está "
+            "disponible; se cierra cuando vuelva a estar apagada"
+        ),
+        "cut_hold_probe": (
+            "la temperatura del depósito no está disponible; se cierra cuando "
+            "vuelva la sonda"
+        ),
+        "cut_hold_too_hot": (
+            "el depósito está en el máximo de seguridad; se cierra cuando se enfríe"
         ),
         "degraded_on_probe": (
             "Modo degradado: la temperatura del termo no está disponible, "

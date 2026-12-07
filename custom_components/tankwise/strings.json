@@ -150,6 +150,7 @@
               "profile_mode": "Group days of the usage profile",
               "profile_days": "Days of each type in the usage profile",
               "regulator_margin": "Minutes before cutting the heater switch",
+              "safety_cut_entity": "Safety cut entity",
               "cutoff_calibration_days": "Days between thermostat cut-off calibrations",
               "probe_volume_below": "Volume below the probe",
               "billing_day": "Billing period start day",
@@ -162,7 +163,8 @@
               "rated_power": "It is then learned from the power sensor.",
               "cutoff_temperature": "It is then learned from the detected cut-offs.",
               "profile_days": "More days give a steadier forecast when usage changes from one day to the next; fewer days adapt faster.",
-              "regulator_margin": "If the regulator stays unavailable this long while TankWise has it in manual mode (or the element heats outside the plan), the heater switch is opened as a last resort. It is closed again when the regulator comes back.",
+              "regulator_margin": "If the regulator stays unavailable this long while TankWise has it in manual mode (or the element heats outside the plan), the heater switch is opened as a last resort. When the regulator comes back it is closed again, but only if TankWise opened it and nothing else has touched it since.",
+              "safety_cut_entity": "Optional. A binary sensor, helper or switch that your own safety automation switches on when it cuts the water heater's supply. While it is on, unknown or unavailable, TankWise never closes the heater switch nor switches the regulator's manual mode on; when it goes on, a cut made by TankWise is no longer TankWise's and is not closed either.",
               "cutoff_calibration_days": "If no thermostat cut-off has been seen for this many days, the next planned full charge keeps heating (grid included) until the thermostat cuts, to learn the cut-off again. 0: never.",
               "probe_volume_below": "With the probe in the thermostat's sheath: share of the tank below it, which the cold water fills before reaching the probe (about the litres drawn after a full charge before the probe starts to fall). The mean temperature is never taken below this share at the mains temperature and the rest at the probe's.",
               "billing_day": "Day of the month the electricity billing period starts (1: the calendar month). The automatic compensation cap adds up the compensation and the energy term from this day.",
@@ -1110,7 +1112,11 @@
     },
     "heater_switch_off": {
       "title": "The water heater switch of {name} is off",
-      "description": "TankWise cannot heat the water while the water heater power switch is off, and it does not switch it on by itself. Switch it on again if it was not on purpose."
+      "description": "TankWise cannot heat the water while the water heater power switch is off, and it never switches on a switch that it did not switch off itself. Switch it on again if it was not on purpose."
+    },
+    "heater_cut_open": {
+      "title": "The water heater switch of {name} stays off",
+      "description": "TankWise opened the water heater switch as a last resort and does not close it again: {reason}.\n\nA switch that something else may have opened (for example, a safety automation) is never closed by TankWise. Check why it is off and switch it on again yourself when it is safe."
     },
     "regulator_lost": {
       "title": "The regulator of {name} keeps disconnecting",

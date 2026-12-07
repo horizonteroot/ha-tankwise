@@ -132,6 +132,11 @@ def _controller(coordinator: Any) -> dict[str, Any]:
         "risk_reasons": list(coordinator.data.risk_reasons),
         "conflicting_automations": controller.conflicts,
         "safety_automations": list(controller.safety_automations),
+        "heater_cut": state.heater_cut,
+        "heater_cut_released": state.cut_released,
+        "heater_open": controller.heater_open,
+        "safety_cut_entity": controller.safety_cut_entity,
+        "safety_cut": controller.safety_cut(),
     }
 
 
