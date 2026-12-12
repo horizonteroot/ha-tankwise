@@ -292,6 +292,10 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         self.settings: dict[str, float] = dict(DEFAULT_SETTINGS)
         self.bootstrap = BootstrapInfo(BootstrapStatus.PENDING)
         self._last_sample: TankSample | None = None
+        # The thermostat as last observed, for SolarSplit: open after a cut-off
+        # until the element is seen drawing power again. Not saved: after a
+        # start it is taken as closed until a cut-off is observed.
+        self._thermostat = coordination_data.ThermostatWatch()
         self.demand = DemandModel(dt_util.get_default_time_zone())
         # Workday status of the coming days, from the workday integration.
         self._workdays: dict[date, bool] = {}
@@ -1290,6 +1294,9 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         power_request: tuple[float, str],
     ) -> None:
         """Send SolarSplit TankWise's data messages (only in a cooperative session)."""
+        # Followed with or without a session, so it is right when one starts.
+        power = None if self._last_sample is None else self._last_sample.power
+        heating = self._thermostat.update(power, tank.last_cutoff)
         coordination = self.coordination
         if coordination.peer is None:
             return
@@ -1318,6 +1325,12 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
                 full=full,
                 off=self.planner.mode is Mode.OFF,
                 wanted_w=power_request[0],
+                accepts=coordination_data.accepts_heat(
+                    temperature,
+                    cutoff,
+                    heating=heating,
+                    cut_open=self._thermostat.cut_open,
+                ),
             ),
             every=timedelta(seconds=60),
             changed=coordination_data.capacity_changed,

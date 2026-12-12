@@ -547,7 +547,8 @@ coordinator builds TankWise's payloads with the pure functions of
 `coordination_data.py` from the plan and the tank: `heater_need` (energy to
 the next block's required temperature, or to the useful floor without a block;
 every 15 min or on change), `capacity_now` (the learned heater power, 0 within
-1 °C of the cut-off or in mode Off, and the power request; every 60 s),
+1 °C of the cut-off or in mode Off, and the power request; every 60 s; also
+`accepts_heat` and `heater_w`, see below),
 `urgency` (`critical` for the plan's reasons `appointments`, `demand` and
 `solar_priority`, until the end of the last risk; `soon` for a high priority
 power request), `solar_value` (per hour, the mean price of the grid heating of
@@ -556,6 +557,20 @@ the next 24 h; 0 where the plan sells the surplus or the tank is full) and
 and never stops the update. The planner takes the reserve from SolarSplit's
 `surplus_forecast` (`reserved_if_not_urgent`) while it is received, and from
 the *Reserved surplus* input otherwise (`reserve_source` in the diagnostics).
+
+`accepts_heat` tells SolarSplit whether the tank takes heat if it is offered
+power now, so that SolarSplit reserves the surplus for the heater or gives it to
+the loads behind. TankWise does not see the thermostat, only what it does, and
+its differential is not learned, so the answer is built from what was observed
+(`ThermostatWatch` and `accepts_heat()` in `coordination_data.py`): true while
+the element draws more than 50 W; false within 1 °C of the learned cut-off;
+false after an observed cut-off until the element draws power again or the tank
+is 5 °C below the cut-off (`RECLOSE_MARGIN`); true otherwise; null without a
+temperature. The watch is not saved: after a restart the thermostat is taken as
+closed until a cut-off is observed. A wrong true costs little: SolarSplit sees
+the surplus the heater leaves and counts it as saturated for 10 min at a time.
+It does not depend on TankWise's mode, unlike `max_w`. `heater_w` is the learned
+power of the element, also when `max_w` is 0.
 The optimiser and the controller do not read the coordination.
 
 ## Mains water region

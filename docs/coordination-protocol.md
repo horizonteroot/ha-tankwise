@@ -181,6 +181,23 @@ From TankWise. With every heartbeat and on change.
 | --- | --- | --- | --- |
 | `max_w` | float | W | What the heater can take now (its learned rated power; 0 when the thermostat has cut or the tank is full, within 1 °C of the learned cut-off, or TankWise is off). |
 | `wanted_w` | float | W | What the plan wants from the sun now (0 to `max_w`). |
+| `accepts_heat` | bool or null | | Whether the tank takes heat if it is offered power now, whatever TankWise's mode: false when the thermostat is open or the tank is at its cut-off temperature; true when it can absorb heat; null when it is not known (no temperature). Optional. |
+| `heater_w` | float | W | The learned power of the heater's element (its rated power until it is learned), also when `max_w` is 0. Optional. |
+
+`accepts_heat` and `heater_w` were added to version 1 after its first release (TankWise
+0.20.1, SolarSplit 0.9.1). They are optional: a receiver that does not know them ignores
+them and uses `max_w`, and a receiver that does not get them (an older sender, or null)
+does what it did without them.
+
+TankWise does not see the thermostat, only what it does. `accepts_heat` is:
+
+- true while the element draws power (more than 50 W), whatever the temperature;
+- false within 1 °C of the learned cut-off temperature;
+- false after a cut-off was observed, until the element is seen drawing power again or
+  the tank is 5 °C below the cut-off: the thermostat has closed again for sure only
+  then, since its differential is not learned;
+- true otherwise (also after a restart, until a cut-off is observed);
+- null without a temperature, unless the element draws power.
 
 ### `urgency`: urgency
 
@@ -267,7 +284,9 @@ regulator (that is phase 4):
 | Integration | Uses | Instead of (alone, or outside `cooperative`) |
 | --- | --- | --- |
 | SolarSplit | `urgency`: `critical` gives the heater its urgency priority; `none` and `soon` keep its normal place. | The heater's urgency entity. |
-| SolarSplit | `capacity_now` with `max_w` 0: the heater is saturated at once, so the loads behind it take the surplus without waiting the saturation time. | Seeing it in the surplus (export while the heater draws below its limit). |
+| SolarSplit | `capacity_now` with `accepts_heat`: false, the heater is saturated at once and nothing is reserved for it, so the loads behind it take the surplus without waiting the saturation time; true, it is not saturated and keeps its claim up to its limit even while it draws nothing, so a load behind that took the surplus gives it back. Only if the heater then leaves surplus really exported for the saturation time does it count as saturated, for 10 min at most before it is offered again. | Seeing it in the surplus (export while the heater draws below its limit). |
+| SolarSplit | `capacity_now` without `accepts_heat` (or null), with `max_w` 0: the heater is saturated at once, once the surplus it leaves is seen. | The same. |
+| SolarSplit | `heater_w` of `capacity_now`: when it is below the heater's limit, it is the most the heater is taken to draw (what is reserved for it, and what "below its limit" means). | The heater's limit. |
 | TankWise | `reserved_if_not_urgent` of `surplus_forecast`: the reserve subtracted from the expected surplus. | The *Reserved surplus* sensor, if configured. |
 
 The heater SolarSplit applies TankWise's data to is the regulable load whose regulator

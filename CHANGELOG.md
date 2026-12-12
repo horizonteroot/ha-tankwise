@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.1] - 2026-12-12
+
+### Added
+
+- **TankWise tells SolarSplit whether the tank takes heat.** In a cooperative
+  session the `capacity_now` message has two new fields, both optional in
+  version 1 of the protocol (`docs/coordination-protocol.md`):
+  - `accepts_heat`: false when the thermostat is open or the tank is within
+    1 °C of its learned cut-off temperature; true when it can absorb heat;
+    null without a temperature. It describes the tank, whatever TankWise's
+    mode. TankWise does not see the thermostat, only what it does: after an
+    observed cut-off it is false until the element is seen drawing power
+    again (more than 50 W) or the tank is 5 °C below the cut-off; after a
+    restart the thermostat is taken as closed until a cut-off is observed.
+  - `heater_w`: the learned power of the element, also when `max_w` is 0.
+
+  SolarSplit 0.9.1 uses them to decide when the surplus is the heater's and
+  when it goes to the loads behind it, such as an EV charger that follows the
+  surplus: before, once the charger had taken the surplus of a heater whose
+  thermostat had cut, the heater did not get its place back when the
+  thermostat closed again.
+
+### Changed
+
+- `capacity_now` is also sent at once when `accepts_heat` changes or the
+  learned power of the element changes by 50 W. `max_w` and `wanted_w` mean
+  what they meant.
+
+### When updating
+
+- Nothing to configure: the settings and the entities do not change, and
+  nothing changes outside a cooperative session. Update SolarSplit to 0.9.1
+  too: an older SolarSplit ignores the new fields and works as before, and
+  SolarSplit 0.9.1 with an older TankWise works as SolarSplit 0.9.0.
+
 ## [0.20.0] - 2026-12-07
 
 ### Fixed

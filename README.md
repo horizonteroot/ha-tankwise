@@ -548,7 +548,8 @@ on each other. The contract between them is
   repair issue asks to update them.
 - In a cooperative session the two exchange data messages. TankWise sends
   the water heater's need (energy and target before the next appointment),
-  its capacity now (0 W when the tank is full), its urgency (`critical` while
+  its capacity now (0 W when the tank is full; whether the tank takes heat
+  now, and the learned power of its element), its urgency (`critical` while
   the plan puts hot water at risk, `soon` while it needs the sun), the value
   of the sun per hour and its planned grid heating. SolarSplit sends the solar
   state, the power margin, the sun allocated to the heater and the expected
@@ -557,6 +558,13 @@ on each other. The contract between them is
   the *Reserved surplus* input, and SolarSplit takes the heater's urgency from
   TankWise's message instead of *Plan at risk*. TankWise still writes the
   regulator's mode and manual switch as in independent mode.
+- SolarSplit (0.9.1 or later) also takes from TankWise whether the tank takes
+  heat: while the thermostat is open the loads behind the heater (an EV
+  charger that follows the surplus, for example) get the surplus at once, and
+  when it closes again the heater gets its place back even if another load is
+  using the whole surplus. TankWise does not see the thermostat: after a
+  cut-off it says the tank takes heat again when the element draws power, or
+  when the tank is 5 °C below its cut-off temperature.
 - Outside a cooperative session (SolarSplit not installed, cooperative mode
   off, or `degraded`) none of this is used: the *Reserved surplus* input and
   *Plan at risk* work as described above. The **Coordination** diagnostic

@@ -19,6 +19,12 @@ from .model.optimizer import Plan
 # The tank counts as full (the thermostat is about to cut, or has cut) within
 # this many °C of its learned cut-off temperature.
 FULL_MARGIN = 1.0
+# After a cut-off the thermostat stays open until the water has cooled by its
+# differential, which is not learned: this far below the cut-off it has closed
+# again for sure. In between, only the element drawing power proves it.
+RECLOSE_MARGIN = 5.0
+# The element is heating above this power (W): the thermostat is closed.
+HEATING_W = 50.0
 # Grid heating that one kWh of sun at an hour can replace: the plan's grid
 # heating of the next hours, at most this far ahead.
 SOLAR_VALUE_HORIZON = timedelta(hours=24)
@@ -41,6 +47,49 @@ def _hour(moment: datetime) -> datetime:
 def tank_full(temperature: float | None, cutoff: float) -> bool:
     """Whether the tank cannot take more now."""
     return temperature is not None and temperature >= cutoff - FULL_MARGIN
+
+
+class ThermostatWatch:
+    """The thermostat as last observed: open after a cut-off until it heats again.
+
+    Not saved: after a start it is taken as closed until a cut-off is observed.
+    """
+
+    def __init__(self) -> None:
+        self.cut_open = False
+        self._seen: datetime | None = None
+        self._watched = False
+
+    def update(self, power: float | None, last_cutoff: datetime | None) -> bool:
+        """Follow one reading; whether the element is heating now."""
+        heating = power is not None and power > HEATING_W
+        seen = self._seen
+        new = last_cutoff is not None and (seen is None or last_cutoff > seen)
+        if self._watched and new:
+            self.cut_open = True
+        elif heating:
+            self.cut_open = False
+        self._seen, self._watched = last_cutoff, True
+        return heating and not self.cut_open
+
+
+def accepts_heat(
+    temperature: float | None, cutoff: float, *, heating: bool, cut_open: bool
+) -> bool | None:
+    """Whether the tank takes heat if it is offered power now; None: not known.
+
+    True while the element draws power, whatever the probe says. False within
+    FULL_MARGIN of the cut-off, and after a cut-off was observed (`cut_open`: no
+    heating seen since) until the water is RECLOSE_MARGIN below the cut-off:
+    the thermostat is open, or may still be. Without a temperature it is not known.
+    """
+    if heating:
+        return True
+    if temperature is None:
+        return None
+    if tank_full(temperature, cutoff):
+        return False
+    return not (cut_open and temperature >= cutoff - RECLOSE_MARGIN)
 
 
 def heater_need(
@@ -88,20 +137,37 @@ def heater_need_changed(old: dict[str, Any], new: dict[str, Any]) -> bool:
 
 
 def capacity_now(
-    *, heater_power_w: float, full: bool, off: bool, wanted_w: float
+    *,
+    heater_power_w: float,
+    full: bool,
+    off: bool,
+    wanted_w: float,
+    accepts: bool | None = None,
 ) -> dict[str, Any]:
-    """What the heater can take now and what the plan wants from the sun."""
+    """What the heater can take now and what the plan wants from the sun.
+
+    `accepts_heat` and `heater_w` say the same about the tank alone, whatever
+    TankWise's mode: whether it takes heat now (None: not known) and the
+    learned power of its element.
+    """
     maximum = 0.0 if full or off else max(heater_power_w, 0.0)
     return {
         "max_w": round(maximum),
         "wanted_w": round(min(max(wanted_w, 0.0), maximum)),
+        "accepts_heat": accepts,
+        "heater_w": round(max(heater_power_w, 0.0)),
     }
 
 
 def capacity_changed(old: dict[str, Any], new: dict[str, Any]) -> bool:
-    """A change of 50 W or more, or the heater becoming full or free again."""
+    """A change of 50 W or more, or the heater becoming full or free again.
+
+    Also when it starts or stops taking heat: SolarSplit acts on it at once.
+    """
     return (
         (old.get("max_w") == 0) != (new.get("max_w") == 0)
+        or old.get("accepts_heat") != new.get("accepts_heat")
+        or abs((old.get("heater_w") or 0) - (new.get("heater_w") or 0)) >= 50
         or abs((old.get("max_w") or 0) - (new.get("max_w") or 0)) >= 50
         or abs((old.get("wanted_w") or 0) - (new.get("wanted_w") or 0)) >= 50
     )

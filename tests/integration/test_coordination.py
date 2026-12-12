@@ -558,6 +558,8 @@ async def test_data_messages_sent_in_cooperative_mode(
     capacity = peer.sent("capacity_now")[0]["payload"]
     assert capacity["max_w"] > 0
     assert 0 <= capacity["wanted_w"] <= capacity["max_w"]
+    assert capacity["accepts_heat"] is True
+    assert capacity["heater_w"] == capacity["max_w"]
     assert peer.sent("urgency")[0]["payload"]["level"] in ("none", "soon", "critical")
     heating = peer.sent("grid_heating_plan")[0]["payload"]["slots"]
     plan = cooperative_entry.runtime_data.planner.plan
