@@ -184,6 +184,11 @@ def _cutoff_attributes(coordinator: TankWiseCoordinator) -> dict[str, Any]:
         else round(tank.temperature_ceiling, 1),
         "calibration_due": controller.calibration_due(tank.timestamp, tank),
         "calibrating": controller.calibrating_since is not None,
+        # How far below the cut-off the thermostat closes again: the median of
+        # the drops observed (3 °C until the first one), and those drops.
+        "reclose_margin": round(coordinator.reclose.margin, 1),
+        "reclose_samples": [round(value, 1) for value in coordinator.reclose.samples],
+        "last_reclose_rejection": coordinator.reclose.last_rejection,
     }
 
 

@@ -328,7 +328,10 @@ async def test_entry_and_store_of_0_16_load_unchanged(
     again = hass_storage[saved["key"]]
     assert again["version"] == saved["version"]
     assert again.get("minor_version") == saved.get("minor_version")
-    assert set(again["data"]) == set(data)
+    # 0.20.2 adds the reclose margin of the thermostat: nothing learned yet.
+    assert set(again["data"]) == set(data) | {"reclose"}
+    assert again["data"]["reclose"] == {"samples": [], "last_rejection": None}
+    assert coordinator.reclose.margin == 3.0
     for key in set(data) - VOLATILE - {"tank"}:
         assert again["data"][key] == data[key], key
 

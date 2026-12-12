@@ -549,6 +549,22 @@
           },
           "calibrating": {
             "name": "Calibrando"
+          },
+          "reclose_margin": {
+            "name": "Margen de recierre del termostato"
+          },
+          "reclose_samples": {
+            "name": "Últimas bajadas hasta el recierre"
+          },
+          "last_reclose_rejection": {
+            "name": "Último recierre no usado",
+            "state": {
+              "draw": "Hubo una extracción de agua caliente",
+              "not_offered": "No se le ofrecía calor antes",
+              "maintenance": "Ventana de mantenimiento",
+              "no_temperature": "Temperatura desconocida",
+              "above_cutoff": "Por encima de la temperatura de corte"
+            }
           }
         }
       },

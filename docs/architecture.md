@@ -560,17 +560,46 @@ the *Reserved surplus* input otherwise (`reserve_source` in the diagnostics).
 
 `accepts_heat` tells SolarSplit whether the tank takes heat if it is offered
 power now, so that SolarSplit reserves the surplus for the heater or gives it to
-the loads behind. TankWise does not see the thermostat, only what it does, and
-its differential is not learned, so the answer is built from what was observed
+the loads behind. TankWise does not see the thermostat, only what it does, so
+the answer is built from what was observed
 (`ThermostatWatch` and `accepts_heat()` in `coordination_data.py`): true while
 the element draws more than 50 W; false within 1 °C of the learned cut-off;
 false after an observed cut-off until the element draws power again or the tank
-is 5 °C below the cut-off (`RECLOSE_MARGIN`); true otherwise; null without a
+is the reclose margin below the cut-off; true otherwise; null without a
 temperature. The watch is not saved: after a restart the thermostat is taken as
 closed until a cut-off is observed. A wrong true costs little: SolarSplit sees
 the surplus the heater leaves and counts it as saturated for 10 min at a time.
 It does not depend on TankWise's mode, unlike `max_w`. `heater_w` is the learned
 power of the element, also when `max_w` is 0.
+
+The **reclose margin** is how far below its cut-off the thermostat closes again
+(`RecloseLearner` in `model/reclose.py`): 3 °C until it is learned. A fixed
+5 °C (0.20.1) was too much: on the real heater the thermostat closed again
+2.5 to 3.5 °C below the learned cut-off, and at rest the tank cools about
+0.37 °C/h, so after a cut-off the heater did not get the surplus back for the
+rest of the afternoon when an EV charger was taking it. A reclose is the
+element drawing more than 50 W again after an observed cut-off. Its drop is the
+learned cut-off temperature less the model's temperature at that moment, and it
+is only a sample when the thermostat decided it:
+
+- heat was on offer for at least 5 min before it with the element drawing none
+  (the regulator asked for power, the power request was above 0, or the plan
+  was heating from the grid): otherwise the element started when the power
+  came, some time after the thermostat had closed;
+- no hot water was drawn since the cut-off (cold water reaches the thermostat
+  and the drop is not its own);
+- no maintenance window since the cut-off, the temperature is known and it is
+  below the learned cut-off.
+
+The margin is the median of the last 10 samples, within 1.5 and 8 °C. The
+samples are saved in the store (section `reclose`, absent in older stores) and
+forgotten with the tank (`reset_learning` with `tank` or `all`). A cut-off from
+before a restart is not followed. The history import does not learn it: what
+was on offer is not in the history. The power request and the grid plan say
+what TankWise wanted, not that the power was there, so a sample can only be too
+large, never too small; the median and the upper limit bound the error. The
+cut-off temperature sensor shows `reclose_margin`, `reclose_samples` and
+`last_reclose_rejection`.
 The optimiser and the controller do not read the coordination.
 
 ## Mains water region

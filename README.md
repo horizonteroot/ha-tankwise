@@ -207,7 +207,7 @@ are translated.
 | Hot water demand forecast | Demand of the next 36 hours (P90), with the 15-minute slots as an attribute |
 | Heat loss coefficient (diagnostic, disabled by default) | Learned UA, in W/K |
 | Learned heating power (diagnostic, disabled by default) | Mean power of the heating element at full output |
-| Thermostat cut-off temperature (diagnostic, disabled by default) | Median of the last 20 cut-offs (from 3; with 2 within 1 °C, their mean; before, the configured one), never above the highest cut-off observed + 1 °C |
+| Thermostat cut-off temperature (diagnostic, disabled by default) | Median of the last 20 cut-offs (from 3; with 2 within 1 °C, their mean; before, the configured one), never above the highest cut-off observed + 1 °C. Attributes `reclose_margin` (how far below the cut-off the thermostat closes again: the median of the last 10 recloses observed, within 1.5 and 8 °C; 3 °C until the first one), `reclose_samples` and `last_reclose_rejection` (why the last reclose was not used: `draw`, `not_offered`, `maintenance`, `no_temperature`, `above_cutoff`) |
 | Effective capacity factor (diagnostic, disabled by default) | Share of the heating energy seen by the probe |
 | Mains water temperature (diagnostic) | Value in use and its source |
 | Coordination (diagnostic) | State of the coordination with SolarSplit: `independent`, `proposed`, `cooperative` or `degraded`; attributes `agreed_version`, `last_heartbeat`, `last_message`, `peer`, `peer_cooperative`, `cooperative_enabled` and `data_received` (see [Cooperative mode](#cooperative-mode-with-solarsplit)) |
@@ -564,7 +564,10 @@ on each other. The contract between them is
   when it closes again the heater gets its place back even if another load is
   using the whole surplus. TankWise does not see the thermostat: after a
   cut-off it says the tank takes heat again when the element draws power, or
-  when the tank is 5 °C below its cut-off temperature.
+  when the tank is the reclose margin below its cut-off temperature. That
+  margin is 3 °C at first and is then learned from the recloses observed
+  while heat was on offer and no hot water was drawn (attribute
+  `reclose_margin` of the *Thermostat cut-off temperature* sensor).
 - Outside a cooperative session (SolarSplit not installed, cooperative mode
   off, or `degraded`) none of this is used: the *Reserved surplus* input and
   *Plan at risk* work as described above. The **Coordination** diagnostic

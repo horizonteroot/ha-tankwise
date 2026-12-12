@@ -7,6 +7,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.2] - 2026-12-12
+
+### Added
+
+- **The reclose margin of the thermostat is learned.** After a cut-off,
+  `accepts_heat` (what TankWise tells SolarSplit in cooperative mode) is true
+  again once the tank is this margin below the learned cut-off temperature.
+  A reclose is the element drawing more than 50 W again after an observed
+  cut-off; its drop is the learned cut-off temperature less the model's
+  temperature at that moment. The margin is the median of the last 10 drops,
+  within 1.5 and 8 °C. A reclose is not used when:
+  - no heat was on offer for at least 5 minutes before it (the regulator
+    asking for power, a power request above 0, or the plan heating from the
+    grid): the element then started when the power came, not when the
+    thermostat closed;
+  - hot water was drawn since the cut-off: the drop is not the thermostat's;
+  - a maintenance window was open since the cut-off, the temperature is not
+    known, or it is above the learned cut-off.
+
+  The samples are saved across restarts and forgotten with the tank
+  (`tankwise.reset_learning` with `tank` or `all`).
+- The *Thermostat cut-off temperature* sensor has the new attributes
+  `reclose_margin`, `reclose_samples` and `last_reclose_rejection` (why the
+  last reclose was not used), translated to English and Spanish.
+
+### Changed
+
+- **The reclose margin starts at 3 °C instead of 5 °C.** On a real 100 L
+  heater the thermostat closed again 2.5 to 3.5 °C below its learned cut-off,
+  and at rest the tank cools about 0.37 °C/h: with 5 °C the heater did not get
+  the surplus back for the rest of the afternoon after a cut-off when an EV
+  charger was taking it.
+
+### Fixed
+
+- Tests: the resend of `heater_need` after 15 minutes failed once in CI. The
+  periodic refresh is a background task, and at the change of slot it waits
+  for the optimiser in the executor; the test did not wait for it, so on a
+  slow machine the following minutes got no refresh and the resend, due in
+  the very last minute of the test, never came. The test now waits for the
+  background tasks, and a new one runs it with a slow optimiser. The code did
+  not change: in real use a late refresh only delays a message by a minute.
+
+### When updating
+
+- Nothing to configure: no new options or entities, and nothing learned is
+  lost. The store gets a new section for the reclose samples, with no
+  migration. The margin is 3 °C until the first reclose is observed.
+- The coordination protocol does not change and SolarSplit does not need an
+  update (0.9.1 or later for `accepts_heat`).
+
 ## [0.20.1] - 2026-12-12
 
 ### Added

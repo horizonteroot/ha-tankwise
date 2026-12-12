@@ -144,6 +144,7 @@ from .model.ledger import Totals
 from .model.maintenance import MaintenanceStatus, MaintenanceTracker
 from .model.optimizer import Plan
 from .model.planning import Mode
+from .model.reclose import RecloseLearner
 from .model.replay import (
     ROLE_AMBIENT,
     ROLE_ENERGY,
@@ -296,6 +297,8 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         # until the element is seen drawing power again. Not saved: after a
         # start it is taken as closed until a cut-off is observed.
         self._thermostat = coordination_data.ThermostatWatch()
+        # How far below its cut-off the thermostat closes again, learned.
+        self.reclose = RecloseLearner()
         self.demand = DemandModel(dt_util.get_default_time_zone())
         # Workday status of the coming days, from the workday integration.
         self._workdays: dict[date, bool] = {}
@@ -381,6 +384,11 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
                     "Stored demand profile not readable, kept aside: %s", err
                 )
                 self._unreadable["demand"] = stored["demand"]
+        if "reclose" in stored:
+            try:
+                self.reclose = RecloseLearner.from_dict(stored["reclose"])
+            except ValueError as err:
+                _LOGGER.warning("Discarding the stored reclose margin: %s", err)
         self._unreadable |= stored.get("unreadable") or {}
         self.planner.restore(stored.get("control") or {})
         self.controller.restore(stored.get("controller") or {})
@@ -401,6 +409,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             "bootstrap": self.bootstrap.as_dict(),
             "control": self.planner.as_dict(),
             "controller": self.controller.as_dict(),
+            "reclose": self.reclose.as_dict(),
             **({"unreadable": self._unreadable} if self._unreadable else {}),
         }
 
@@ -1073,8 +1082,10 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             self.demand.reset()
         elif part == PART_TANK:
             self.model.reset_tank(dt_util.utcnow())
+            self.reclose.reset()
         elif part == PART_ALL:
             self.model.reset_learning()
+            self.reclose.reset()
             self.demand.reset()
         _LOGGER.info("Learned data reset: %s", part)
         await self.async_save_now()
@@ -1240,9 +1251,24 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             at_risk=bool(at_risk)
             or bool(self.planner.plan and self.planner.plan.at_risk),
         )
-        self._store.async_schedule_save(self._stored_data)
         risk_reasons = self._risk_reasons(at_risk)
         power_request = self.planner.power_request(now, tank)
+        # Heat is on offer: the regulator asks for power, the plan wants the
+        # surplus, or it heats from the grid now.
+        slot = self.planner.current_slot(now)
+        self.reclose.update(
+            now,
+            power=sample.power,
+            temperature=tank.equivalent_temperature,
+            cutoff_temperature=tank.cutoff_temperature,
+            last_cutoff=tank.last_cutoff,
+            offered=sample.regulator_demand
+            or power_request[0] > 0
+            or (slot is not None and slot.grid_kwh > 0),
+            drawing=tank.drawing,
+            maintenance=maintenance.active,
+        )
+        self._store.async_schedule_save(self._stored_data)
         if self.data is None or power_request != self.data.power_request:
             self.hass.bus.async_fire(
                 EVENT_POWER_REQUEST,
@@ -1330,6 +1356,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
                     cutoff,
                     heating=heating,
                     cut_open=self._thermostat.cut_open,
+                    margin=self.reclose.margin,
                 ),
             ),
             every=timedelta(seconds=60),

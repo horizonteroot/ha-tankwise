@@ -7,6 +7,7 @@ talks through the ``energy_coordination`` events, as the real one does.
 from __future__ import annotations
 
 from datetime import timedelta
+import time
 from typing import Any
 
 from freezegun.api import FrozenDateTimeFactory
@@ -23,6 +24,7 @@ from pytest_homeassistant_custom_component.common import (
     async_fire_time_changed,
 )
 
+from custom_components.tankwise import planner as planner_module
 from custom_components.tankwise.const import (
     CONF_COOPERATIVE_MODE,
     CONF_REGULATOR_MODE_ENTITY,
@@ -140,7 +142,11 @@ async def _tick(
 ) -> None:
     freezer.tick(timedelta(seconds=seconds))
     async_fire_time_changed(hass)
-    await hass.async_block_till_done()
+    # The periodic refresh is a background task, and it waits for the optimiser
+    # in the executor when the plan is due (a new slot): without waiting for
+    # it here, a slow run leaves it unfinished, the next minutes get no
+    # refresh, and what is sent depends on the real clock.
+    await hass.async_block_till_done(wait_background_tasks=True)
 
 
 def _state(hass: HomeAssistant) -> str:
@@ -578,6 +584,37 @@ async def test_data_messages_sent_in_cooperative_mode(
         peer.heartbeat()
         await _tick(hass, freezer)
     assert len(peer.sent("heater_need")) == 2
+
+
+async def test_heater_need_is_resent_whatever_the_optimiser_takes(
+    hass: HomeAssistant,
+    cooperative_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The 15 min resend does not depend on how long the planning takes.
+
+    The plan is made again at 10:15, in the executor. On a busy machine that
+    refresh used to be left unfinished by the test, and the resend of 10:18
+    never came.
+    """
+    real = planner_module.optimise
+
+    def slow(data: Any) -> Any:
+        time.sleep(0.2)
+        return real(data)
+
+    freezer.move_to(NOW)
+    peer = FakeSolarSplit(hass, capabilities=ALL_DATA)
+    await _setup_with_plan(hass, cooperative_entry)
+    monkeypatch.setattr(planner_module, "optimise", slow)
+    for minute in range(1, 17):
+        peer.heartbeat()
+        await _tick(hass, freezer)
+        # One refresh a minute, each one finished: capacity goes with all.
+        assert len(peer.sent("capacity_now")) == minute
+        # Sent at 10:03, again at 10:18 and not before.
+        assert len(peer.sent("heater_need")) == (2 if minute == 16 else 1)
 
 
 async def test_reserve_comes_through_the_protocol(

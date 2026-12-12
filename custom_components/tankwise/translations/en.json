@@ -549,6 +549,22 @@
           },
           "calibrating": {
             "name": "Calibrating"
+          },
+          "reclose_margin": {
+            "name": "Reclose margin of the thermostat"
+          },
+          "reclose_samples": {
+            "name": "Recent reclose drops"
+          },
+          "last_reclose_rejection": {
+            "name": "Last reclose not used",
+            "state": {
+              "draw": "Hot water was drawn",
+              "not_offered": "No heat was on offer before it",
+              "maintenance": "Maintenance window",
+              "no_temperature": "Temperature not known",
+              "above_cutoff": "Above the cut-off temperature"
+            }
           }
         }
       },

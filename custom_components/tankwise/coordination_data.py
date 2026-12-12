@@ -15,16 +15,16 @@ from homeassistant.util import dt as dt_util
 
 from .coordination import URGENCY_CRITICAL, URGENCY_NONE, URGENCY_SOON
 from .model.optimizer import Plan
+from .model.reclose import HEATING_W, INITIAL_MARGIN
 
 # The tank counts as full (the thermostat is about to cut, or has cut) within
 # this many °C of its learned cut-off temperature.
 FULL_MARGIN = 1.0
 # After a cut-off the thermostat stays open until the water has cooled by its
-# differential, which is not learned: this far below the cut-off it has closed
-# again for sure. In between, only the element drawing power proves it.
-RECLOSE_MARGIN = 5.0
-# The element is heating above this power (W): the thermostat is closed.
-HEATING_W = 50.0
+# differential: this far below the cut-off it is taken as closed again. Learned
+# from the recloses observed (model/reclose.py); this is the value until then.
+# In between, only the element drawing power proves it.
+RECLOSE_MARGIN = INITIAL_MARGIN
 # Grid heating that one kWh of sun at an hour can replace: the plan's grid
 # heating of the next hours, at most this far ahead.
 SOLAR_VALUE_HORIZON = timedelta(hours=24)
@@ -74,13 +74,18 @@ class ThermostatWatch:
 
 
 def accepts_heat(
-    temperature: float | None, cutoff: float, *, heating: bool, cut_open: bool
+    temperature: float | None,
+    cutoff: float,
+    *,
+    heating: bool,
+    cut_open: bool,
+    margin: float = RECLOSE_MARGIN,
 ) -> bool | None:
     """Whether the tank takes heat if it is offered power now; None: not known.
 
     True while the element draws power, whatever the probe says. False within
     FULL_MARGIN of the cut-off, and after a cut-off was observed (`cut_open`: no
-    heating seen since) until the water is RECLOSE_MARGIN below the cut-off:
+    heating seen since) until the water is ``margin`` below the cut-off:
     the thermostat is open, or may still be. Without a temperature it is not known.
     """
     if heating:
@@ -89,7 +94,7 @@ def accepts_heat(
         return None
     if tank_full(temperature, cutoff):
         return False
-    return not (cut_open and temperature >= cutoff - RECLOSE_MARGIN)
+    return not (cut_open and temperature >= cutoff - margin)
 
 
 def heater_need(

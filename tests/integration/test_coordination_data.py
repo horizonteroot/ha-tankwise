@@ -121,9 +121,19 @@ def test_accepts_heat_follows_the_thermostat() -> None:
     assert data.accepts_heat(64.8, 65.0, heating=False, cut_open=True) is False
     # Hot water is used: below the full margin, but the thermostat may be open.
     assert watch.update(0.0, cut) is False
-    assert data.accepts_heat(61.0, 65.0, heating=False, cut_open=True) is False
-    # Far enough below the cut-off it has closed for sure.
-    assert data.accepts_heat(59.9, 65.0, heating=False, cut_open=True) is True
+    assert data.accepts_heat(62.5, 65.0, heating=False, cut_open=True) is False
+    # Below the reclose margin (3 °C until it is learned) it is taken as closed.
+    assert data.RECLOSE_MARGIN == 3.0
+    assert data.accepts_heat(61.9, 65.0, heating=False, cut_open=True) is True
+    # The learned margin replaces it.
+    assert (
+        data.accepts_heat(61.9, 65.0, heating=False, cut_open=True, margin=3.5)
+        is False
+    )
+    assert (
+        data.accepts_heat(62.4, 65.0, heating=False, cut_open=True, margin=2.5)
+        is True
+    )
     # The thermostat has just closed: the element draws power again.
     assert watch.update(1540.0, cut) is True
     assert not watch.cut_open
