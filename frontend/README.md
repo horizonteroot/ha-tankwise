@@ -140,3 +140,10 @@ node scripts/screenshots.mjs
 
 writes the twelve pictures of the README into `images/card/`: the four cases
 in the dark style, in the light theme of Home Assistant and on a 360 px phone.
+The card is in English in them. To try another language, ask for it and give
+a directory of your own, so that the pictures of the repository stay as they
+are:
+
+```bash
+node scripts/screenshots.mjs --lang=es /tmp/card-es
+```

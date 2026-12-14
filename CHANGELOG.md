@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.2] - 2026-12-15
+
+### Changed
+
+- **The screenshots of the card in the README are in English**, like the rest
+  of the documentation: the same four moments, themes and sizes, with the
+  texts and the decimal point of the English card. The card itself does not
+  change: it is still in English or Spanish, after the language of the user.
+- `frontend/scripts/screenshots.mjs` takes the pictures in English by default.
+  Another language is asked for explicitly and written to a directory of its
+  own: `node scripts/screenshots.mjs --lang=es /tmp/card-es`.
+
+### When updating
+
+- Nothing to do: only the pictures of the documentation and the script that
+  takes them change. The integration and the card are the same as in 0.21.1.
+
 ## [0.21.1] - 2026-12-14
 
 ### Changed
