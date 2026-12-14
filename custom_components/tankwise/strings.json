@@ -3,21 +3,25 @@
     "step": {
       "user": {
         "title": "Water heater",
-        "description": "Select the main entities of your electric water heater and its regulator. TankWise will learn how the tank behaves and how hot water is used.",
+        "description": "Select the main entities of your electric water heater and what switches it. TankWise will learn how the tank behaves and how hot water is used.",
         "data": {
           "name": "Name",
           "temperature_sensor": "Tank temperature",
           "power_sensor": "Water heater power",
           "heater_switch": "Water heater power switch",
           "manual_mode_switch": "Regulator manual mode",
-          "price_sensor": "Electricity purchase price"
+          "price_sensor": "Electricity purchase price",
+          "actuator_type": "What switches the water heater",
+          "actuator_switch": "Water heater plug or relay"
         },
         "data_description": {
           "temperature_sensor": "Temperature probe in the upper part of the tank.",
           "power_sensor": "Power currently drawn by the water heater.",
-          "heater_switch": "Switch that feeds the water heater (it must always stay on).",
-          "manual_mode_switch": "Switch that makes the regulator heat at full power (e.g. FreeDS manual mode).",
-          "price_sensor": "Purchase price sensor, e.g. PVPC with the hourly prices of today and tomorrow as attributes."
+          "heater_switch": "Switch that feeds the water heater (it must always stay on). Required with a regulator; with an on/off plug, leave it empty unless a separate switch feeds the plug.",
+          "manual_mode_switch": "Switch that makes the regulator heat at full power (e.g. FreeDS manual mode). Required with a regulator; leave it empty otherwise.",
+          "price_sensor": "Purchase price sensor, e.g. PVPC with the hourly prices of today and tomorrow as attributes.",
+          "actuator_type": "A regulator (solar diverter) with a manual mode, a plug or relay that is on or off, or nothing (TankWise only watches and plans).",
+          "actuator_switch": "Only for an on/off plug or relay: TankWise switches it on to heat and off when done."
         }
       },
       "region": {
@@ -92,8 +96,8 @@
         "data_description": {
           "temperature_sensor": "Temperature probe in the upper part of the tank.",
           "power_sensor": "Power currently drawn by the water heater.",
-          "heater_switch": "Switch that feeds the water heater (it must always stay on).",
-          "manual_mode_switch": "Switch that makes the regulator heat at full power (e.g. FreeDS manual mode).",
+          "heater_switch": "Switch that feeds the water heater (it must always stay on). Required with a regulator; with an on/off plug, leave it empty unless a separate switch feeds the plug.",
+          "manual_mode_switch": "Switch that makes the regulator heat at full power (e.g. FreeDS manual mode). Required with a regulator; leave it empty otherwise.",
           "price_sensor": "Purchase price sensor, e.g. PVPC with the hourly prices of today and tomorrow as attributes."
         }
       }
@@ -102,7 +106,9 @@
       "entity_not_found": "Entity not found.",
       "invalid_unit": "The entity has an unsupported unit of measurement.",
       "invalid_state_class": "The energy sensor must have state class 'total' or 'total_increasing'.",
-      "not_numeric": "The entity state is not a number."
+      "not_numeric": "The entity state is not a number.",
+      "required_for_regulator": "A regulator needs this entity.",
+      "required_for_switch": "Select the plug or relay."
     },
     "abort": {
       "already_configured": "This water heater is already configured.",
@@ -116,6 +122,7 @@
         "menu_options": {
           "parameters": "Installation parameters",
           "inputs": "Inputs",
+          "actuator": "What switches the water heater",
           "appointments": "Hot water appointments"
         }
       },
@@ -226,6 +233,18 @@
           "maintenance_margin": "Minutes the maintenance window lasts after the entity goes off, or after a device comes back or restarts: devices reboot after their update."
         }
       },
+      "actuator": {
+        "title": "What switches the water heater",
+        "description": "How the heating element is switched. With a regulator (solar diverter) TankWise uses its manual mode to heat from the grid and leaves it in automatic for the surplus. With an on/off plug or relay TankWise switches it on to heat and off when done; no solar surplus is expected. With none, TankWise sends no orders: it watches, learns and plans only.",
+        "data": {
+          "actuator_type": "What switches the water heater",
+          "actuator_switch": "Water heater plug or relay"
+        },
+        "data_description": {
+          "actuator_type": "A regulator (solar diverter) with a manual mode, a plug or relay that is on or off, or nothing (TankWise only watches and plans).",
+          "actuator_switch": "Only for an on/off plug or relay: TankWise switches it on to heat and off when done."
+        }
+      },
       "appointments": {
         "title": "Hot water appointments",
         "description": "Times when hot water must be ready, with a minimum amount of water (at most six).",
@@ -270,7 +289,9 @@
       "invalid_state_class": "The energy sensor must have state class 'total' or 'total_increasing'.",
       "not_numeric": "The entity state is not a number.",
       "no_days": "Choose at least one day.",
-      "no_name": "Enter a name."
+      "no_name": "Enter a name.",
+      "required_for_switch": "Select the plug or relay.",
+      "regulator_inputs_missing": "A regulator needs its manual mode and the power switch of the water heater: choose Reconfigure on the TankWise entry and select them first."
     },
     "abort": {
       "too_many_appointments": "There are already six appointments, the maximum."
@@ -323,6 +344,13 @@
         "cistern": "In the cistern",
         "pipe": "On the inlet pipe"
       }
+    },
+    "actuator_type": {
+      "options": {
+        "regulator": "Regulator (solar diverter) with manual mode",
+        "switch": "On/off plug or relay",
+        "none": "None (watch only)"
+      }
     }
   },
   "entity": {
@@ -363,7 +391,119 @@
         }
       },
       "tank_temperature": {
-        "name": "Modelled temperature"
+        "name": "Modelled temperature",
+        "state_attributes": {
+          "layers": {
+            "name": "Layers"
+          },
+          "tank_volume_l": {
+            "name": "Tank volume"
+          },
+          "uniform": {
+            "name": "Uniform profile"
+          },
+          "comfort_temperature": {
+            "name": "Comfort temperature"
+          },
+          "liters_above_comfort": {
+            "name": "Litres above comfort"
+          },
+          "comfort_boundary_height": {
+            "name": "Comfort boundary height"
+          },
+          "outlet_temperature": {
+            "name": "Outlet temperature"
+          },
+          "inlet_temperature": {
+            "name": "Inlet temperature"
+          }
+        }
+      },
+      "target_temperature": {
+        "name": "Target temperature",
+        "state_attributes": {
+          "source": {
+            "name": "Decided by",
+            "state": {
+              "plan": "Plan",
+              "boost": "Boost",
+              "anti_legionella": "Anti-legionella",
+              "idle": "Idle"
+            }
+          },
+          "start": {
+            "name": "Expected start"
+          },
+          "end": {
+            "name": "Expected end"
+          },
+          "heating": {
+            "name": "Heating now"
+          },
+          "origin": {
+            "name": "Energy from",
+            "state": {
+              "grid": "Grid",
+              "solar": "Solar surplus",
+              "rescue": "Rescue recharge",
+              "boost": "Boost"
+            }
+          },
+          "energy_kwh": {
+            "name": "Energy"
+          },
+          "minimum": {
+            "name": "Minimum"
+          },
+          "maximum": {
+            "name": "Maximum"
+          }
+        }
+      },
+      "actuator": {
+        "name": "Actuator",
+        "state": {
+          "automatic": "Automatic",
+          "manual": "Manual",
+          "on": "On",
+          "off": "Off",
+          "none": "None"
+        },
+        "state_attributes": {
+          "type": {
+            "name": "Type",
+            "state": {
+              "regulator": "Regulator",
+              "switch": "On/off switch",
+              "none": "None"
+            }
+          },
+          "mode": {
+            "name": "Mode",
+            "state": {
+              "automatic": "Automatic",
+              "manual": "Manual"
+            }
+          },
+          "regulator_mode": {
+            "name": "Regulator mode"
+          },
+          "percent": {
+            "name": "Output"
+          },
+          "on": {
+            "name": "On"
+          },
+          "heating": {
+            "name": "Heating now"
+          },
+          "power_w": {
+            "name": "Power"
+          },
+          "entity_id": {
+            "name": "Entity"
+          }
+        }
       },
       "outlet_temperature": {
         "name": "Estimated outlet temperature",
@@ -1321,6 +1461,9 @@
     },
     "boost_mode_off": {
       "message": "A boost cannot start while TankWise is off."
+    },
+    "boost_no_actuator": {
+      "message": "A boost cannot start: TankWise has nothing to switch the water heater with."
     },
     "cutoff_sample_not_found": {
       "message": "No cut-off sample of {name} matches. Learned samples: {samples} °C."

@@ -7,6 +7,77 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-14
+
+### Added
+
+- **A Lovelace card, `tankwise-card`, that comes with the integration.** It
+  draws the tank in layers with their temperatures and the comfort boundary,
+  the litres available for a shower, the charge, a dial with the target
+  temperature, the next appointment, the heating and the actuator, the cost of
+  today and the shortages of the last 7 days. TankWise serves the card and
+  adds it to the dashboard resources by itself (with the version in its URL):
+  there is no separate repository, nothing to install from HACS and no
+  resource to add. Choosing the TankWise entry is all its configuration; the
+  visual editor has the title, the theme (`glass` or `auto`), the size (`full`
+  or `compact`), switches for the dial, the appointment, the heating, the
+  actuator and the footer, a read-only dial and the animations. English and
+  Spanish. See *Lovelace card* in the README.
+- **A boost from the dial of the card.** Dragging the knob, the − / + buttons
+  or the arrow keys ask for a boost to that temperature after a 3 second
+  countdown that can be cancelled. It writes the *Boost target* number and
+  presses the *Boost* button, so it is the boost of that button, with its
+  maximum duration, its safeties and the safety maximum as the limit.
+- **The temperature profile in layers**, as attributes of the *Modelled
+  temperature* sensor: `layers` (from the bottom up, each with `volume_l` and
+  `temperature`), `tank_volume_l`, `uniform`, `comfort_temperature`,
+  `liters_above_comfort`, `comfort_boundary_height`, `outlet_temperature` and
+  `inlet_temperature`. It is the profile the model counts the useful litres
+  on: one layer per 10 L of the configured volume, with the energy of the
+  layers equal to the stored energy; a mixed tank is uniform at the mean
+  (`uniform: true`). Not recorded.
+- **Target temperature sensor** (`sensor.tankwise_target_temperature`): what
+  the tank is being heated to or will be next, with `source` (`plan`, `boost`,
+  `anti_legionella` or `idle`), the expected `start` and `end`, `heating`,
+  `origin` (`grid`, `solar`, `rescue` or `boost`), `energy_kwh`, `minimum` and
+  `maximum`.
+- **What switches the water heater is an option** (*What switches the water
+  heater*, in the wizard and in **Options**; default: regulator). Besides a
+  regulator with a manual mode, TankWise now works with an **on/off plug or
+  relay** (new option *Water heater plug or relay*: on to heat, off when done,
+  with the same safeties; no solar surplus is expected) and with **none**
+  (it watches, learns and plans, and sends no orders). The regulator manual
+  mode and the power switch are required only with a regulator.
+- **Actuator sensor** (`sensor.tankwise_actuator`): `automatic` or `manual`
+  for a regulator, `on` or `off` for a plug, `none`; attributes `type`,
+  `mode`, `regulator_mode`, `percent`, `on`, `heating`, `power_w` and
+  `entity_id`.
+- The blocks of the *Heating plan* sensor have `liters` (the shower litres the
+  appointment block needs).
+
+### Changed
+
+- **Changing the *Boost target* number while a boost runs moves the target of
+  that boost** (until now it only applied to the next one). Its start, maximum
+  end and energy stay; the logbook says the new target. Lowering the safety
+  maximum below it lowers it too.
+
+### When updating
+
+- Nothing to configure: the config entry is migrated (2.4 → 2.5) and stored as
+  a regulator, which is what every installation was, so it controls the same
+  entities in the same way. Nothing learned is lost; the store does not
+  change.
+- Two new sensors appear: *Target temperature* and *Actuator*.
+- The card is registered by itself when Home Assistant starts with 0.21.0.
+  **Reload the browser** (or close and open the app) once after updating so
+  it loads; then add it from the card picker (*TankWise*) or with
+  `type: custom:tankwise-card`. If the dashboard resources are kept in YAML,
+  the card is loaded as an extra module and needs no entry there either.
+- Home Assistant now loads `http` and `websocket_api` before TankWise (they
+  are part of every installation).
+- SolarSplit: no change; the coordination protocol is the same.
+
 ## [0.20.2] - 2026-12-12
 
 ### Added

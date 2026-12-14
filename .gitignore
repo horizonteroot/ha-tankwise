@@ -28,6 +28,9 @@ coverage.xml
 .ruff_cache/
 .pyre/
 
+# Frontend build
+node_modules/
+
 # Editors and OS
 .vscode/
 .idea/

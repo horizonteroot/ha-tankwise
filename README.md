@@ -38,6 +38,9 @@ purchase price plus the value of the solar surplus).
 3. Install **TankWise** and restart Home Assistant.
 4. Go to **Settings → Devices & services → Add integration → TankWise**.
 
+The [Lovelace card](#lovelace-card) comes with the integration: there is
+nothing else to install and no resource to add.
+
 ## Configuration
 
 Everything is configured from the UI; nothing goes into `configuration.yaml`
@@ -47,10 +50,19 @@ and no entity ID is fixed in the code.
 
 - Tank temperature probe (°C or °F). Say where it is in **Options → Parameters → Probe position**: at the top of the tank (it sees the water leaving), or in the thermostat's sheath, low in the tank next to the element (common in DIY installations: a thermocouple slid into the sheath). In the sheath the probe stays hot during the first litres of a draw and then falls quickly when the cold front reaches it, long before the hot water at the top runs out. It still bounds the model: the mean is never taken below the *Volume below the probe* (30 %) at the mains temperature and the rest at the probe's.
 - Water heater power (W or kW).
-- Water heater power switch (it must always stay on).
-- Regulator manual mode: switch that makes the regulator heat at full power
-  (e.g. the FreeDS manual mode).
 - Electricity purchase price (e.g. PVPC).
+- **What switches the water heater** (regulator by default), and its entities:
+
+  | Actuator | Entities | What TankWise does |
+  |----------|----------|--------------------|
+  | Regulator (solar diverter) with manual mode | *Regulator manual mode* (the switch that makes it heat at full power, e.g. the FreeDS manual mode) and *Water heater power switch* (it must always stay on), both required | Manual mode on to heat from the grid, automatic for the surplus; the power switch is only opened as a last resort (see [Control and safeties](#control-and-safeties)) |
+  | On/off plug or relay | *Water heater plug or relay*, required. The power switch is optional: leave it empty unless a separate switch feeds the plug | Plug on to heat, off when done, with the same safeties. No solar surplus is expected: without a regulator nothing sends it to the element |
+  | None (watch only) | None | Sends no orders in any mode and a boost is refused: it watches, learns and plans only |
+
+  The actuator is chosen when TankWise is added and changed later in
+  **Options → What switches the water heater**; the regulator entities are
+  changed with **Reconfigure**. Installations from before 0.21 are regulators
+  and keep working as they did.
 
 **Recommended and optional inputs**
 
@@ -122,8 +134,8 @@ before 0.17 keep the region they had.
 
 **Options**
 
-The options menu has three parts: installation parameters, inputs and hot
-water appointments. The parameters show only the tank volume and the mains
+The options menu has four parts: installation parameters, inputs, what
+switches the water heater and hot water appointments. The parameters show only the tank volume and the mains
 water region; everything TankWise learns by itself is folded under
 **Advanced options**:
 
@@ -131,6 +143,8 @@ water region; everything TankWise learns by itself is folded under
 |-----------|---------|
 | Volume | 100 L |
 | Mains water region | None: chosen at setup |
+| What switches the water heater (its own step of the options): regulator, on/off plug or relay, or none | Regulator |
+| Water heater plug or relay (only with an on/off plug or relay) | None |
 | Cooperative mode with SolarSplit (see [Cooperative mode](#cooperative-mode-with-solarsplit)) | Off |
 | Safety automations (see [Conflicting automations](#conflicting-automations)) | None |
 | *Advanced:* heating power (initial value, then learned) | 1500 W |
@@ -197,7 +211,9 @@ are translated.
 | Hot water available | Useful litres at the shower temperature before the water runs below the comfort temperature; in a stratified tank, `k_use` times the layers of its profile at least 2 °C above the shower temperature (attributes: theoretical litres, `stratified`, `useful_floor_temperature`, `top_temperature`, `shortage_margin_liters`, `shortage_margin_temperature`) |
 | Maintenance in progress (binary) | On during a maintenance window (see [Maintenance window](#maintenance-window)); attributes `source`, `until` and `devices` |
 | Plan at risk (binary) | On when hot water cannot be guaranteed: an appointment needs more than a full tank gives, the usual demand is not covered, or the regulator or the probe is unavailable before an appointment; also while the plan counts on SolarSplit's priority (`solar_priority`, see [Coordination with other loads](#solar-surplus-and-anti-legionella)). `reasons` attribute |
-| Modelled temperature | Equivalent (mixed) tank temperature tracked by the model: the stored energy as a temperature |
+| Modelled temperature | Equivalent (mixed) tank temperature tracked by the model: the stored energy as a temperature. Its attributes give the **temperature profile in layers** the model counts the useful litres on (not recorded): `layers` (from the bottom up, each with `volume_l` and `temperature`; one layer per 10 L of the tank, so 5 for 50 L and 15 for 150 L), `tank_volume_l`, `uniform` (true for a mixed tank: every layer at the mean), `comfort_temperature`, `liters_above_comfort`, `comfort_boundary_height` (height of the comfort boundary from the bottom, 0 to 1: 0 when everything is above it, 1 when everything is below), `outlet_temperature` and `inlet_temperature`. The energy of the layers is the stored energy |
+| Target temperature | What the tank is being heated to, or will be next. Attributes: `source` (`boost`: the boost target; `plan`: the temperature the plan reaches with the heating in progress or its next grid heating; `anti_legionella`: the target of the cycle when that heating is the cycle's; `idle`: nothing scheduled from the grid, so the surplus the plan expects next, or the thermostat cut-off when none is expected), `start` (expected start, empty once started), `end`, `heating` (the element draws power now), `origin` (`grid`, `solar`, `rescue` or `boost`), `energy_kwh`, `minimum` and `maximum` (the safety maximum) |
+| Actuator | What switches the element and what it is doing: `automatic` or `manual` (regulator), `on` or `off` (plug), `none`. Attributes: `type` (`regulator`, `switch`, `none`), `mode`, `regulator_mode` (the regulator's own mode entity), `percent` (regulator output, 0 to 100; a sensor in W is compared with the learned power), `on`, `heating`, `power_w` and `entity_id` (the entity TankWise switches) |
 | Estimated outlet temperature | Temperature of the hot layer at the outlet. With the probe at the top, what it sees: the modelled temperature plus the expected stratification. With the probe in the thermostat's sheath, the temperature of the last full charge less the losses (draws do not lower it while hot water remains) |
 | Model status | `calibrated`, `learning` or `uncertain`; attributes `reason`, `missing` (what is needed to calibrate), the `samples` of each learned parameter, the rest windows not used for the heat losses by reason (`loss_rejections`, `last_loss_rejection`), the intervals between cut-offs not used for the energy balance (`loss_balance_rejections`), and the time constant of the mixing of the hot layer at rest (`mixing_tau_hours`, 6 h until learned) |
 | Last draw | Start of the last hot water draw, with its energy, litres (with a hot water meter), minimum temperature and whether there was a shortage |
@@ -425,6 +441,11 @@ skipped. Afterwards the plan is computed again with the energy already
 stored. If the water is already above the target, nothing happens and the
 logbook says so.
 
+While a boost runs, changing the **boost target** number moves the target of
+that boost (its start, maximum end and energy stay): the dial of the
+[card](#lovelace-card) works this way. The target is never above the
+**safety maximum** number.
+
 | Entity / service | Description |
 |------------------|-------------|
 | Boost (button) | Starts a boost; pressed while it runs, cancels it (one push button does both) |
@@ -453,6 +474,75 @@ of a ZHA, Zigbee2MQTT, Z-Wave or Shelly button, an event...), the action
 (toggle, start only or cancel only) and optionally a temperature and a
 duration. Import it from **Settings → Automations & scenes → Blueprints →
 Import blueprint** with its GitHub URL.
+
+## Lovelace card
+
+![TankWise card: hot tank at rest](images/card/card-hot-dark.png)
+
+`tankwise-card` draws the tank as the model sees it: the water in layers with
+their temperatures, the comfort boundary, what is available for a shower, the
+target temperature on a dial, the next appointment, the heating and the
+actuator. It comes with the integration: TankWise serves it and adds it to
+the dashboard resources by itself, so it is in the card picker as **TankWise**
+as soon as the integration is set up.
+
+| Tepid, stratified, plug | Heating with surplus | Manual boost |
+|---|---|---|
+| ![Tepid tank](images/card/card-tepid-dark.png) | ![Solar heating](images/card/card-solar-dark.png) | ![Boost](images/card/card-boost-dark.png) |
+
+| Light theme | Phone (360 px) |
+|---|---|
+| ![Light theme](images/card/card-tepid-light.png) | ![Phone](images/card/card-tepid-mobile.png) |
+
+```yaml
+type: custom:tankwise-card
+entry_id: 01JABCDEFGHJKMNPQRSTVWXYZ0   # chosen in the visual editor
+```
+
+Choosing the TankWise entry is all it needs: every entity is found from the
+entry, also after renaming them.
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `entry_id` | first entry | The TankWise entry (water heater) to show |
+| `title` | "Water heater" / «Termo» | Title of the card |
+| `theme` | `glass` | `glass`: the dark design, whatever the theme; `auto`: the colours of the Home Assistant theme (light or dark) |
+| `size` | `full` | `full` or `compact` (smaller tank, no tiles, one line per row) |
+| `language` | `auto` | `auto` (the language of the user), `en` or `es` |
+| `show_dial` | `true` | The target temperature dial |
+| `show_appointment` | `true` | The next appointment row |
+| `show_heating` | `true` | The heating row |
+| `show_actuator` | `true` | The actuator row (never shown without an actuator) |
+| `show_footer` | `true` | Cost of today and hot water shortages of the last 7 days |
+| `dial_readonly` | `false` | The dial only shows the target: no boost from the card |
+| `animations` | `true` | Sheen on the water, bubbles and glow; always off when the browser asks for reduced motion |
+| `entities` | none | Replaces any entity the card found, by key: `tank_temperature`, `available_liters`, `charge`, `target_temperature`, `actuator`, `mode`, `plan`, `plan_at_risk`, `boost_active`, `boost_target`, `boost_duration`, `max_temperature`, `boost`, `cancel_boost`, `cost_today`, `water_shortages_7d` |
+
+The card works in sections and masonry dashboards, in English and Spanish
+(the language of the user), and tapping a block opens the details of its
+entity. Tapping a layer of the tank shows its temperature and litres.
+
+**The tank.** The layers are the profile of the *Modelled temperature*
+sensor, coloured from blue (10 °C) through teal (38 °C) and amber to red
+(66 °C and above). The dashed line is the comfort temperature: the water
+under it, hatched, is too cold to use. The pill at the top is the outlet
+temperature and the one at the bottom the mains water. The element glows
+while it heats. The shape follows the volume: a 50 L tank is squatter than a
+150 L one.
+
+**The dial and the boost.** The dial shows the *Target temperature* sensor,
+from 30 °C to the safety maximum: the arc is filled up to the temperature of
+the tank now, and the stretch from there to the target is red while the
+element heats. Under the target it says who decides: *TankWise · idle*,
+*TankWise · at 04:10* (the next heating of the plan), *TankWise · heating*,
+or *Manual boost*. Drag the knob, press **−** / **+** or use the arrow keys
+to ask for a boost to that temperature: after a 3 second countdown, which
+can be cancelled, the card writes the *Boost target* number and presses the
+*Boost* button, so the boost is the same as from that button: it ends at the
+target, at the thermostat cut-off, after the *Boost maximum duration*, on a
+safety or when cancelled, and never goes above the safety maximum. While a
+boost runs, moving the dial changes its target, and tapping the centre
+offers **Cancel boost**. With `dial_readonly: true` the dial only shows.
 
 ## Solar surplus and anti-legionella
 
@@ -761,6 +851,23 @@ uv pip install --python .venv/bin/python -r requirements_test.txt
 
 The models in `custom_components/tankwise/model/` are pure Python and do not
 import Home Assistant.
+
+The card is built from the TypeScript sources in `frontend/` into
+`custom_components/tankwise/frontend/tankwise-card.js`, which is committed
+(Home Assistant serves that file; nobody builds on install):
+
+```bash
+cd frontend
+npm ci
+npm run check    # types
+npm run build    # the bundle
+npm run syntax   # the bundle parses as ES2019
+npm run smoke    # the card in a headless Chrome, over the demo page
+npm run demo     # the demo page, to look at the card
+```
+
+The **Frontend** workflow runs them and fails when the committed bundle is
+not the one the sources build.
 
 ### Exporting history for the simulation bench
 

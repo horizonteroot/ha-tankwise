@@ -130,6 +130,8 @@ async def test_v1_entry_is_migrated(
         CONF_OCCUPANCY_ENTITY: OCCUPANCY,
         CONF_EXPORT_POWER_SENSOR: "sensor.solar_surplus",
         CONF_REGULATOR_SENSOR: REGULATOR,
+        # 0.21: what switches the element, a regulator as it always was.
+        "actuator_type": "regulator",
     }
     assert entity_registry.async_get(showers.entity_id) is None
 
@@ -274,7 +276,7 @@ async def test_entry_without_region_keeps_the_former_default(
     set_input_states(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    assert entry.minor_version == CONFIG_ENTRY_MINOR_VERSION == 4
+    assert entry.minor_version == CONFIG_ENTRY_MINOR_VERSION == 5
     assert entry.options[CONF_WATER_REGION] == REGION_BALEARIC_ISLANDS
     assert {**entry.options, CONF_WATER_REGION: None} == {
         **options,
@@ -295,5 +297,5 @@ async def test_entry_with_region_keeps_it(hass: HomeAssistant) -> None:
     set_input_states(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    assert entry.minor_version == 4
+    assert entry.minor_version == 5
     assert entry.options[CONF_WATER_REGION] == "canary_islands"

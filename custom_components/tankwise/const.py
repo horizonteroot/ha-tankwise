@@ -13,7 +13,7 @@ CONFIGURATION_URL: Final = "https://github.com/horizonteroot/ha-tankwise"
 
 UPDATE_INTERVAL: Final = timedelta(seconds=60)
 CONFIG_ENTRY_VERSION: Final = 2
-CONFIG_ENTRY_MINOR_VERSION: Final = 4
+CONFIG_ENTRY_MINOR_VERSION: Final = 5
 
 # ---------------------------------------------------------------------------
 # Required inputs (config entry data, changed with "Reconfigure")
@@ -31,6 +31,39 @@ REQUIRED_INPUT_KEYS: Final = (
     CONF_MANUAL_MODE_SWITCH,
     CONF_PRICE_SENSOR,
 )
+# The inputs every installation needs, whatever heats the tank.
+BASE_INPUT_KEYS: Final = (
+    CONF_TEMPERATURE_SENSOR,
+    CONF_POWER_SENSOR,
+    CONF_PRICE_SENSOR,
+)
+# The ones only a regulator needs: its manual mode and the switch that cuts
+# the supply of the water heater behind it.
+REGULATOR_INPUT_KEYS: Final = (CONF_HEATER_SWITCH, CONF_MANUAL_MODE_SWITCH)
+
+# ---------------------------------------------------------------------------
+# What switches the heating element (config entry options, 0.21)
+# ---------------------------------------------------------------------------
+CONF_ACTUATOR_TYPE: Final = "actuator_type"
+# A regulator (solar diverter) with a manual mode: the installation TankWise
+# was written for, and the default.
+ACTUATOR_REGULATOR: Final = "regulator"
+# A plug or relay that is on or off: on, the element heats from the grid.
+ACTUATOR_SWITCH: Final = "switch"
+# Nothing to switch: TankWise watches, learns and plans, and sends no orders.
+ACTUATOR_NONE: Final = "none"
+ACTUATOR_TYPES: Final = (ACTUATOR_REGULATOR, ACTUATOR_SWITCH, ACTUATOR_NONE)
+# The plug or relay of an on/off actuator.
+CONF_ACTUATOR_SWITCH: Final = "actuator_switch"
+DEFAULT_ACTUATOR_TYPE: Final = ACTUATOR_REGULATOR
+
+
+def required_input_keys(actuator_type: str | None) -> tuple[str, ...]:
+    """Return the required inputs (config entry data) of an actuator type."""
+    if (actuator_type or DEFAULT_ACTUATOR_TYPE) == ACTUATOR_REGULATOR:
+        return REQUIRED_INPUT_KEYS
+    return BASE_INPUT_KEYS
+
 
 # ---------------------------------------------------------------------------
 # Recommended and optional inputs (config entry options)
@@ -218,6 +251,7 @@ DEFAULT_PARAMETERS: Final = {
     CONF_BILLING_DAY: DEFAULT_BILLING_DAY,
     CONF_ENERGY_TERM_FACTOR: DEFAULT_ENERGY_TERM_FACTOR,
     CONF_COOPERATIVE_MODE: DEFAULT_COOPERATIVE_MODE,
+    CONF_ACTUATOR_TYPE: DEFAULT_ACTUATOR_TYPE,
     CONF_SAFETY_AUTOMATIONS: [],
     CONF_SAFETY_CUT_ENTITY: None,
 }
@@ -343,6 +377,9 @@ FORECAST_HOURS: Final = 36
 # Planning
 REPLAN_DEVIATION: Final = 3.0  # °C between the plan and the tank
 SURPLUS_EXPORT_W: Final = 50.0  # exporting above this: heating with surplus
+
+# Target temperature sensor: the lower end of its scale (°C).
+TARGET_MINIMUM: Final = 30.0
 
 # The other integration of the coordination protocol (docs/coordination-protocol.md).
 PEER_DOMAIN: Final = "solarsplit"

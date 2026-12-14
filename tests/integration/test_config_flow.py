@@ -331,7 +331,12 @@ async def test_already_configured(
 async def _options_menu(hass: HomeAssistant, entry: MockConfigEntry, choice: str):
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] is FlowResultType.MENU
-    assert result["menu_options"] == ["parameters", "inputs", "appointments"]
+    assert result["menu_options"] == [
+        "parameters",
+        "inputs",
+        "actuator",
+        "appointments",
+    ]
     return await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": choice}
     )
@@ -410,6 +415,7 @@ async def test_options_parameters_with_advanced_section(
         "cooperative_mode": True,
         "safety_automations": ["automation.stuck_triac_cut"],
         CONF_ENERGY_SENSOR: ENERGY,  # inputs are kept
+        "actuator_type": "regulator",  # and so is the actuator
     }
     assert isinstance(mock_entry.options[CONF_PROFILE_DAYS], int)
 

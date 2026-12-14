@@ -9,6 +9,10 @@ and service names, written by 0.16.2, 0.16.3 and 0.16.4 with
 migration and keep everything they learned; the keys it adds (0.16.4: lower
 bounds of k_use, the margin after shortages, the basis of the outlet k_use
 samples) start empty. 0.16.5 only adds the Insufficient capacity sensor.
+
+``compat_0_20_2`` is the same installation written by 0.20.2, the version
+before 0.21.0: 0.21.0 stores what switches the heating element (a regulator,
+as it always was) and adds the target temperature and actuator sensors.
 """
 
 from __future__ import annotations
@@ -35,15 +39,23 @@ from custom_components.tankwise.model.tank import TankModel
 from .conftest import set_input_states, set_optional_states
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
-RELEASES = ("compat_0_16_2", "compat_0_16_3", "compat_0_16_4")
+RELEASES = ("compat_0_16_2", "compat_0_16_3", "compat_0_16_4", "compat_0_20_2")
 # Entities added since (unique ID suffix): 0.16.5, the Insufficient capacity
-# sensor; 0.17.0, the Coordination sensor.
-NEW_ENTITIES = ("insufficient_capacity", "coordination")
+# sensor; 0.17.0, the Coordination sensor; 0.21.0, the target temperature and
+# the actuator.
+NEW_IN_0_21 = ("target_temperature", "actuator")
+NEW_ENTITIES = ("insufficient_capacity", "coordination", *NEW_IN_0_21)
+NEW_ENTITIES_OF = {"compat_0_20_2": NEW_IN_0_21}
+# Config entry minor version each release saved.
+MINOR_OF = {"compat_0_20_2": 4}
 FIXTURE = FIXTURES / os.environ.get("TANKWISE_WRITE_COMPAT", RELEASES[-1])
 NOW = datetime(2026, 12, 1, 20, 15, tzinfo=UTC)  # end of the export
 # The end of the export each fixture was written from (0.16.4 replayed the
 # export of 28/11 - 2/12).
-NOW_OF = {"compat_0_16_4": datetime(2026, 12, 2, 21, 38, tzinfo=UTC)}
+NOW_OF = {
+    "compat_0_16_4": datetime(2026, 12, 2, 21, 38, tzinfo=UTC),
+    "compat_0_20_2": datetime(2026, 12, 2, 21, 38, tzinfo=UTC),
+}
 ENTRY_ID = "01KCOMPAT0164TANKWISE000000"
 # Added to the stored tank by 0.16.4, with their values for an old store.
 NEW_TANK_KEYS = {
@@ -270,11 +282,20 @@ async def test_entry_and_store_of_0_16_load_unchanged(
     assert entry.state is ConfigEntryState.LOADED
 
     # Only the minor version moves (0.17 stores the region of entries without
-    # one; these have theirs): data and options are as they were saved.
-    assert (entry.version, entry.minor_version) == (config["version"], 4)
-    assert config["minor_version"] == 3
+    # one; these have theirs): data and options are as they were saved, plus
+    # what switches the heating element (0.21: a regulator, as it always was).
+    assert (entry.version, entry.minor_version) == (config["version"], 5)
+    assert config["minor_version"] == MINOR_OF.get(release, 3)
     assert dict(entry.data) == config["data"]
-    assert dict(entry.options) == config["options"]
+    assert const.CONF_ACTUATOR_TYPE not in config["options"]
+    assert dict(entry.options) == {
+        **config["options"],
+        const.CONF_ACTUATOR_TYPE: const.ACTUATOR_REGULATOR,
+    }
+    # ... so the orders still go to the same entities.
+    assert entry.runtime_data.actuator_type == const.ACTUATOR_REGULATOR
+    assert entry.runtime_data.control_switch == config["data"]["manual_mode_switch"]
+    assert entry.runtime_data.heater_switch == config["data"]["heater_switch"]
     assert entry.options[const.CONF_WATER_REGION] == "mainland"
     # ... and every key of it is still one the code reads.
     known = {
@@ -330,7 +351,8 @@ async def test_entry_and_store_of_0_16_load_unchanged(
     assert again.get("minor_version") == saved.get("minor_version")
     # 0.20.2 adds the reclose margin of the thermostat: nothing learned yet.
     assert set(again["data"]) == set(data) | {"reclose"}
-    assert again["data"]["reclose"] == {"samples": [], "last_rejection": None}
+    if "reclose" not in data:
+        assert again["data"]["reclose"] == {"samples": [], "last_rejection": None}
     assert coordinator.reclose.margin == 3.0
     for key in set(data) - VOLATILE - {"tank"}:
         assert again["data"][key] == data[key], key
@@ -350,6 +372,6 @@ async def test_entry_and_store_of_0_16_load_unchanged(
     added = [item for item in names["entities"] if item not in before["entities"]]
     prefix = f"{config['entry_id']}_"
     keys = sorted(unique_id.removeprefix(prefix) for _, unique_id, _ in added)
-    assert keys == sorted(NEW_ENTITIES)
+    assert keys == sorted(NEW_ENTITIES_OF.get(release, NEW_ENTITIES))
     names["entities"] = [item for item in names["entities"] if item not in added]
     assert names == before

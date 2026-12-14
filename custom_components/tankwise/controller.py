@@ -15,6 +15,7 @@ safety cut entity. A change of that mark is saved at once.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta
 import logging
 from typing import TYPE_CHECKING, Any
@@ -50,8 +51,6 @@ from .const import (
     CONF_BOOST_AS_SHORTAGE,
     CONF_CUTOFF_CALIBRATION_DAYS,
     CONF_CUTOFF_POWER_THRESHOLD,
-    CONF_HEATER_SWITCH,
-    CONF_MANUAL_MODE_SWITCH,
     CONF_REGULATOR_MARGIN,
     CONF_REGULATOR_OUTPUT_SWITCH,
     CONF_SAFETY_AUTOMATIONS,
@@ -175,7 +174,7 @@ class TankWiseController:
     def async_start(self) -> None:
         """Watch the heater switch and the safety cut entity."""
         entry = self.coordinator.config_entry
-        switch = entry.data.get(CONF_HEATER_SWITCH)
+        switch = self.coordinator.heater_switch
         safety = self.safety_cut_entity
         if not switch:
             return
@@ -281,8 +280,14 @@ class TankWiseController:
 
     @property
     def active(self) -> bool:
-        """Return True if the current mode acts on the regulator."""
-        return self.coordinator.planner.mode in ACTIVE_MODES
+        """Return True if the current mode acts on the regulator.
+
+        Never without an actuator: there is nothing to send orders to.
+        """
+        return (
+            self.coordinator.planner.mode in ACTIVE_MODES
+            and self.coordinator.control_switch is not None
+        )
 
     @property
     def degraded(self) -> DegradedTarget | None:
@@ -339,9 +344,7 @@ class TankWiseController:
         )
 
         safety_cut = self.safety_cut()
-        switch_state = self.hass.states.get(
-            coordinator.config_entry.data.get(CONF_HEATER_SWITCH) or ""
-        )
+        switch_state = self.hass.states.get(coordinator.heater_switch or "")
         cut_state = self.state.cut_state
 
         if (boost := self.boost) is not None:
@@ -609,6 +612,10 @@ class TankWiseController:
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="boost_mode_off"
             )
+        if coordinator.control_switch is None:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="boost_no_actuator"
+            )
         now = dt_util.utcnow()
         target = self.boost_target(temperature, liters)
         minutes = (
@@ -665,6 +672,29 @@ class TankWiseController:
                 ShortageMark(now, now + timedelta(minutes=15), reason="boost")
             )
         await coordinator.async_refresh()
+        return True
+
+    async def async_retarget_boost(self) -> bool:
+        """Give the boost in progress the target of the boost target number.
+
+        Moving the target while a boost runs changes where it stops; nothing
+        else of the boost changes (start, deadline, energy). False if there
+        is no boost.
+        """
+        boost = self.boost
+        if boost is None:
+            return False
+        target = self.boost_target()
+        if target == boost.target:
+            return True
+        self.boost = replace(boost, target=target)
+        log(
+            self.hass,
+            self.coordinator.config_entry.title,
+            "boost_retargeted",
+            target=f"{target:.1f}",
+        )
+        await self.coordinator.async_refresh()
         return True
 
     async def async_cancel_boost(self) -> bool:
@@ -724,15 +754,14 @@ class TankWiseController:
     # ------------------------------------------------------------------
 
     async def _async_execute(self, order: Order) -> None:
-        data = self.coordinator.config_entry.data
         if order.action in (Action.MANUAL_ON, Action.MANUAL_OFF):
-            entity_id = data.get(CONF_MANUAL_MODE_SWITCH)
+            entity_id = self.coordinator.control_switch
         elif order.action in (Action.OUTPUT_ON, Action.OUTPUT_OFF):
             entity_id = self.coordinator.config_entry.options.get(
                 CONF_REGULATOR_OUTPUT_SWITCH
             )
         else:
-            entity_id = data.get(CONF_HEATER_SWITCH)
+            entity_id = self.coordinator.heater_switch
         if not entity_id:
             return
         on = order.action in (Action.MANUAL_ON, Action.HEATER_ON, Action.OUTPUT_ON)
@@ -851,8 +880,8 @@ class TankWiseController:
 
         entry = self.coordinator.config_entry
         controlled = [
-            entry.data.get(CONF_MANUAL_MODE_SWITCH),
-            entry.data.get(CONF_HEATER_SWITCH),
+            self.coordinator.control_switch,
+            self.coordinator.heater_switch,
             entry.options.get(CONF_REGULATOR_OUTPUT_SWITCH),
         ]
         found: set[str] = set()
@@ -969,6 +998,8 @@ class TankWiseController:
         reasons: list[str] = []
         if self.coordinator.planner.mode is Mode.OFF or self._excused:
             return reasons
+        if self.coordinator.control_switch is None:
+            return reasons  # no actuator: nothing to lose, nothing acts
         if self.state.regulator_lost(
             now, self.regulator_margin
         ) and self._heating_before_appointment(now, temperature, degraded):

@@ -27,10 +27,17 @@ This module is pure Python and must not import Home Assistant.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import timedelta
 import math
 
 TOP_MIXING_TAU = timedelta(hours=6)
+
+# Published profile: one layer for about this many litres, within limits (a
+# 50 L tank has 5 layers, a 100 L one 10, a 150 L one 15).
+LAYER_LITERS = 10.0
+MIN_LAYERS = 4
+MAX_LAYERS = 30
 
 
 def relaxed_top(
@@ -69,13 +76,7 @@ def useful_liters(
         if mean <= threshold:
             return 0.0
         return volume_l * (mean - mains) / span
-    # Depth (share of the volume) of the linear part, and its bottom.
-    depth = 2 * (mean - mains) / (top - mains)
-    if depth <= 1:
-        bottom = mains
-    else:
-        depth = 1.0
-        bottom = 2 * mean - top
+    depth, bottom = _linear_part(mean, top, mains)
     if top <= threshold:
         return 0.0
     # Share of the volume above the threshold, from the top down.
@@ -83,6 +84,109 @@ def useful_liters(
     lowest = top - (top - bottom) * share / depth
     average = (top + lowest) / 2
     return volume_l * share * (average - mains) / span
+
+
+def _linear_part(mean: float, top: float, mains: float) -> tuple[float, float]:
+    """Depth (share of the volume) of the linear part, and its bottom.
+
+    For a profile that is not uniform: ``top`` above ``mean`` above ``mains``.
+    """
+    depth = 2 * (mean - mains) / (top - mains)
+    if depth <= 1:
+        return depth, mains
+    return 1.0, 2 * mean - top
+
+
+@dataclass(frozen=True, slots=True)
+class Layer:
+    """A horizontal slice of the tank: its volume and its mean temperature."""
+
+    volume_l: float
+    temperature: float
+
+
+@dataclass(frozen=True, slots=True)
+class TankProfile:
+    """The temperature profile of the tank, in layers from the bottom up."""
+
+    layers: tuple[Layer, ...]
+    volume_l: float
+    # Uniform at the mean temperature: a mixed tank, or a top that is unknown.
+    uniform: bool
+    comfort_temperature: float
+    # Litres of the tank at or above the comfort temperature, and the height
+    # of that boundary from the bottom (0: all of it above, 1: all below).
+    liters_above_comfort: float
+    comfort_boundary_height: float
+
+    def energy_kwh(self, mains: float, kwh_per_liter_kelvin: float) -> float:
+        """Energy of the layers above the mains water."""
+        return sum(
+            layer.volume_l * (layer.temperature - mains) * kwh_per_liter_kelvin
+            for layer in self.layers
+        )
+
+
+def layer_count(volume_l: float) -> int:
+    """Number of layers of the published profile of a tank of ``volume_l``."""
+    return max(MIN_LAYERS, min(MAX_LAYERS, round(volume_l / LAYER_LITERS)))
+
+
+def tank_profile(
+    volume_l: float,
+    mean: float,
+    top: float | None,
+    mains: float,
+    comfort: float,
+) -> TankProfile:
+    """Return the profile :func:`useful_liters` works with, in layers.
+
+    ``top``: the water at the top of a stratified tank; None for a mixed tank
+    or when it is not known, which gives a uniform profile at ``mean``. Each
+    layer holds the mean of the profile over its height, so the energy of the
+    layers is the energy of the tank.
+    """
+    count = layer_count(volume_l)
+    size = volume_l / count
+    if top is None or top - mean < 1e-6 or mean <= mains:
+        share = 1.0 if mean >= comfort else 0.0
+        return TankProfile(
+            layers=tuple(Layer(size, mean) for _ in range(count)),
+            volume_l=volume_l,
+            uniform=True,
+            comfort_temperature=comfort,
+            liters_above_comfort=volume_l * share,
+            comfort_boundary_height=1.0 - share,
+        )
+    depth, bottom = _linear_part(mean, top, mains)
+    start = 1.0 - depth  # height where the linear part begins
+
+    def integral(height: float) -> float:
+        """Integral of the temperature from the bottom up to ``height``."""
+        linear = max(0.0, height - start)
+        return bottom * height + (top - bottom) * linear * linear / (2 * depth)
+
+    layers = tuple(
+        Layer(
+            size,
+            (integral((index + 1) / count) - integral(index / count)) * count,
+        )
+        for index in range(count)
+    )
+    if bottom >= comfort:
+        share = 1.0
+    elif top <= comfort:
+        share = 0.0
+    else:
+        share = depth * (top - comfort) / (top - bottom)
+    return TankProfile(
+        layers=layers,
+        volume_l=volume_l,
+        uniform=False,
+        comfort_temperature=comfort,
+        liters_above_comfort=volume_l * share,
+        comfort_boundary_height=1.0 - share,
+    )
 
 
 def uniform_mean_for(

@@ -1,13 +1,14 @@
 {
   "domain": "tankwise",
   "name": "TankWise",
-  "after_dependencies": ["automation", "logbook", "recorder"],
+  "after_dependencies": ["automation", "frontend", "logbook", "lovelace", "recorder"],
   "codeowners": ["@horizonteroot"],
   "config_flow": true,
+  "dependencies": ["http", "websocket_api"],
   "documentation": "https://github.com/horizonteroot/ha-tankwise",
   "integration_type": "service",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/horizonteroot/ha-tankwise/issues",
   "requirements": [],
-  "version": "0.20.2"
+  "version": "0.21.0"
 }

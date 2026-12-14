@@ -42,7 +42,12 @@ from typing import Any
 
 from .meter_check import MeterCheck
 from .outlet_calibration import OutletCalibration
-from .profile import TOP_MIXING_TAU, useful_liters as profile_useful_liters
+from .profile import (
+    TOP_MIXING_TAU,
+    TankProfile,
+    tank_profile,
+    useful_liters as profile_useful_liters,
+)
 from .signal import ProbeFilter, theil_sen
 
 STORAGE_FORMAT = 2
@@ -931,6 +936,9 @@ class TankState:
     # Time constant of the mixing of the hot layer at rest, and its samples.
     mixing_tau_hours: float = 6.0
     mixing_samples: int = 0
+    # The temperature profile in layers (0.21): the one the useful litres are
+    # counted on, uniform at the mean for a mixed tank. None: no mean.
+    profile: TankProfile | None = None
 
     def loss_power_w(self, ambient_temperature: float) -> float | None:
         """Return the current standing loss in W."""
@@ -1543,6 +1551,24 @@ class TankModel:
             )
         return max(
             0.0, params.volume_l * (mean - params.comfort_min_temperature) / span
+        )
+
+    def profile(self, params: TankParams) -> TankProfile | None:
+        """The temperature profile of the tank in layers (None: no mean).
+
+        The profile :meth:`raw_useful_liters` counts the useful litres on:
+        stratified, linear from the top temperature down; mixed, uniform at
+        the mean.
+        """
+        mean = self._equivalent
+        if mean is None:
+            return None
+        return tank_profile(
+            params.volume_l,
+            mean,
+            self.top_temperature(params) if self.is_stratified(params) else None,
+            params.mains_temperature,
+            params.comfort_min_temperature,
         )
 
     @property
@@ -4264,6 +4290,7 @@ class TankModel:
             last_cutoff=self.last_cutoff,
             heating_peak=self._heating_peak,
             temperature_ceiling=self.temperature_ceiling(params),
+            profile=self.profile(params) if equivalent is not None else None,
         )
 
 

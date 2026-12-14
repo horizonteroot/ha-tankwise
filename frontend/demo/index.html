@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TankWise card demo</title>
+    <style>
+      /* Query: ?case=hot|tepid|solar|boost &view=card|editor|all
+         &theme=glass|auto &mode=dark|light &lang=en|es &server=en|es
+         &language=auto|es|en &volume=50|100|150 &actuator=regulator|switch|none
+         &size=full|compact &width=440 &now=13:40 &readonly=1 &animations=0
+         &countdown=3000 &uniform=1 &profile=none &risk=1 &shortages=2
+         &tankmode=shadow &react=0 &fail=1 &pad=24 */
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+        font-family: Roboto, "Helvetica Neue", Helvetica, Arial, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      body {
+        padding: 24px;
+        box-sizing: border-box;
+        color: #e8edf5;
+        background: #0c0e13;
+        --primary-text-color: #e8edf5;
+        --secondary-text-color: #9aa4b5;
+        --card-background-color: #1c1f27;
+        --ha-card-background: #1c1f27;
+        --divider-color: rgba(255, 255, 255, 0.12);
+        --primary-color: #03a9f4;
+        --secondary-background-color: #14161c;
+        --ha-card-border-radius: 12px;
+      }
+      body.light {
+        color: #1c2733;
+        background: #eef1f5;
+        --primary-text-color: #1c2733;
+        --secondary-text-color: #5d6b7a;
+        --card-background-color: #ffffff;
+        --ha-card-background: #ffffff;
+        --divider-color: rgba(0, 0, 0, 0.12);
+        --primary-color: #0288d1;
+        --secondary-background-color: #f3f6f9;
+      }
+      #stage {
+        display: grid;
+        gap: 24px;
+        align-items: start;
+        justify-content: start;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage"></div>
+    <script type="module">
+      // Written for old browsers too (no top-level await): the smoke test
+      // loads this page in an old Chromium.
+      const params = new URLSearchParams(location.search);
+      const errors = [];
+      window.__errors = errors;
+      window.__events = [];
+      window.addEventListener("error", (event) => errors.push(String(event.message)));
+      window.addEventListener("unhandledrejection", (event) => errors.push(String(event.reason)));
+      // What the card asks Home Assistant to open, and what the editor emits.
+      window.addEventListener("hass-more-info", (event) =>
+        window.__events.push({ type: "more-info", entityId: event.detail.entityId }),
+      );
+      window.addEventListener("config-changed", (event) =>
+        window.__events.push({ type: "config-changed", config: event.detail.config }),
+      );
+
+      // Home Assistant provides ha-card; the demo needs a stand-in.
+      customElements.define(
+        "ha-card",
+        class extends HTMLElement {
+          connectedCallback() {
+            this.style.display = "block";
+          }
+        },
+      );
+
+      const bundle = params.get("bundle") || "../../custom_components/tankwise/frontend/tankwise-card.js";
+
+      function build(mock) {
+        const view = params.get("view") || "card";
+        if (params.get("mode") === "light") document.body.classList.add("light");
+        if (params.get("pad")) document.body.style.padding = `${Number(params.get("pad"))}px`;
+        const stage = document.getElementById("stage");
+        const width = params.get("width");
+        stage.style.gridTemplateColumns = width === "fill" ? "minmax(0, 1fr)" : `${Number(width) || 440}px`;
+        if (width === "fill") stage.style.justifyContent = "stretch";
+
+        const config = { type: "custom:tankwise-card" };
+        for (const key of ["theme", "language", "size", "title"]) {
+          if (params.get(key)) config[key] = params.get(key);
+        }
+        if (params.get("readonly") === "1") config.dial_readonly = true;
+        if (params.get("animations") === "0") config.animations = false;
+        for (const key of ["dial", "appointment", "heating", "actuator", "footer"]) {
+          if (params.get(key) === "0") config[`show_${key}`] = false;
+        }
+
+        const cards = [];
+        if (view !== "editor") {
+          const card = document.createElement("tankwise-card");
+          if (params.get("countdown")) card.countdownMs = Number(params.get("countdown"));
+          card.setConfig(config);
+          card.hass = mock.hass;
+          stage.appendChild(card);
+          cards.push(card);
+        }
+        if (view !== "card") {
+          const editor = document.createElement("tankwise-card-editor");
+          editor.hass = mock.hass;
+          editor.setConfig(config);
+          stage.appendChild(editor);
+          cards.push(editor);
+        }
+        mock.setCards(cards);
+        window.__cards = cards;
+      }
+
+      import("./mock.js")
+        .then((mock) => import(bundle).then(() => build(mock)))
+        .then(() => {
+          window.__ready = true;
+        })
+        .catch((error) => {
+          console.error(error);
+          errors.push(String(error));
+          window.__ready = true;
+        });
+    </script>
+  </body>
+</html>

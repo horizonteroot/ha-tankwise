@@ -521,7 +521,8 @@ class Planner:
         ``reserved``: W per hour that loads ahead of the water heater take
         (SolarSplit's Reserved surplus), subtracted from each hour.
         """
-        if self.solar_forecast is None:
+        if self.solar_forecast is None or not self.coordinator.diverts_surplus:
+            # No forecast, or no regulator to send the surplus to the element.
             return [0.0] * HORIZON_SLOTS
         forecast = extend_forecast(
             self.solar_forecast, start + timedelta(minutes=15 * HORIZON_SLOTS)

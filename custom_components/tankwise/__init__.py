@@ -16,6 +16,8 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
 from .const import (
+    ACTUATOR_REGULATOR,
+    CONF_ACTUATOR_TYPE,
     CONF_APPOINTMENTS,
     CONF_CUTOFF_POWER_THRESHOLD,
     CONF_CUTOFF_TEMPERATURE,
@@ -35,15 +37,17 @@ from .const import (
     DEFAULT_RATED_POWER,
     DOMAIN,
     ISSUE_MISSING_INPUTS,
-    REQUIRED_INPUT_KEYS,
     SETTING_MAINS_WATER_TEMPERATURE,
+    required_input_keys,
 )
 from .coordinator import TankWiseConfigEntry, TankWiseCoordinator
 from .entity import tankwise_entity_id
+from .frontend import async_register_frontend, async_unregister_frontend
 from .model.appointments import load_appointments
 from .model.water import REGION_BALEARIC_ISLANDS
 from .services import async_setup_services
 from .storage import TankWiseStore
+from .websocket_api import async_register_commands
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -84,6 +88,7 @@ _FORMER_DEFAULT_WATER_REGION = REGION_BALEARIC_ISLANDS
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     """Register the services (they work with any loaded entry)."""
     async_setup_services(hass)
+    async_register_commands(hass)
     return True
 
 
@@ -105,6 +110,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: TankWiseConfigEntry) -> 
     entry.async_on_unload(coordinator.async_add_listener(lambda: None))
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # The card comes with the integration: served and registered by itself.
+    await async_register_frontend(hass)
 
     if coordinator.needs_bootstrap:
         coordinator.async_start_bootstrap()
@@ -126,6 +133,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: TankWiseConfigEntry) ->
     """Delete the persisted state and repair issues when the entry is removed."""
     await TankWiseStore(hass, entry.entry_id).async_remove()
     ir.async_delete_issue(hass, DOMAIN, _missing_inputs_issue_id(entry.entry_id))
+    if not hass.config_entries.async_entries(DOMAIN):
+        await async_unregister_frontend(hass)
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: TankWiseConfigEntry) -> bool:
@@ -140,7 +149,21 @@ async def async_migrate_entry(hass: HomeAssistant, entry: TankWiseConfigEntry) -
         _async_migrate_v2_2(hass, entry)
     if entry.version == 2 and entry.minor_version < 4:
         _async_migrate_v2_3(hass, entry)
+    if entry.version == 2 and entry.minor_version < 5:
+        _async_migrate_v2_4(hass, entry)
     return True
+
+
+def _async_migrate_v2_4(hass: HomeAssistant, entry: TankWiseConfigEntry) -> None:
+    """0.20 → 0.21: what switches the heating element is an option.
+
+    Until now it was always a regulator with a manual mode: stored as such,
+    so the installation keeps working exactly as it did.
+    """
+    options = dict(entry.options)
+    options.setdefault(CONF_ACTUATOR_TYPE, ACTUATOR_REGULATOR)
+    hass.config_entries.async_update_entry(entry, options=options, minor_version=5)
+    _LOGGER.info("Migrated TankWise entry %s to version 2.5", entry.title)
 
 
 def _async_migrate_v2_3(hass: HomeAssistant, entry: TankWiseConfigEntry) -> None:
@@ -290,7 +313,11 @@ def _async_update_missing_inputs_issue(
 ) -> None:
     """Ask the user to complete the required inputs (e.g. after an upgrade)."""
     issue_id = _missing_inputs_issue_id(entry.entry_id)
-    missing = [key for key in REQUIRED_INPUT_KEYS if not entry.data.get(key)]
+    missing = [
+        key
+        for key in required_input_keys(entry.options.get(CONF_ACTUATOR_TYPE))
+        if not entry.data.get(key)
+    ]
     if not missing:
         ir.async_delete_issue(hass, DOMAIN, issue_id)
         return

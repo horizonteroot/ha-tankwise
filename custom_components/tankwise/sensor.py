@@ -27,11 +27,23 @@ from homeassistant.helpers.typing import StateType
 from homeassistant.util import dt as dt_util
 
 from .bootstrap import BootstrapStatus
-from .const import CONF_AMBIENT_TEMPERATURE, CONF_TEMPERATURE_SENSOR, SHORTAGE_WINDOW
+from .const import (
+    CONF_AMBIENT_TEMPERATURE,
+    CONF_CUTOFF_POWER_THRESHOLD,
+    CONF_REGULATOR_MODE_ENTITY,
+    CONF_REGULATOR_SENSOR,
+    CONF_TEMPERATURE_SENSOR,
+    CONF_VOLUME,
+    SETTING_MAX_TEMPERATURE,
+    SHORTAGE_WINDOW,
+    TARGET_MINIMUM,
+)
 from .coordination import STATES as COORDINATION_STATES
 from .coordinator import TankWiseConfigEntry, TankWiseCoordinator, TankWiseData
 from .diagnostics import risk_report
 from .entity import AppointmentEntity, TankWiseEntity
+from .inputs import state_unit
+from .model.actuator import ActuatorState, ActuatorStatus, actuator_state
 from .model.demand import MIN_READY_DAYS, day_type
 from .model.tank import (
     MIN_BALANCE_SAMPLES,
@@ -40,6 +52,7 @@ from .model.tank import (
     MIN_OUTLET_USABLE_SAMPLES,
     ModelStatus,
 )
+from .model.target import Target, current_target
 
 PARALLEL_UPDATES = 0
 
@@ -252,6 +265,9 @@ def _plan_attributes(coordinator: TankWiseCoordinator) -> dict[str, Any]:
             {
                 "name": block.name,
                 "start": block.start.isoformat(),
+                # Shower litres the block needs (the appointment's, or the
+                # demand of the block when it is higher).
+                "liters": round(block.required_liters),
                 "required_temperature": round(block.required_temperature, 1),
                 "predicted_temperature": round(block.predicted_temperature, 1),
                 "at_risk": block.at_risk,
@@ -264,6 +280,41 @@ def _plan_attributes(coordinator: TankWiseCoordinator) -> dict[str, Any]:
         # The plan counts on the whole surplus (SolarSplit's priority while
         # the plan is at risk); with the reserve it would be at risk.
         "solar_priority": coordinator.planner.solar_priority,
+    }
+
+
+def _profile_attributes(coordinator: TankWiseCoordinator) -> dict[str, Any]:
+    """The temperature profile of the tank in layers, from the bottom up.
+
+    The profile of the model (the one the useful litres are counted on), so
+    nothing has to work it out again: a card draws these layers as they are.
+    """
+    tank = coordinator.data.tank
+    profile = tank.profile
+    attributes: dict[str, Any] = {
+        "tank_volume_l": float(coordinator.parameters[CONF_VOLUME]),
+        "outlet_temperature": _round(tank.outlet_temperature, 1),
+        "inlet_temperature": round(tank.mains_temperature, 1),
+        "comfort_temperature": coordinator.tank_params.comfort_min_temperature,
+    }
+    if profile is None:
+        return attributes | {
+            "layers": [],
+            "uniform": True,
+            "liters_above_comfort": None,
+            "comfort_boundary_height": None,
+        }
+    return attributes | {
+        "layers": [
+            {
+                "volume_l": round(layer.volume_l, 2),
+                "temperature": round(layer.temperature, 1),
+            }
+            for layer in profile.layers
+        ],
+        "uniform": profile.uniform,
+        "liters_above_comfort": round(profile.liters_above_comfort, 1),
+        "comfort_boundary_height": round(profile.comfort_boundary_height, 3),
     }
 
 
@@ -508,6 +559,7 @@ SENSORS: tuple[TankWiseSensorDescription, ...] = (
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=1,
         value_fn=lambda data: data.tank.equivalent_temperature,
+        attributes_fn=lambda coordinator: _profile_attributes(coordinator),
     ),
     TankWiseSensorDescription(
         key="outlet_temperature",
@@ -739,7 +791,16 @@ async def async_setup_entry(
     coordinator = entry.runtime_data
     async_add_entities(
         [
-            *(TankWiseSensor(coordinator, description) for description in SENSORS),
+            *(
+                (
+                    TankTemperatureSensor
+                    if description.key == "tank_temperature"
+                    else TankWiseSensor
+                )(coordinator, description)
+                for description in SENSORS
+            ),
+            TargetTemperatureSensor(coordinator, "target_temperature"),
+            ActuatorSensor(coordinator, "actuator"),
             HistoryImportSensor(coordinator, "history_import"),
             CoordinationSensor(coordinator, "coordination"),
             *(
@@ -801,6 +862,145 @@ class TankWiseSensor(TankWiseEntity, SensorEntity):
         if (attributes_fn := self.entity_description.attributes_fn) is None:
             return None
         return attributes_fn(self.coordinator)
+
+
+class TankTemperatureSensor(TankWiseSensor):
+    """The mean temperature of the tank, with its profile in layers.
+
+    The profile is what the mean is made of, so it lives here: one entity
+    gives a card the whole picture of the tank. It changes every minute and
+    is of no use in the history, so the recorder leaves it out.
+    """
+
+    _unrecorded_attributes = frozenset(
+        {
+            "layers",
+            "tank_volume_l",
+            "uniform",
+            "comfort_temperature",
+            "liters_above_comfort",
+            "comfort_boundary_height",
+            "outlet_temperature",
+            "inlet_temperature",
+        }
+    )
+
+
+class TargetTemperatureSensor(TankWiseEntity, SensorEntity):
+    """The temperature the tank is being heated to, or will be next."""
+
+    _platform = "sensor"
+    _attr_translation_key = "target_temperature"
+    _attr_device_class = SensorDeviceClass.TEMPERATURE
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+    _unrecorded_attributes = frozenset(
+        {"start", "end", "heating", "origin", "energy_kwh", "minimum", "maximum"}
+    )
+
+    def _target(self) -> Target:
+        coordinator = self.coordinator
+        controller = coordinator.controller
+        now = dt_util.utcnow()
+        boost = controller.boost
+        return current_target(
+            now,
+            plan=coordinator.data.plan,
+            cutoff_temperature=coordinator.data.tank.cutoff_temperature,
+            max_temperature=coordinator.settings[SETTING_MAX_TEMPERATURE],
+            boost_target=boost.target if boost else None,
+            boost_end=controller.expected_boost_end(now) if boost else None,
+            degraded=controller.degraded,
+        )
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the target in force."""
+        return _round(self._target().temperature, 1)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Who decides the target, and when its heating starts and ends."""
+        coordinator = self.coordinator
+        target = self._target()
+        power = coordinator.data.readings.power
+        return {
+            "source": target.source.value,
+            "start": target.start.isoformat() if target.start else None,
+            "end": target.end.isoformat() if target.end else None,
+            "heating": power is not None
+            and power > float(coordinator.parameters[CONF_CUTOFF_POWER_THRESHOLD]),
+            "origin": target.origin.value if target.origin else None,
+            "energy_kwh": _round(target.energy_kwh, 2),
+            "minimum": TARGET_MINIMUM,
+            "maximum": coordinator.settings[SETTING_MAX_TEMPERATURE],
+        }
+
+
+class ActuatorSensor(TankWiseEntity, SensorEntity):
+    """What switches the heating element, and what it is doing."""
+
+    _platform = "sensor"
+    _attr_translation_key = "actuator"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _unrecorded_attributes = frozenset({"percent", "power_w", "heating"})
+
+    def __init__(self, coordinator: TankWiseCoordinator, key: str) -> None:
+        """Initialise the sensor."""
+        super().__init__(coordinator, key)
+        self._attr_options = [status.value for status in ActuatorStatus]
+
+    def _state(self) -> ActuatorState:
+        coordinator = self.coordinator
+        data = coordinator.data
+        regulator = coordinator.config_entry.options.get(CONF_REGULATOR_SENSOR)
+        return actuator_state(
+            coordinator.actuator_type,
+            switch_on=data.readings.manual_mode,
+            power_w=data.readings.power,
+            power_threshold_w=float(
+                coordinator.parameters[CONF_CUTOFF_POWER_THRESHOLD]
+            ),
+            heater_power_w=data.tank.heater_power_w,
+            regulator=data.readings.regulator,
+            regulator_unit=state_unit(self.hass.states.get(regulator))
+            if regulator
+            else None,
+        )
+
+    @property
+    def native_value(self) -> str | None:
+        """Automatic or manual, on or off, or none."""
+        status = self._state().status
+        return status.value if status else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """The kind of actuator, its mode, and its output or state."""
+        coordinator = self.coordinator
+        state = self._state()
+        mode_entity = coordinator.config_entry.options.get(CONF_REGULATOR_MODE_ENTITY)
+        mode_state = (
+            self.hass.states.get(mode_entity)
+            if mode_entity and state.type == "regulator"
+            else None
+        )
+        return {
+            "type": state.type,
+            "mode": state.mode,
+            # The regulator's own mode, as its entity gives it.
+            "regulator_mode": mode_state.state
+            if mode_state is not None
+            and mode_state.state not in ("unknown", "unavailable")
+            else None,
+            "percent": _round(state.percent, 0),
+            "on": state.on,
+            "heating": state.heating,
+            "power_w": _round(coordinator.data.readings.power, 0),
+            # The entity TankWise switches (None: nothing to switch).
+            "entity_id": coordinator.control_switch,
+        }
 
 
 # Shown while an import waits for the probe and the power to report values.

@@ -61,7 +61,13 @@ from homeassistant.util.unit_conversion import (
 import voluptuous as vol
 
 from .const import (
+    ACTUATOR_NONE,
+    ACTUATOR_REGULATOR,
+    ACTUATOR_SWITCH,
+    ACTUATOR_TYPES,
     ADVANCED_PARAMETERS,
+    CONF_ACTUATOR_SWITCH,
+    CONF_ACTUATOR_TYPE,
     CONF_AMBIENT_SENSOR,
     CONF_AMBIENT_TEMPERATURE,
     CONF_APPOINTMENTS,
@@ -116,6 +122,7 @@ from .const import (
     CONF_WORKDAY_ENTITY,
     CONFIG_ENTRY_MINOR_VERSION,
     CONFIG_ENTRY_VERSION,
+    DEFAULT_ACTUATOR_TYPE,
     DEFAULT_MAINTENANCE_MARGIN,
     DEFAULT_NAME,
     DEFAULT_PARAMETERS,
@@ -123,6 +130,7 @@ from .const import (
     INTEGER_PARAMETERS,
     OPTIONAL_INPUT_KEYS,
     PROBE_POSITIONS,
+    REGULATOR_INPUT_KEYS,
     SECTION_ADVANCED,
 )
 from .model.appointments import (
@@ -167,6 +175,11 @@ ERROR_ENTITY_NOT_FOUND = "entity_not_found"
 ERROR_INVALID_UNIT = "invalid_unit"
 ERROR_INVALID_STATE_CLASS = "invalid_state_class"
 ERROR_NOT_NUMERIC = "not_numeric"
+# The actuator type chosen needs this entity.
+ERROR_REQUIRED_FOR_REGULATOR = "required_for_regulator"
+ERROR_REQUIRED_FOR_SWITCH = "required_for_switch"
+# A regulator needs the entities of "Reconfigure" first.
+ERROR_REGULATOR_INPUTS_MISSING = "regulator_inputs_missing"
 
 CONF_APPOINTMENT = "appointment"
 CONF_APPOINTMENT_NAME = "name"
@@ -209,15 +222,32 @@ REQUIRED_INPUTS_SCHEMA = vol.Schema(
             SensorDeviceClass.TEMPERATURE
         ),
         vol.Required(CONF_POWER_SENSOR): _sensor_selector(SensorDeviceClass.POWER),
-        vol.Required(CONF_HEATER_SWITCH): _entity_selector(ON_OFF_DOMAINS),
-        vol.Required(CONF_MANUAL_MODE_SWITCH): _entity_selector(ON_OFF_DOMAINS),
+        # Required with a regulator, checked by the flow: an on/off actuator
+        # has no manual mode, and may have no separate power switch.
+        vol.Optional(CONF_HEATER_SWITCH): _entity_selector(ON_OFF_DOMAINS),
+        vol.Optional(CONF_MANUAL_MODE_SWITCH): _entity_selector(ON_OFF_DOMAINS),
         vol.Required(CONF_PRICE_SENSOR): _sensor_selector(),
     }
 )
 
-USER_SCHEMA = vol.Schema(
-    {vol.Required(CONF_NAME, default=DEFAULT_NAME): TextSelector()}
-).extend(REQUIRED_INPUTS_SCHEMA.schema)
+ACTUATOR_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_ACTUATOR_TYPE, default=DEFAULT_ACTUATOR_TYPE): SelectSelector(
+            SelectSelectorConfig(
+                options=list(ACTUATOR_TYPES),
+                translation_key=CONF_ACTUATOR_TYPE,
+                mode=SelectSelectorMode.LIST,
+            )
+        ),
+        vol.Optional(CONF_ACTUATOR_SWITCH): _entity_selector(ON_OFF_DOMAINS),
+    }
+)
+
+USER_SCHEMA = (
+    vol.Schema({vol.Required(CONF_NAME, default=DEFAULT_NAME): TextSelector()})
+    .extend(REQUIRED_INPUTS_SCHEMA.schema)
+    .extend(ACTUATOR_SCHEMA.schema)
+)
 
 OPTIONAL_INPUTS_SCHEMA = vol.Schema(
     {
@@ -470,9 +500,15 @@ def _validate_numeric(hass: HomeAssistant, entity_id: str) -> str | None:
 
 
 def _validate_required_inputs(
-    hass: HomeAssistant, user_input: dict[str, Any]
+    hass: HomeAssistant,
+    user_input: dict[str, Any],
+    actuator_type: str = DEFAULT_ACTUATOR_TYPE,
 ) -> dict[str, str]:
-    """Validate the required inputs."""
+    """Validate the required inputs of an actuator type.
+
+    A regulator needs its manual mode and the power switch of the water
+    heater. The other types do not: the power switch is checked if given.
+    """
     errors: dict[str, str] = {}
     checks = {
         CONF_TEMPERATURE_SENSOR: _validate_measurement(
@@ -481,16 +517,59 @@ def _validate_required_inputs(
         CONF_POWER_SENSOR: _validate_measurement(
             hass, user_input[CONF_POWER_SENSOR], PowerConverter.VALID_UNITS
         ),
-        CONF_HEATER_SWITCH: _validate_exists(hass, user_input[CONF_HEATER_SWITCH]),
-        CONF_MANUAL_MODE_SWITCH: _validate_exists(
-            hass, user_input[CONF_MANUAL_MODE_SWITCH]
-        ),
         CONF_PRICE_SENSOR: _validate_numeric(hass, user_input[CONF_PRICE_SENSOR]),
     }
+    for key in REGULATOR_INPUT_KEYS:
+        if entity_id := user_input.get(key):
+            checks[key] = _validate_exists(hass, entity_id)
+        elif actuator_type == ACTUATOR_REGULATOR:
+            checks[key] = ERROR_REQUIRED_FOR_REGULATOR
     for key, error in checks.items():
         if error:
             errors[key] = error
     return errors
+
+
+def _validate_actuator(
+    hass: HomeAssistant, user_input: dict[str, Any]
+) -> dict[str, str]:
+    """Validate the switch of an on/off actuator."""
+    if user_input.get(CONF_ACTUATOR_TYPE) != ACTUATOR_SWITCH:
+        return {}
+    if not (entity_id := user_input.get(CONF_ACTUATOR_SWITCH)):
+        return {CONF_ACTUATOR_SWITCH: ERROR_REQUIRED_FOR_SWITCH}
+    if error := _validate_exists(hass, entity_id):
+        return {CONF_ACTUATOR_SWITCH: error}
+    return {}
+
+
+def _actuator_options(user_input: dict[str, Any]) -> dict[str, Any]:
+    """The actuator options to store: the type, and the switch of an on/off one."""
+    kind = user_input.get(CONF_ACTUATOR_TYPE) or DEFAULT_ACTUATOR_TYPE
+    options: dict[str, Any] = {CONF_ACTUATOR_TYPE: kind}
+    if kind == ACTUATOR_SWITCH:
+        options[CONF_ACTUATOR_SWITCH] = user_input[CONF_ACTUATOR_SWITCH]
+    return options
+
+
+def _required_data(user_input: dict[str, Any], actuator_type: str) -> dict[str, Any]:
+    """The required inputs to store (config entry data) for an actuator type.
+
+    The manual mode belongs to a regulator only. A cleared entity is stored
+    as None, so an update of the entry forgets the one it had.
+    """
+    data = {
+        key: value
+        for key, value in user_input.items()
+        if key not in (CONF_ACTUATOR_TYPE, CONF_ACTUATOR_SWITCH)
+    }
+    for key in REGULATOR_INPUT_KEYS:
+        data[key] = user_input.get(key) or None
+    if actuator_type != ACTUATOR_REGULATOR:
+        data[CONF_MANUAL_MODE_SWITCH] = None
+    if actuator_type == ACTUATOR_NONE:
+        data[CONF_HEATER_SWITCH] = None
+    return data
 
 
 def _validate_optional_inputs(
@@ -573,6 +652,7 @@ class TankWiseConfigFlow(ConfigFlow, domain=DOMAIN):
     def __init__(self) -> None:
         """Initialise the flow."""
         self._data: dict[str, Any] = {}
+        self._actuator: dict[str, Any] = {}
         self._region: str | None = None
 
     @staticmethod
@@ -589,9 +669,12 @@ class TankWiseConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             await self.async_set_unique_id(user_input[CONF_TEMPERATURE_SENSOR])
             self._abort_if_unique_id_configured()
-            errors = _validate_required_inputs(self.hass, user_input)
+            kind = user_input.get(CONF_ACTUATOR_TYPE) or DEFAULT_ACTUATOR_TYPE
+            errors = _validate_required_inputs(self.hass, user_input, kind)
+            errors.update(_validate_actuator(self.hass, user_input))
             if not errors:
-                self._data = user_input
+                self._data = _required_data(user_input, kind)
+                self._actuator = _actuator_options(user_input)
                 return await self.async_step_region()
 
         return self.async_show_form(
@@ -605,16 +688,19 @@ class TankWiseConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Change the required inputs of an existing entry."""
         entry = self._get_reconfigure_entry()
+        kind = entry.options.get(CONF_ACTUATOR_TYPE) or DEFAULT_ACTUATOR_TYPE
         errors: dict[str, str] = {}
         if user_input is not None:
             new_unique_id = user_input[CONF_TEMPERATURE_SENSOR]
             if new_unique_id != entry.unique_id:
                 await self.async_set_unique_id(new_unique_id)
                 self._abort_if_unique_id_configured()
-            errors = _validate_required_inputs(self.hass, user_input)
+            errors = _validate_required_inputs(self.hass, user_input, kind)
             if not errors:
                 return self.async_update_reload_and_abort(
-                    entry, unique_id=new_unique_id, data_updates=user_input
+                    entry,
+                    unique_id=new_unique_id,
+                    data_updates=_required_data(user_input, kind),
                 )
 
         return self.async_show_form(
@@ -648,6 +734,7 @@ class TankWiseConfigFlow(ConfigFlow, domain=DOMAIN):
                     data=self._data,
                     options={
                         **DEFAULT_PARAMETERS,
+                        **self._actuator,
                         CONF_WATER_REGION: self._region,
                         **_clean_optional_inputs(user_input),
                     },
@@ -681,7 +768,42 @@ class TankWiseOptionsFlow(OptionsFlowWithReload):
     ) -> ConfigFlowResult:
         """Choose what to change."""
         return self.async_show_menu(
-            step_id="init", menu_options=["parameters", "inputs", "appointments"]
+            step_id="init",
+            menu_options=["parameters", "inputs", "actuator", "appointments"],
+        )
+
+    async def async_step_actuator(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Choose what switches the heating element."""
+        errors: dict[str, str] = {}
+        entry = self.config_entry
+        if user_input is not None:
+            errors = _validate_actuator(self.hass, user_input)
+            if user_input.get(CONF_ACTUATOR_TYPE) == ACTUATOR_REGULATOR and not all(
+                entry.data.get(key) for key in REGULATOR_INPUT_KEYS
+            ):
+                errors["base"] = ERROR_REGULATOR_INPUTS_MISSING
+            if not errors:
+                options = {
+                    key: value
+                    for key, value in entry.options.items()
+                    if key != CONF_ACTUATOR_SWITCH
+                }
+                return self.async_create_entry(
+                    data={**options, **_actuator_options(user_input)}
+                )
+        current = {
+            CONF_ACTUATOR_TYPE: entry.options.get(CONF_ACTUATOR_TYPE)
+            or DEFAULT_ACTUATOR_TYPE,
+            CONF_ACTUATOR_SWITCH: entry.options.get(CONF_ACTUATOR_SWITCH),
+        }
+        return self.async_show_form(
+            step_id="actuator",
+            data_schema=self.add_suggested_values_to_schema(
+                ACTUATOR_SCHEMA, user_input if user_input is not None else current
+            ),
+            errors=errors,
         )
 
     async def async_step_parameters(

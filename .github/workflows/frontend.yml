@@ -1,0 +1,45 @@
+name: Frontend
+
+on:
+  push:
+    paths:
+      - "frontend/**"
+      - "custom_components/tankwise/frontend/**"
+      - ".github/workflows/frontend.yml"
+  pull_request:
+    paths:
+      - "frontend/**"
+      - "custom_components/tankwise/frontend/**"
+      - ".github/workflows/frontend.yml"
+
+jobs:
+  bundle:
+    name: Bundle is up to date
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+      - name: The committed bundle matches the sources
+        run: git diff --exit-code -- ../custom_components/tankwise/frontend/tankwise-card.js
+      - name: The bundle is valid ES2019
+        run: npm run syntax
+      - name: The card loads in the current Chrome
+        run: npm run smoke
+      # The oldest browser supported: the WebView of old wall tablets.
+      - name: Download Chromium 80
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/chromium.zip" \
+            "https://storage.googleapis.com/chromium-browser-snapshots/Linux_x64/722234/chrome-linux.zip"
+          unzip -q "$RUNNER_TEMP/chromium.zip" -d "$RUNNER_TEMP/chromium-80"
+      - name: The card loads in Chromium 80
+        run: CHROME_BIN="$RUNNER_TEMP/chromium-80/chrome-linux/chrome" npm run smoke

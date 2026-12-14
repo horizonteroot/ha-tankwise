@@ -42,9 +42,14 @@ from . import coordination_data
 from .bootstrap import BootstrapInfo, BootstrapStatus, async_bootstrap
 from .compensation_history import async_import_compensation
 from .const import (
+    ACTUATOR_NONE,
+    ACTUATOR_REGULATOR,
+    ACTUATOR_SWITCH,
     BOOTSTRAP_DAYS,
     BOOTSTRAP_INPUT_WAIT,
     BOOTSTRAP_VERSION,
+    CONF_ACTUATOR_SWITCH,
+    CONF_ACTUATOR_TYPE,
     CONF_AMBIENT_SENSOR,
     CONF_AMBIENT_TEMPERATURE,
     CONF_APPOINTMENTS,
@@ -105,12 +110,14 @@ from .const import (
     PART_TANK,
     PEER_DOMAIN,
     PROBE_SHEATH,
-    REQUIRED_INPUT_KEYS,
+    SETTING_BOOST_TARGET,
     SETTING_COMFORT_MIN_TEMPERATURE,
     SETTING_MAINS_WATER_TEMPERATURE,
+    SETTING_MAX_TEMPERATURE,
     SETTING_SHOWER_TEMPERATURE,
     SHORTAGE_WINDOW,
     UPDATE_INTERVAL,
+    required_input_keys,
 )
 from .controller import TankWiseController
 from .coordination import (
@@ -528,7 +535,10 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         may not exist yet: their units would be unknown and the import would
         learn nothing.
         """
-        if any(not self.config_entry.data.get(key) for key in REQUIRED_INPUT_KEYS):
+        if any(
+            not self.config_entry.data.get(key)
+            for key in required_input_keys(self.actuator_type)
+        ):
             _LOGGER.info("History import postponed: the entry is not complete")
             return False
         if not self.hass.is_running:
@@ -589,7 +599,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             ROLE_POWER: data.get(CONF_POWER_SENSOR),
             ROLE_ENERGY: options.get(CONF_ENERGY_SENSOR),
             ROLE_REGULATOR: options.get(CONF_REGULATOR_SENSOR),
-            ROLE_MANUAL_MODE: data.get(CONF_MANUAL_MODE_SWITCH),
+            ROLE_MANUAL_MODE: self.control_switch,
             ROLE_AMBIENT: options.get(CONF_AMBIENT_SENSOR),
             ROLE_OCCUPANCY: options.get(CONF_OCCUPANCY_ENTITY),
             ROLE_WORKDAY: options.get(CONF_WORKDAY_ENTITY),
@@ -653,7 +663,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         options = self.config_entry.options
         power = self.config_entry.data.get(CONF_POWER_SENSOR)
         regulator = options.get(CONF_REGULATOR_SENSOR)
-        manual = self.config_entry.data.get(CONF_MANUAL_MODE_SWITCH)
+        manual = self.control_switch
         occupancy = options.get(CONF_OCCUPANCY_ENTITY)
         # Regulator health: only its availability, restarts and mode matter.
         health: dict[str, Callable[[datetime, State | None], None]] = {}
@@ -809,7 +819,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         return [
             entity
             for entity in (
-                self.config_entry.data.get(CONF_MANUAL_MODE_SWITCH),
+                self.control_switch,
                 options.get(CONF_REGULATOR_MODE_ENTITY),
                 options.get(CONF_REGULATOR_OUTPUT_SWITCH),
                 options.get(CONF_REGULATOR_SENSOR),
@@ -829,6 +839,50 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
     def parameters(self) -> dict[str, Any]:
         """Return the installation parameters, filled with defaults."""
         return {**DEFAULT_PARAMETERS, **self.config_entry.options}
+
+    # ------------------------------------------------------------------
+    # Actuator: what switches the heating element
+    # ------------------------------------------------------------------
+
+    @property
+    def actuator_type(self) -> str:
+        """Return what switches the element: regulator, switch or none."""
+        kind = self.config_entry.options.get(CONF_ACTUATOR_TYPE)
+        return kind if kind in (ACTUATOR_SWITCH, ACTUATOR_NONE) else ACTUATOR_REGULATOR
+
+    @property
+    def control_switch(self) -> str | None:
+        """Return the entity the heating orders go to.
+
+        The manual mode of the regulator, or the plug of an on/off actuator:
+        on, the element heats from the grid. None: nothing to switch.
+        """
+        kind = self.actuator_type
+        if kind == ACTUATOR_REGULATOR:
+            return self.config_entry.data.get(CONF_MANUAL_MODE_SWITCH) or None
+        if kind == ACTUATOR_SWITCH:
+            return self.config_entry.options.get(CONF_ACTUATOR_SWITCH) or None
+        return None
+
+    @property
+    def heater_switch(self) -> str | None:
+        """Return the switch that cuts the supply of the water heater.
+
+        Behind a regulator, the one opened as a last resort. An on/off
+        actuator has none of its own: the plug is what TankWise switches (a
+        separate one may still be given, never the plug itself). Without an
+        actuator TankWise switches nothing.
+        """
+        kind = self.actuator_type
+        switch = self.config_entry.data.get(CONF_HEATER_SWITCH) or None
+        if kind == ACTUATOR_NONE or switch == self.control_switch:
+            return None
+        return switch
+
+    @property
+    def diverts_surplus(self) -> bool:
+        """Return True if the surplus reaches the element by itself."""
+        return self.actuator_type == ACTUATOR_REGULATOR
 
     def mains_water_temperature_at(self, moment: datetime) -> tuple[float, str]:
         """Return the mains water temperature (°C) and its source.
@@ -1148,6 +1202,9 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         tank = self.model.update(self._last_sample, self.tank_params)
         _mains, source = self.mains_water_temperature_at(dt_util.utcnow())
         self.async_set_updated_data(replace(self.data, tank=tank, mains_source=source))
+        if key in (SETTING_BOOST_TARGET, SETTING_MAX_TEMPERATURE):
+            # A boost in progress follows its target (and the safety maximum).
+            await self.controller.async_retarget_boost()
 
     # ------------------------------------------------------------------
     # Update
@@ -1178,7 +1235,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             ambient_temperature=readings.ambient_temperature,
             power_drop=self._drop_detector.drop,
             regulator_configured=bool(
-                self.config_entry.data.get(CONF_MANUAL_MODE_SWITCH)
+                self.control_switch
                 or self.config_entry.options.get(CONF_REGULATOR_SENSOR)
             ),
             hot_water_volume=readings.hot_water_volume,
@@ -1553,8 +1610,8 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             power=self._read_measurement(data.get(CONF_POWER_SENSOR), "power"),
             energy=self._read_measurement(options.get(CONF_ENERGY_SENSOR), "energy"),
             regulator=self._read_float(options.get(CONF_REGULATOR_SENSOR)),
-            manual_mode=self._read_bool(data.get(CONF_MANUAL_MODE_SWITCH)),
-            heater_switch=self._read_bool(data.get(CONF_HEATER_SWITCH)),
+            manual_mode=self._read_bool(self.control_switch),
+            heater_switch=self._read_bool(self.heater_switch),
             regulator_output=self._read_bool(options.get(CONF_REGULATOR_OUTPUT_SWITCH)),
             master=self._read_bool(options.get(CONF_MASTER_ENTITY)),
             occupancy=self._read_bool(options.get(CONF_OCCUPANCY_ENTITY)),
@@ -1639,6 +1696,7 @@ MAINTENANCE_INPUT_KEYS = (
     CONF_ENERGY_SENSOR,
     CONF_HEATER_SWITCH,
     CONF_MANUAL_MODE_SWITCH,
+    CONF_ACTUATOR_SWITCH,
     CONF_REGULATOR_SENSOR,
     CONF_REGULATOR_MODE_ENTITY,
     CONF_REGULATOR_OUTPUT_SWITCH,

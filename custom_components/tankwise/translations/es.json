@@ -3,21 +3,25 @@
     "step": {
       "user": {
         "title": "Termo",
-        "description": "Selecciona las entidades principales de tu termo eléctrico y de su regulador. TankWise aprenderá cómo se comporta el depósito y cómo se usa el agua caliente.",
+        "description": "Selecciona las entidades principales de tu termo eléctrico y qué lo enciende. TankWise aprenderá cómo se comporta el depósito y cómo se usa el agua caliente.",
         "data": {
           "name": "Nombre",
           "temperature_sensor": "Temperatura del depósito",
           "power_sensor": "Potencia del termo",
           "heater_switch": "Interruptor de alimentación del termo",
           "manual_mode_switch": "Modo manual del regulador",
-          "price_sensor": "Precio de compra de la electricidad"
+          "price_sensor": "Precio de compra de la electricidad",
+          "actuator_type": "Qué enciende el termo",
+          "actuator_switch": "Enchufe o relé del termo"
         },
         "data_description": {
           "temperature_sensor": "Sonda de temperatura en la parte alta del depósito.",
           "power_sensor": "Potencia que consume el termo en cada momento.",
-          "heater_switch": "Interruptor que alimenta el termo (debe estar siempre encendido).",
-          "manual_mode_switch": "Interruptor que hace que el regulador caliente a plena potencia (p. ej. el modo manual de FreeDS).",
-          "price_sensor": "Sensor del precio de compra, p. ej. PVPC con los precios horarios de hoy y mañana como atributos."
+          "heater_switch": "Interruptor que alimenta el termo (debe estar siempre encendido). Obligatorio con un regulador; con un enchufe de encendido y apagado, déjalo vacío salvo que otro interruptor alimente el enchufe.",
+          "manual_mode_switch": "Interruptor que hace que el regulador caliente a plena potencia (p. ej. el modo manual de FreeDS). Obligatorio con un regulador; en otro caso, déjalo vacío.",
+          "price_sensor": "Sensor del precio de compra, p. ej. PVPC con los precios horarios de hoy y mañana como atributos.",
+          "actuator_type": "Un regulador (derivador solar) con modo manual, un enchufe o relé de encendido y apagado, o nada (TankWise solo observa y planifica).",
+          "actuator_switch": "Solo para un enchufe o relé de encendido y apagado: TankWise lo enciende para calentar y lo apaga al terminar."
         }
       },
       "region": {
@@ -92,8 +96,8 @@
         "data_description": {
           "temperature_sensor": "Sonda de temperatura en la parte alta del depósito.",
           "power_sensor": "Potencia que consume el termo en cada momento.",
-          "heater_switch": "Interruptor que alimenta el termo (debe estar siempre encendido).",
-          "manual_mode_switch": "Interruptor que hace que el regulador caliente a plena potencia (p. ej. el modo manual de FreeDS).",
+          "heater_switch": "Interruptor que alimenta el termo (debe estar siempre encendido). Obligatorio con un regulador; con un enchufe de encendido y apagado, déjalo vacío salvo que otro interruptor alimente el enchufe.",
+          "manual_mode_switch": "Interruptor que hace que el regulador caliente a plena potencia (p. ej. el modo manual de FreeDS). Obligatorio con un regulador; en otro caso, déjalo vacío.",
           "price_sensor": "Sensor del precio de compra, p. ej. PVPC con los precios horarios de hoy y mañana como atributos."
         }
       }
@@ -102,7 +106,9 @@
       "entity_not_found": "No se encuentra la entidad.",
       "invalid_unit": "La entidad tiene una unidad de medida no compatible.",
       "invalid_state_class": "El sensor de energía debe tener la clase de estado 'total' o 'total_increasing'.",
-      "not_numeric": "El estado de la entidad no es un número."
+      "not_numeric": "El estado de la entidad no es un número.",
+      "required_for_regulator": "Un regulador necesita esta entidad.",
+      "required_for_switch": "Selecciona el enchufe o relé."
     },
     "abort": {
       "already_configured": "Este termo ya está configurado.",
@@ -116,6 +122,7 @@
         "menu_options": {
           "parameters": "Parámetros de la instalación",
           "inputs": "Entradas",
+          "actuator": "Qué enciende el termo",
           "appointments": "Citas de agua caliente"
         }
       },
@@ -226,6 +233,18 @@
           "maintenance_margin": "Minutos que dura la ventana de mantenimiento después de que la entidad se apague, o de que un dispositivo vuelva o se reinicie: los dispositivos se reinician tras su actualización."
         }
       },
+      "actuator": {
+        "title": "Qué enciende el termo",
+        "description": "Cómo se enciende la resistencia. Con un regulador (derivador solar) TankWise usa su modo manual para calentar con la red y lo deja en automático para el excedente. Con un enchufe o relé de encendido y apagado TankWise lo enciende para calentar y lo apaga al terminar; no se cuenta con excedente solar. Con ninguno, TankWise no envía órdenes: solo observa, aprende y planifica.",
+        "data": {
+          "actuator_type": "Qué enciende el termo",
+          "actuator_switch": "Enchufe o relé del termo"
+        },
+        "data_description": {
+          "actuator_type": "Un regulador (derivador solar) con modo manual, un enchufe o relé de encendido y apagado, o nada (TankWise solo observa y planifica).",
+          "actuator_switch": "Solo para un enchufe o relé de encendido y apagado: TankWise lo enciende para calentar y lo apaga al terminar."
+        }
+      },
       "appointments": {
         "title": "Citas de agua caliente",
         "description": "Horas a las que el agua caliente debe estar lista, con una cantidad mínima de agua (como máximo seis).",
@@ -270,7 +289,9 @@
       "invalid_state_class": "El sensor de energía debe tener la clase de estado 'total' o 'total_increasing'.",
       "not_numeric": "El estado de la entidad no es un número.",
       "no_days": "Elige al menos un día.",
-      "no_name": "Escribe un nombre."
+      "no_name": "Escribe un nombre.",
+      "required_for_switch": "Selecciona el enchufe o relé.",
+      "regulator_inputs_missing": "Un regulador necesita su modo manual y el interruptor de alimentación del termo: elige antes Reconfigurar en la entrada de TankWise y selecciónalos."
     },
     "abort": {
       "too_many_appointments": "Ya hay seis citas, el máximo."
@@ -323,6 +344,13 @@
         "cistern": "En el aljibe",
         "pipe": "En la tubería de entrada"
       }
+    },
+    "actuator_type": {
+      "options": {
+        "regulator": "Regulador (derivador solar) con modo manual",
+        "switch": "Enchufe o relé de encendido y apagado",
+        "none": "Ninguno (solo observar)"
+      }
     }
   },
   "entity": {
@@ -363,7 +391,119 @@
         }
       },
       "tank_temperature": {
-        "name": "Temperatura modelada"
+        "name": "Temperatura modelada",
+        "state_attributes": {
+          "layers": {
+            "name": "Capas"
+          },
+          "tank_volume_l": {
+            "name": "Volumen del depósito"
+          },
+          "uniform": {
+            "name": "Perfil uniforme"
+          },
+          "comfort_temperature": {
+            "name": "Temperatura de confort"
+          },
+          "liters_above_comfort": {
+            "name": "Litros por encima del confort"
+          },
+          "comfort_boundary_height": {
+            "name": "Altura de la frontera de confort"
+          },
+          "outlet_temperature": {
+            "name": "Temperatura de salida"
+          },
+          "inlet_temperature": {
+            "name": "Temperatura de entrada"
+          }
+        }
+      },
+      "target_temperature": {
+        "name": "Temperatura objetivo",
+        "state_attributes": {
+          "source": {
+            "name": "Lo decide",
+            "state": {
+              "plan": "Plan",
+              "boost": "Boost",
+              "anti_legionella": "Antilegionela",
+              "idle": "En reposo"
+            }
+          },
+          "start": {
+            "name": "Inicio previsto"
+          },
+          "end": {
+            "name": "Fin previsto"
+          },
+          "heating": {
+            "name": "Calentando ahora"
+          },
+          "origin": {
+            "name": "Energía de",
+            "state": {
+              "grid": "Red",
+              "solar": "Excedente solar",
+              "rescue": "Recarga de rescate",
+              "boost": "Boost"
+            }
+          },
+          "energy_kwh": {
+            "name": "Energía"
+          },
+          "minimum": {
+            "name": "Mínimo"
+          },
+          "maximum": {
+            "name": "Máximo"
+          }
+        }
+      },
+      "actuator": {
+        "name": "Actuador",
+        "state": {
+          "automatic": "Automático",
+          "manual": "Manual",
+          "on": "Encendido",
+          "off": "Apagado",
+          "none": "Ninguno"
+        },
+        "state_attributes": {
+          "type": {
+            "name": "Tipo",
+            "state": {
+              "regulator": "Regulador",
+              "switch": "Enchufe de encendido y apagado",
+              "none": "Ninguno"
+            }
+          },
+          "mode": {
+            "name": "Modo",
+            "state": {
+              "automatic": "Automático",
+              "manual": "Manual"
+            }
+          },
+          "regulator_mode": {
+            "name": "Modo del regulador"
+          },
+          "percent": {
+            "name": "Salida"
+          },
+          "on": {
+            "name": "Encendido"
+          },
+          "heating": {
+            "name": "Calentando ahora"
+          },
+          "power_w": {
+            "name": "Potencia"
+          },
+          "entity_id": {
+            "name": "Entidad"
+          }
+        }
       },
       "outlet_temperature": {
         "name": "Temperatura de salida estimada",
@@ -1321,6 +1461,9 @@
     },
     "boost_mode_off": {
       "message": "No se puede iniciar un Boost con TankWise desactivado."
+    },
+    "boost_no_actuator": {
+      "message": "No se puede iniciar un boost: TankWise no tiene con qué encender el termo."
     },
     "cutoff_sample_not_found": {
       "message": "Ninguna muestra de corte de {name} coincide. Muestras aprendidas: {samples} °C."

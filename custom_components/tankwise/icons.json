@@ -19,6 +19,18 @@
       "tank_temperature": {
         "default": "mdi:thermometer-water"
       },
+      "target_temperature": {
+        "default": "mdi:thermometer-auto"
+      },
+      "actuator": {
+        "default": "mdi:electric-switch",
+        "state": {
+          "manual": "mdi:flash",
+          "on": "mdi:power-plug",
+          "off": "mdi:power-plug-off",
+          "none": "mdi:power-plug-off-outline"
+        }
+      },
       "outlet_temperature": {
         "default": "mdi:water-thermometer-outline"
       },

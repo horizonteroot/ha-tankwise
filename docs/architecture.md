@@ -459,6 +459,69 @@ Orders are sent on changes of the desired state and retried if they do not
 take effect; an external order is respected until the next change. Every
 order is written to the logbook with its reason.
 
+### Actuator
+
+What the orders go to is an option (`actuator_type`, 0.21). The state machine
+is the same for all of them: it decides "heat from the grid now" and orders
+the *manual mode* on or off; only the entity behind that order changes
+(`TankWiseCoordinator.control_switch`).
+
+- `regulator` (default, and every installation before 0.21): the manual mode
+  switch of the regulator; the heater power switch is the last resort.
+- `switch`: an on/off plug or relay is the "manual mode". It has no power
+  switch of its own to open (`heater_switch` is None unless a separate one is
+  given, and never the plug itself), so the last-resort cut and the *heater
+  switch off* repair do not apply. Nothing diverts the surplus, so the plan is
+  given no expected surplus (`diverts_surplus`).
+- `none`: no entity. The controller is never active, a boost is refused and
+  nothing is ordered; the models keep learning.
+
+The safeties are those of the manual mode in every case. The *Actuator*
+sensor (`model/actuator.py`) publishes the kind, the mode and the output or
+state for the card.
+
+### Target temperature
+
+`model/target.py` gives one value for a dial: the target of the boost in
+progress; else the temperature the plan reaches with its heating in progress
+or its next grid heating (`plan`, or `anti_legionella` when that heating is
+the one that brings the tank to the cycle target); else, with nothing
+scheduled from the grid (`idle`), the temperature the expected surplus
+reaches, or the thermostat cut-off. Without a plan the target of the degraded
+rule is used. It only reads the plan: it decides nothing.
+
+Changing the boost target number while a boost runs retargets that boost
+(`TankWiseController.async_retarget_boost`): same start, deadline and energy.
+
+## Layer profile
+
+The stratified model counts the useful litres on a linear profile
+(`model/profile.py`). `tank_profile` publishes that same profile in layers
+(`TankState.profile`): one layer per 10 L of the configured volume (4 to 30),
+each with the mean of the profile over its height, so the energy of the
+layers is the stored energy. A mixed tank, or one whose top is not known, is
+uniform at the mean and flagged as such; with no mean there is no profile.
+The comfort boundary (litres above the comfort temperature and its height)
+comes from the continuous profile, not from the layers. It is published as
+attributes of the *Modelled temperature* sensor, left out of the recorder.
+
+## Lovelace card
+
+The card is part of the integration. `frontend.py` serves the committed
+bundle at `/tankwise/tankwise-card.js` (static path) and adds it to the
+Lovelace resources in storage mode, or as an extra module URL when the
+resources are kept in YAML; the last entry removed takes the resource with
+it. The URL carries the version and a hash of the bundle
+(`?v=0.21.0-<hash>`), so an update is a new URL for the browser.
+`websocket_api.py` gives the card the loaded entries and, for one entry, its
+entities by key (from the unique IDs), the volume and the kind of actuator:
+the card is configured with the entry alone. The card computes nothing about
+the tank: layers, target and actuator come from the sensors above. A boost
+from the dial uses the boost target number and the boost button.
+
+The sources are in `frontend/` (TypeScript, Lit, Rollup; one ES2019 module
+with no external resources).
+
 ## Maintenance windows
 
 `model/maintenance.py` (pure) follows the maintenance entity (on, plus a
@@ -616,6 +679,9 @@ runtime an entry without a region would use the generic mainland table.
   thermostat hysteresis, regulator).
 - `tests/integration`: Home Assistant tests (config flow, entities, services,
   controller, boost, blueprint, upgrades).
+- `frontend/scripts/smoke.mjs`: the card in a headless Chrome over the demo
+  page (the four example states, 50 and 150 L tanks, the dial with drag,
+  keyboard, countdown and cancellation, the editor, both languages).
 - `tests/simulation`: replay of an exported history (anonymised exports in
   `tests/fixtures/history_*`): the learned profile and a walk-forward bench comparing the
   plan with what really happened, with and without a surplus forecast.

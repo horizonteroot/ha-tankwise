@@ -86,6 +86,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "sell_done": "Regulator output on again: the surplus heats the water",
         "boost_started": "Boost: heating to {target} °C{limit}",
         "boost_limit": " (at most until {time})",
+        "boost_retargeted": "Boost: the target is now {target} °C",
         "boost_not_needed": (
             "Boost not needed: the water is already at {temperature} °C "
             "(target {target} °C)"
@@ -180,6 +181,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "sell_done": "Salida del regulador encendida: el excedente calienta el agua",
         "boost_started": "Boost: calentando hasta {target} °C{limit}",
         "boost_limit": " (como mucho hasta las {time})",
+        "boost_retargeted": "Boost: el objetivo pasa a {target} °C",
         "boost_not_needed": (
             "Boost innecesario: el agua ya está a {temperature} °C "
             "(objetivo {target} °C)"
