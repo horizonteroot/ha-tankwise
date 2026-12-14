@@ -225,6 +225,22 @@ export const cardStyles = css`
     fill: transparent;
     cursor: pointer;
   }
+  .tank .port {
+    fill: transparent;
+    cursor: pointer;
+  }
+  .tank .inner {
+    pointer-events: none;
+  }
+  .tank .inner .dip,
+  .tank .inner .stub {
+    fill: rgba(255, 255, 255, 0.14);
+    stroke: rgba(255, 255, 255, 0.6);
+    stroke-width: 0.9;
+  }
+  .tank .inner .baffle {
+    fill: rgba(255, 255, 255, 0.72);
+  }
   .tank .layer.selected {
     fill: rgba(255, 255, 255, 0.16);
     stroke: rgba(255, 255, 255, 0.85);
@@ -419,30 +435,37 @@ export const cardStyles = css`
     white-space: nowrap;
   }
 
-  /* Dial */
+  /* Dial: drawn at 150 x 140 and scaled to the width of its column. */
   .dial {
+    --tw-dial-scale: 1.3;
     justify-self: center;
     width: 100%;
     max-width: 230px;
   }
+  :host(.tw-narrow) .dial {
+    --tw-dial-scale: 1.14;
+  }
+  :host(.tw-compact) .dial {
+    --tw-dial-scale: 1;
+  }
   .dial-box {
     position: relative;
-    width: 150px;
-    height: 140px;
+    width: calc(150px * var(--tw-dial-scale));
+    height: calc(140px * var(--tw-dial-scale));
     margin: 0 auto;
   }
   .dial-ring {
     position: absolute;
     left: 0;
     top: 0;
-    width: 150px;
-    height: 140px;
+    width: calc(150px * var(--tw-dial-scale));
+    height: calc(140px * var(--tw-dial-scale));
     border-radius: 50%;
   }
   .dial-ring svg {
     display: block;
-    width: 150px;
-    height: 140px;
+    width: calc(150px * var(--tw-dial-scale));
+    height: calc(140px * var(--tw-dial-scale));
     overflow: visible;
   }
   .dial.interactive .dial-ring {
@@ -485,10 +508,10 @@ export const cardStyles = css`
   .dial-centre {
     position: absolute;
     left: 50%;
-    top: 74px;
-    width: 92px;
-    height: 92px;
-    margin: -46px 0 0 -46px;
+    top: calc(74px * var(--tw-dial-scale));
+    width: calc(92px * var(--tw-dial-scale));
+    height: calc(92px * var(--tw-dial-scale));
+    margin: calc(-46px * var(--tw-dial-scale)) 0 0 calc(-46px * var(--tw-dial-scale));
     border-radius: 50%;
     display: grid;
     align-content: center;
@@ -496,7 +519,7 @@ export const cardStyles = css`
     text-align: center;
   }
   .dial-centre .cap {
-    font-size: 9px;
+    font-size: calc(9px * var(--tw-dial-scale));
     font-weight: 700;
     letter-spacing: 0.14em;
     text-transform: uppercase;
@@ -504,37 +527,37 @@ export const cardStyles = css`
   }
   .dial-centre .big {
     font-family: var(--tw-figures);
-    font-size: 31px;
+    font-size: calc(31px * var(--tw-dial-scale));
     font-weight: 700;
     line-height: 1.08;
     letter-spacing: -0.02em;
     font-variant-numeric: tabular-nums;
   }
   .dial-centre .now {
-    font-size: 11px;
+    font-size: calc(11px * var(--tw-dial-scale));
     color: var(--tw-muted);
     font-variant-numeric: tabular-nums;
   }
   .step {
     position: absolute;
-    top: 113px;
-    width: 27px;
-    height: 27px;
+    top: calc(113px * var(--tw-dial-scale));
+    width: calc(27px * var(--tw-dial-scale));
+    height: calc(27px * var(--tw-dial-scale));
     border-radius: 50%;
     box-sizing: border-box;
     text-align: center;
-    font-size: 18px;
-    line-height: 24px;
+    font-size: calc(18px * var(--tw-dial-scale));
+    line-height: calc(24px * var(--tw-dial-scale));
     font-weight: 600;
     background: var(--tw-button);
     border: 1px solid var(--tw-button-border);
     color: var(--tw-text);
   }
   .step.minus {
-    left: 38px;
+    left: calc(38px * var(--tw-dial-scale));
   }
   .step.plus {
-    left: 85px;
+    left: calc(85px * var(--tw-dial-scale));
   }
   .step:active {
     transform: scale(0.94);

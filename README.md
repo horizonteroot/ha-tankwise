@@ -525,9 +525,13 @@ entity. Tapping a layer of the tank shows its temperature and litres.
 **The tank.** The layers are the profile of the *Modelled temperature*
 sensor, coloured from blue (10 °C) through teal (38 °C) and amber to red
 (66 °C and above). The dashed line is the comfort temperature: the water
-under it, hatched, is too cold to use. The pill at the top is the outlet
-temperature and the one at the bottom the mains water. The element glows
-while it heats. The shape follows the volume: a 50 L tank is squatter than a
+under it, hatched, is too cold to use. Both connections are under the tank,
+as in a vertical electric water heater seen from the front: the hot water
+outlet on the left, which takes the water from the top through its dip tube,
+and the cold water inlet on the right. The pill under the outlet is the
+outlet temperature, in the colour of the top layer, and the blue one under
+the inlet is the mains water; tapping either opens its entity. The element
+glows while it heats. The shape follows the volume: a 50 L tank is squatter than a
 150 L one.
 
 **The dial and the boost.** The dial shows the *Target temperature* sensor,

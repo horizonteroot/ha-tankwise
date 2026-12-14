@@ -2,7 +2,7 @@
 //
 // Serves the repository, loads the demo page in a headless Chrome or Chromium
 // and checks what the card draws and what it asks Home Assistant to do: the
-// tank by layers, the rows, the languages, the editor and the target dial
+// tank by layers and its connections, the rows, the languages, the editor and the target dial
 // (drag, keyboard, countdown, cancelling and the boost services). The mouse
 // and the keyboard are the browser's own, sent through its DevTools protocol.
 //
@@ -49,6 +49,50 @@ const PRELUDE = `(function () {
       var box = node.getBoundingClientRect();
       return { x: box.left, y: box.top, width: box.width, height: box.height };
     },
+    // Boxes of the connections of the tank, and whether they are where a
+    // vertical water heater has them: both under the tank, the outlet on the
+    // left, the inlet on the right, nothing overlapping.
+    ports: function () {
+      var box = function (selector) {
+        var node = root().querySelector(selector);
+        if (!node) return null;
+        var b = node.getBoundingClientRect();
+        return { left: b.left, right: b.right, top: b.top, bottom: b.bottom };
+      };
+      var apart = function (a, b) {
+        return a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+      };
+      var p = {
+        shell: box(".tank .shell"), shadow: box(".tank .shadow"), svg: box("svg.tank"),
+        outletPipe: box(".tank .pipe.outlet"), inletPipe: box(".tank .pipe.inlet"),
+        outletPill: box(".tank .pill.outlet rect"), inletPill: box(".tank .pill.inlet rect"),
+        dip: box(".tank .inner .dip"), stub: box(".tank .inner .stub"),
+        baffle: box(".tank .inner .baffle"), coil: box(".tank .coil"), water: box(".tank .window")
+      };
+      for (var key in p) if (!p[key]) return { missing: key };
+      var middle = (p.shell.left + p.shell.right) / 2;
+      // Half the stroke of the element, in pixels.
+      var stroke = 2 * (p.svg.right - p.svg.left) / 172;
+      return {
+        nothingOnTop: p.outletPipe.top > p.shell.top + 20 && p.inletPipe.top > p.shell.top + 20 &&
+          root().querySelectorAll(".tank .pipe").length === 2,
+        outletLeft: p.outletPipe.right < middle && p.outletPill.right < p.inletPill.left &&
+          (p.outletPill.left + p.outletPill.right) / 2 < middle,
+        inletRight: p.inletPipe.left > middle && (p.inletPill.left + p.inletPill.right) / 2 > middle,
+        below: p.outletPipe.bottom > p.shell.bottom + 4 && p.inletPipe.bottom > p.shell.bottom + 4 &&
+          p.outletPill.top >= p.shell.bottom && p.inletPill.top >= p.shell.bottom &&
+          Math.abs(p.outletPill.top - p.inletPill.top) < 0.5,
+        pillsApart: p.inletPill.left - p.outletPill.right >= 3,
+        clearOfShadow: apart(p.outletPill, p.shadow) && apart(p.inletPill, p.shadow),
+        underTheirPipes: p.outletPill.top >= p.outletPipe.bottom && p.inletPill.top >= p.inletPipe.bottom,
+        inside: p.outletPill.left >= p.svg.left && p.inletPill.right <= p.svg.right &&
+          p.outletPill.bottom <= p.svg.bottom + 0.5 && p.inletPill.bottom <= p.svg.bottom + 0.5,
+        dipToTheTop: p.dip.right < middle && p.dip.top - p.water.top < 0.12 * (p.water.bottom - p.water.top),
+        shortInlet: p.stub.left > middle && p.water.bottom - p.baffle.top < 0.2 * (p.water.bottom - p.water.top),
+        coilBetween: p.coil.left - stroke > p.dip.right && p.coil.right + stroke < p.baffle.left &&
+          p.coil.right + stroke < p.stub.left
+      };
+    },
     calls: function () {
       return window.__calls.map(function (call) {
         return call.domain + "." + call.service + ":" + call.data.entity_id +
@@ -86,6 +130,12 @@ async function open(query, viewport) {
     const [x, y] = await tab.centreOf(selector);
     await tab.click(x, y);
     await sleep(80);
+  };
+  /** Checks the connections of the tank; `name` says which drawing it is. */
+  tab.checkPorts = async (name) => {
+    const ports = await tab.evaluate("T.ports()");
+    const wrong = Object.keys(ports).filter((key) => ports[key] !== true);
+    check(`${name}: outlet on the left, inlet on the right, both under the tank, nothing overlapping`, wrong.length === 0, ports);
   };
   tab.focusDial = () => tab.evaluate("T.one('.dial-ring').focus(), true");
   tab.arrow = async (direction) => {
@@ -127,6 +177,7 @@ async function main() {
     check("ten layers for 100 L", (await tab.evaluate("T.attr('svg.tank', 'data-layers')")) === "10" && (await tab.evaluate("T.count('.tank .layer')")) === 10);
     check("everything above comfort: no line", (await tab.evaluate("T.count('.tank .comfort')")) === 0 && (await tab.evaluate("T.count('.tank .hatch')")) === 0);
     check("outlet and inlet pills", (await tab.evaluate("T.text('.tank .pill.outlet')")) === "62.2°" && (await tab.evaluate("T.text('.tank .pill.inlet')")) === "12.1°");
+    await tab.checkPorts("hot");
     check("element off", (await tab.evaluate("T.count('.tank .element.off')")) === 1 && (await tab.evaluate("T.count('.tank .bubble')")) === 0);
     const figure = await tab.evaluate("T.text('.liters .figure')");
     check("147 shower litres at 40 °C", figure === "147L" || figure === "147 L", figure);
@@ -151,14 +202,29 @@ async function main() {
     await tab.click(x, y);
     await sleep(120);
     check("tapping a layer shows its temperature and litres", (await tab.evaluate("T.text('.tank .tip')")) === "62.0 °C · 10 L", await tab.evaluate("T.text('.tank .tip')"));
+
+    // The connections open their own entities: the pill and the pipe of each.
+    await tab.evaluate("window.__events.length = 0, true");
+    for (const selector of [".tank .pill.outlet rect", ".tank .pipe.outlet", ".tank .pill.inlet rect", ".tank .pipe.inlet"]) {
+      const box = await tab.evaluate(`T.box(${JSON.stringify(selector)})`);
+      // The lower end of the pipe: the rest is behind the tank.
+      await tab.click(box.x + box.width / 2, box.y + box.height - 3);
+      await sleep(80);
+    }
+    const ports = await tab.evaluate("window.__events.map(function (event) { return event.entityId; })");
+    check("outlet and inlet open the outlet and the mains water temperatures", ports.join() === "sensor.tankwise_outlet_temperature,sensor.tankwise_outlet_temperature,sensor.tankwise_mains_water_temperature,sensor.tankwise_mains_water_temperature", ports);
+    check("the dial fills its column", (await tab.evaluate("T.box('.dial-ring svg').width")) === 195, await tab.evaluate("T.box('.dial-ring svg')"));
   });
 
   await run("Tank proportions follow the volume", "case=hot&volume=50", async (tab) => {
     check("five layers for 50 L", (await tab.evaluate("T.attr('svg.tank', 'data-layers')")) === "5");
+    await tab.checkPorts("50 L");
     const squat = Number(await tab.evaluate("T.attr('svg.tank', 'data-ratio')"));
     const other = await open("case=hot&volume=150");
     try {
       check("fifteen layers for 150 L", (await other.evaluate("T.attr('svg.tank', 'data-layers')")) === "15");
+      const ports = await other.evaluate("T.ports()");
+      check("150 L: the same connections", Object.keys(ports).every((key) => ports[key] === true), ports);
       const slender = Number(await other.evaluate("T.attr('svg.tank', 'data-ratio')"));
       check("50 L is squatter than 150 L", squat < 1.6 && slender > 2.3, [squat, slender]);
     } finally {
@@ -168,6 +234,9 @@ async function main() {
 
   await run("Tepid and stratified, on/off switch", "case=tepid", async (tab) => {
     check("comfort line with its label", (await tab.evaluate("T.count('.tank .comfort')")) === 1 && (await tab.evaluate("T.text('.tank .comfort-label')")) === "38 °C" && (await tab.evaluate("T.count('.tank .hatch')")) === 1);
+    await tab.checkPorts("tepid");
+    const label = await tab.evaluate("(function () { var l = T.one('.tank .comfort-label rect').getBoundingClientRect(), w = T.one('.tank .window').getBoundingClientRect(), d = T.one('.tank .inner .dip').getBoundingClientRect(); return l.top >= w.top && l.bottom <= w.bottom && l.right <= w.right && l.left > d.right; })()");
+    check("the label of the comfort line is inside the tank, clear of the dip tube", label === true);
     const line = Number(await tab.evaluate("T.attr('.tank .comfort', 'y1')"));
     const water = await tab.evaluate("[Number(T.attr('.tank .water', 'y')), Number(T.attr('.tank .water', 'height'))]");
     const height = 1 - (line - water[0]) / water[1];
@@ -189,9 +258,21 @@ async function main() {
   await run("Sections switched off, compact", "case=hot&dial=0&actuator=0&footer=0&appointment=0&heating=0&size=compact", async (tab) => {
     check("nothing but the tank and the figures", (await tab.evaluate("T.count('.dial')")) === 0 && (await tab.evaluate("T.count('.row')")) === 0 && (await tab.evaluate("T.count('.footer')")) === 0 && (await tab.evaluate("T.count('svg.tank')")) === 1);
     check("compact", await tab.evaluate("window.__cards[0].classList.contains('tw-compact') && getComputedStyle(T.one('.tiles')).display === 'none'"));
+    await tab.checkPorts("compact");
   });
 
+  for (const name of ["hot", "tepid", "solar", "boost"]) {
+    await run(`Compact: ${name}`, `case=${name}&size=compact`, async (tab) => {
+      await tab.checkPorts(`compact ${name}`);
+      check("the compact dial keeps its size", (await tab.evaluate("T.box('.dial-ring svg').width")) === 150);
+    });
+    await run(`Compact on a phone: ${name}`, `case=${name}&size=compact&width=fill&pad=8`, async (tab) => {
+      await tab.checkPorts(`compact, 360 px, ${name}`);
+    }, { width: 360, height: 800, mobile: true });
+  }
+
   await run("Heating with surplus", "case=solar", async (tab) => {
+    await tab.checkPorts("solar");
     check("element glowing with bubbles", (await tab.evaluate("T.count('svg.tank.heating .element.on .coil-glow')")) === 1 && (await tab.evaluate("T.count('.tank .bubble')")) > 3);
     check("dial: red stretch to 64.7°, heating", (await tab.evaluate("T.count('.dial .ahead.hot')")) === 1 && (await tab.evaluate("T.count('.dial .ahead-glow')")) === 1 && (await tab.evaluate("T.text('.dial-centre .big')")) === "64.7°" && (await tab.evaluate("T.text('.owner.hot')")) === "TankWise · heating");
     check("heating now with the sun", (await tab.evaluate("T.text('.row.heating .first')")) === "Heating now · 1110 W" && (await tab.evaluate("T.text('.row.heating .second')")) === "Solar surplus · until 15:20" && (await tab.evaluate("T.count('.row.heating .icon.yellow')")) === 1, await tab.evaluate("T.texts('.row.heating span')"));
@@ -203,6 +284,7 @@ async function main() {
   });
 
   await run("Languages", "case=boost&lang=es", async (tab) => {
+    await tab.checkPorts("boost");
     check("Spanish from the profile", (await tab.evaluate("T.text('.title')")) === "Termo" && (await tab.evaluate("T.text('.owner')")) === "Boost manual" && (await tab.evaluate("T.text('.row.heating .first')")) === "Boost manual · 1540 W" && (await tab.evaluate("T.text('.row.heating .second')")) === "hasta 60 °C o 90 min" && (await tab.evaluate("T.text('.row.actuator .first')")) === "Derivador · Manual" && (await tab.evaluate("T.text('.liters .caption')")) === "de ducha a 40 °C" && (await tab.evaluate("T.text('.tile.mean .v')")) === "44,8 °C", await tab.evaluate("T.texts('.row .first, .row .second, .owner')"));
     let other = await open("case=tepid&lang=fr&server=es");
     try {
@@ -240,8 +322,15 @@ async function main() {
       "(function () { var card = T.one('ha-card'); var box = card.getBoundingClientRect(); var inside = Array.prototype.every.call(T.root().querySelectorAll('.main > *, .row, .dial-box, .footer'), function (node) { var b = node.getBoundingClientRect(); return b.left >= box.left - 0.5 && b.right <= box.right + 0.5; }); return { width: box.width, page: document.documentElement.scrollWidth, inside: inside, narrow: window.__cards[0].classList.contains('tw-narrow') }; })()",
     );
     check("fits without overflowing", fits.inside && fits.page <= 360 && fits.width <= 344 && fits.narrow, fits);
-    check("the dial keeps its size", (await tab.evaluate("T.box('.dial-ring svg').width")) === 150);
+    check("the dial fits its column", Math.abs((await tab.evaluate("T.box('.dial-ring svg').width")) - 171) < 0.01 && (await tab.evaluate("(function () { var d = T.one('.dial-box').getBoundingClientRect(), s = T.one('.side').getBoundingClientRect(); return d.left >= s.left && d.right <= s.right; })()")), await tab.evaluate("T.box('.dial-ring svg')"));
+    await tab.checkPorts("360 px");
   }, { width: 360, height: 800, mobile: true });
+
+  for (const name of ["hot", "solar", "boost"]) {
+    await run(`Phone, 360 px: ${name}`, `case=${name}&width=fill&pad=8`, async (tab) => {
+      await tab.checkPorts(`360 px, ${name}`);
+    }, { width: 360, height: 800, mobile: true });
+  }
 
   await run("Editor", "case=hot&view=editor", async (tab) => {
     const labels = await tab.evaluate("T.texts('.field > span, legend, .check span, summary')");

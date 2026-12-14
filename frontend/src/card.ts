@@ -263,6 +263,11 @@ export class TankWiseCard extends LitElement {
     return () => this._moreInfo(this._eid(key));
   }
 
+  /** A connection of the tank opens its own entity, or the tank's without one. */
+  private _openPort(key: string): () => void {
+    return () => this._moreInfo(this._eid(key) || this._eid("tank_temperature"));
+  }
+
   // ------------------------------------------------------------------
   // Dial
   // ------------------------------------------------------------------
@@ -558,6 +563,8 @@ export class TankWiseCard extends LitElement {
             selected: this._layer,
             lang,
             onLayer: this._selectLayer,
+            onOutlet: this._openPort("outlet_temperature"),
+            onInlet: this._openPort("mains_water_temperature"),
           })}
         </div>
         <div class="side">

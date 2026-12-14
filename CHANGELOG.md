@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.1] - 2026-12-14
+
+### Changed
+
+- **The card draws the connections of the tank where a vertical electric water
+  heater has them: both under the tank**, seen from the front, the hot water
+  outlet on the left and the cold water inlet on the right. The pipe on top is
+  gone. Inside the water, the outlet has its dip tube, thin and translucent,
+  up to the top cap (that is where it takes the hot water from), and the inlet
+  is a short tube under a small baffle near the bottom; the element stands
+  between the two. Each pipe has its pill under it: the outlet temperature in
+  the colour of the top layer and the mains water in blue.
+- **Tapping the outlet or the inlet opens its entity**: the pipe or the pill
+  of the outlet opens the *Estimated outlet temperature*, those of the inlet
+  the *Mains water temperature*.
+- **A larger target temperature dial.** It fills the width of its column: 30 %
+  larger on a dashboard column, 14 % on a 360 px phone. The compact size keeps
+  the dial it had.
+- The label of the comfort line goes under the line when there is no room
+  above it.
+
+### When updating
+
+- Reload the browser (or the Home Assistant app) after restarting Home
+  Assistant: the URL of the card carries the version, so the new card is
+  loaded then. Nothing else to do: no option, entity or stored data changes.
+
 ## [0.21.0] - 2026-12-14
 
 ### Added

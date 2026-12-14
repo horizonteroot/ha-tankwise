@@ -21,13 +21,21 @@ export interface TankView {
   selected: number | null;
   lang: string;
   onLayer(index: number): void;
+  /** A tap on the hot water outlet or on the cold water inlet. */
+  onOutlet(): void;
+  onInlet(): void;
 }
 
 export const VIEW_WIDTH = 172;
-export const VIEW_HEIGHT = 330;
+export const VIEW_HEIGHT = 314;
 const AREA = 25000;
 const MAX_HEIGHT = 250;
 const WALL = 8;
+/** Room above the tank. Both pipes and their pills are under it. */
+const TOP = 10;
+/** Length of the pipes under the bottom cap and height of a pill. */
+const PIPE = 20;
+const PILL = 20;
 
 /** Size of the tank for a volume: a small one is squat, a large one slender. */
 export function tankSize(volume: number): { width: number; height: number } {
@@ -44,6 +52,10 @@ function ink(color: string): string {
   return luminance > 0.58 ? "#10131a" : "#ffffff";
 }
 
+function pillWidth(text: string | null): number {
+  return text === null ? 0 : Math.max(44, text.length * 6.4 + 16);
+}
+
 function pill(
   x: number,
   y: number,
@@ -51,18 +63,44 @@ function pill(
   color: string,
   name: string,
 ): TemplateResult {
-  const width = Math.max(44, text.length * 6.4 + 16);
+  const width = pillWidth(text);
   return svg`<g class="pill ${name}">
-    <rect x=${x - width / 2} y=${y} width=${width} height="20" rx="10" fill=${color}></rect>
+    <rect x=${x - width / 2} y=${y} width=${width} height=${PILL} rx=${PILL / 2} fill=${color}></rect>
     <text x=${x} y=${y + 14} text-anchor="middle" fill=${ink(color)}>${text}</text>
   </g>`;
+}
+
+/** Tap area of a connection: its pipe under the tank and its pill. */
+function port(
+  name: string,
+  label: string,
+  pipeX: number,
+  pillX: number,
+  width: number,
+  top: number,
+  bottom: number,
+  onTap: () => void,
+): TemplateResult {
+  const left = Math.min(pipeX - 9, pillX - width / 2 - 2);
+  const right = Math.max(pipeX + 9, pillX + width / 2 + 2);
+  return svg`<rect
+    class="port ${name}"
+    x=${left}
+    y=${top}
+    width=${right - left}
+    height=${bottom - top}
+    @click=${(event: Event) => {
+      event.stopPropagation();
+      onTap();
+    }}
+  ><title>${label}</title></rect>`;
 }
 
 export function renderTank(view: TankView): TemplateResult {
   const { width, height } = tankSize(view.volume);
   const cx = VIEW_WIDTH / 2;
   const x = cx - width / 2;
-  const y = 40 + (MAX_HEIGHT - height) / 2;
+  const y = TOP + (MAX_HEIGHT - height) / 2;
   const radius = Math.min(width * 0.36, 40);
   const wx = x + WALL;
   const wy = y + WALL;
@@ -94,16 +132,37 @@ export function renderTank(view: TankView): TemplateResult {
       : null;
   const boundaryY = boundary === null ? 0 : bottom - wh * boundary;
 
-  const outletX = cx + width * 0.2;
-  const inletX = cx - width * 0.2;
+  // Both connections are in the bottom cap, as in a vertical electric water
+  // heater seen from the front: hot outlet on the left, cold inlet on the right.
+  const spread = clamp(ww * 0.36, 28, 40);
+  const outletX = cx - spread;
+  const inletX = cx + spread;
   const outletText = view.outlet === null ? null : `${num(view.lang, view.outlet, 1)}°`;
   const inletText = view.inlet === null ? null : `${num(view.lang, view.inlet, 1)}°`;
+  const outletWidth = pillWidth(outletText);
+  const inletWidth = pillWidth(inletText);
+  // The pills hang under their pipes, moved apart when their texts are long.
+  const pillSpread = Math.max(spread, (outletWidth + inletWidth) / 4 + 3);
+  const pipeTop = y + height - 6;
+  const pipeBottom = y + height + PIPE;
+  const pillY = pipeBottom + 4;
 
+  // Inside the water: the outlet takes the water from the top through a dip
+  // tube, the inlet lets the cold water out near the bottom, under a baffle.
+  const TUBE = 5;
+  const BAFFLE = 5.5;
+  const reach = Math.max(0, spread + TUBE / 2 - (ww / 2 - wr));
+  const cap = wr - Math.sqrt(Math.max(0, wr * wr - reach * reach));
+  const dipTop = wy + cap + 8;
+  const inletTop = bottom - 16;
+
+  // The element stands between the two pipes, clear of them and of the baffle.
+  const loop = Math.min(7, (spread - BAFFLE - 6) / 3);
   const coilBottom = bottom - 1;
   const coilTop = coilBottom - 26;
   const coil =
-    `M${cx - 21} ${coilBottom}V${coilTop}a7 7 0 0 1 14 0V${coilBottom - 9}` +
-    `a7 7 0 0 0 14 0V${coilTop}a7 7 0 0 1 14 0V${coilBottom}`;
+    `M${cx - 3 * loop} ${coilBottom}V${coilTop}a${loop} ${loop} 0 0 1 ${2 * loop} 0V${coilBottom - 9}` +
+    `a${loop} ${loop} 0 0 0 ${2 * loop} 0V${coilTop}a${loop} ${loop} 0 0 1 ${2 * loop} 0V${coilBottom}`;
   const rise = -Math.round(wh * 0.62);
   const bubbles = [-19, -11, -3, 5, 12, 19, 0];
 
@@ -115,6 +174,8 @@ export function renderTank(view: TankView): TemplateResult {
       })
     : "";
   const tipWidth = Math.max(84, tip.length * 6.2 + 18);
+  // The label of the comfort line goes above it, or below when there is no room.
+  const labelY = boundaryY - 19 < wy + 4 ? boundaryY + 4 : boundaryY - 19;
   const tipY = selected
     ? clamp(bottom - wh * ((selected.start + selected.end) / 2) - 11, wy + 4, bottom - 26)
     : 0;
@@ -198,16 +259,20 @@ export function renderTank(view: TankView): TemplateResult {
       </clipPath>
     </defs>
 
-    <!-- Pipes: hot water leaves at the top, cold water comes in at the bottom. -->
+    <!-- Pipes, both under the bottom cap: hot outlet on the left, cold inlet on the right. -->
     <g class="pipes">
-      <rect x=${outletX - 5} y=${y - 18} width="10" height="24" fill="url(#tw-steel)"></rect>
-      <rect x=${outletX - 8} y=${y - 4} width="16" height="5" rx="1.5" fill="url(#tw-steel)"></rect>
-      <rect x=${inletX - 5} y=${y + height - 6} width="10" height="22" fill="url(#tw-steel)"></rect>
-      <rect x=${inletX - 8} y=${y + height - 1} width="16" height="5" rx="1.5" fill="url(#tw-steel)"></rect>
+      <g class="pipe outlet">
+        <rect x=${outletX - 5} y=${pipeTop} width="10" height=${pipeBottom - pipeTop} fill="url(#tw-steel)"></rect>
+        <rect x=${outletX - 8} y=${y + height - 1} width="16" height="5" rx="1.5" fill="url(#tw-steel)"></rect>
+      </g>
+      <g class="pipe inlet">
+        <rect x=${inletX - 5} y=${pipeTop} width="10" height=${pipeBottom - pipeTop} fill="url(#tw-steel)"></rect>
+        <rect x=${inletX - 8} y=${y + height - 1} width="16" height="5" rx="1.5" fill="url(#tw-steel)"></rect>
+      </g>
     </g>
 
     <!-- Wall brackets and shell. -->
-    <ellipse cx=${cx} cy=${y + height + 3} rx=${width * 0.46} ry="5" fill="#000000" opacity="0.28"></ellipse>
+    <ellipse class="shadow" cx=${cx} cy=${y + height + 3} rx=${width * 0.46} ry="5" fill="#000000" opacity="0.28"></ellipse>
     <rect class="shell" x=${x} y=${y} width=${width} height=${height} rx=${radius} fill="url(#tw-steel)"></rect>
     <rect x=${x} y=${y} width=${width} height=${height} rx=${radius} fill="url(#tw-brush)"></rect>
     <rect x=${x} y=${y} width=${width} height=${height} rx=${radius} fill="url(#tw-shade)"></rect>
@@ -272,6 +337,20 @@ export function renderTank(view: TankView): TemplateResult {
       ></rect>
       <rect x=${wx + ww * 0.27} y=${wy + 14} width="2" height=${wh * 0.42} rx="1" fill="#ffffff" opacity="0.2"></rect>
 
+      <!-- Dip tube of the outlet, up to the top cap, and the short inlet with its baffle. -->
+      <g class="inner">
+        <rect
+          class="dip"
+          x=${outletX - TUBE / 2}
+          y=${dipTop}
+          width=${TUBE}
+          height=${bottom - dipTop + 2}
+          rx=${TUBE / 2}
+        ></rect>
+        <rect class="stub" x=${inletX - TUBE / 2} y=${inletTop} width=${TUBE} height=${bottom - inletTop + 2} rx="1"></rect>
+        <rect class="baffle" x=${inletX - BAFFLE} y=${inletTop - 5} width=${2 * BAFFLE} height="2.4" rx="1.2"></rect>
+      </g>
+
       ${bands.map(
         (band) =>
           svg`<rect
@@ -291,8 +370,8 @@ export function renderTank(view: TankView): TemplateResult {
       ${boundary !== null
         ? svg`<line class="comfort" x1=${wx} x2=${wx + ww} y1=${boundaryY} y2=${boundaryY}></line>
             <g class="comfort-label">
-              <rect x=${wx + ww - 41} y=${boundaryY - 19} width="37" height="15" rx="7.5"></rect>
-              <text x=${wx + ww - 22.5} y=${boundaryY - 8} text-anchor="middle">${num(view.lang, view.comfort, 0)} °C</text>
+              <rect x=${wx + ww - 41} y=${labelY} width="37" height="15" rx="7.5"></rect>
+              <text x=${wx + ww - 22.5} y=${labelY + 11} text-anchor="middle">${num(view.lang, view.comfort, 0)} °C</text>
             </g>`
         : nothing}
     </g>
@@ -306,8 +385,28 @@ export function renderTank(view: TankView): TemplateResult {
       stroke-width="1.2"
     ></path>
 
-    ${outletText ? pill(outletX, y - 38, outletText, topColor, "outlet") : nothing}
-    ${inletText ? pill(inletX, y + height + 16, inletText, COLD, "inlet") : nothing}
+    ${outletText ? pill(cx - pillSpread, pillY, outletText, topColor, "outlet") : nothing}
+    ${inletText ? pill(cx + pillSpread, pillY, inletText, COLD, "inlet") : nothing}
+    ${port(
+      "outlet",
+      t(view.lang, "outlet"),
+      outletX,
+      cx - pillSpread,
+      outletWidth,
+      y + height + 1,
+      outletText ? pillY + PILL + 2 : pipeBottom + 2,
+      view.onOutlet,
+    )}
+    ${port(
+      "inlet",
+      t(view.lang, "inlet"),
+      inletX,
+      cx + pillSpread,
+      inletWidth,
+      y + height + 1,
+      inletText ? pillY + PILL + 2 : pipeBottom + 2,
+      view.onInlet,
+    )}
 
     ${selected
       ? svg`<g class="tip" pointer-events="none">

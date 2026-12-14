@@ -10,7 +10,7 @@ file and registers it as a dashboard resource by itself.
 | File | What it holds |
 | --- | --- |
 | `src/card.ts` | The card: config of the entry, states, rows and the behaviour of the dial |
-| `src/tank.ts` | The water heater in SVG: shell, water by layers, comfort line, pipes, element |
+| `src/tank.ts` | The water heater in SVG: shell, water by layers, comfort line, the two pipes under the tank with their inner tubes, element |
 | `src/dial.ts` | Geometry and drawing of the target temperature dial |
 | `src/colors.ts` | Colour of the water by temperature |
 | `src/editor.ts` | Visual editor |
@@ -72,6 +72,10 @@ Assistant to do, with the mouse and the keyboard of the browser itself:
 
 - the four moments of the demo (hot at rest, tepid and stratified, heating
   with surplus, manual boost): figures, layers, comfort line, pills, rows;
+- the connections of the tank: the outlet on the left and the inlet on the
+  right, both under the tank, their pills clear of each other and of the
+  shadow, the element between the inner tubes, in the four moments, in the
+  compact size and at 360 px, and the entity each one opens;
 - the number of layers and the proportions of the tank for 50, 100 and 150 L;
 - the actuator row for a regulator, an on/off switch and none;
 - sections switched off, the compact size, no motion and a 360 px phone;
