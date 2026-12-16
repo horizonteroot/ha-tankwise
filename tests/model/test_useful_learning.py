@@ -17,6 +17,7 @@ from tankwise_model.tank import (
     CLEAN_USES_TO_LOWER,
     DEFAULT_USABLE_FACTOR,
     MAX_SHORTAGE_MARGIN_LEVEL,
+    MAX_USABLE_FACTOR,
     MIN_USABLE_FACTOR,
     MIXING_TAU_RANGE,
     OUTLET_USABLE_BASIS,
@@ -82,8 +83,12 @@ def test_a_draw_that_did_not_run_out_is_a_lower_bound() -> None:
     assert feed.model.usable_bounds == [pytest.approx(served / _predicted(50.0))]
 
 
-def test_two_lower_bounds_raise_k_use() -> None:
-    """The second highest bound: one false reading alone does not."""
+def test_lower_bounds_alone_do_not_raise_k_use() -> None:
+    """0.23: without exact samples the bounds leave the default alone.
+
+    Nothing learned says the tank gives more than its profile holds: the
+    bounds are capped (16/12: 1.005 and 1.216 made a full tank hold 212 L).
+    """
     feed = _Feed(probe=45.0)
     _draw(feed, 24, _constant(45.0))
     assert len(feed.model.usable_bounds) == 1
@@ -92,8 +97,21 @@ def test_two_lower_bounds_raise_k_use() -> None:
     _draw(feed, 24, _constant(45.0))
     bounds = feed.model.usable_bounds
     assert len(bounds) == 2
-    assert min(bounds) > DEFAULT_USABLE_FACTOR
-    assert feed.state.usable_factor == pytest.approx(min(bounds))
+    assert max(bounds) <= MAX_USABLE_FACTOR
+    assert feed.state.usable_factor == DEFAULT_USABLE_FACTOR
+
+
+def test_lower_bounds_raise_a_learned_k_use() -> None:
+    """Over exact samples the second highest bound raises it, up to the cap."""
+    feed = _Feed(probe=45.0)
+    feed.model._outlet_usable_samples = [0.6, 0.6, 0.6]
+    assert feed.model.usable_factor_for(PARAMS) == pytest.approx(0.6)
+    feed.model._usable_bounds = [0.8]
+    assert feed.model.usable_factor_for(PARAMS) == pytest.approx(0.6)
+    feed.model._usable_bounds = [0.8, 0.7, 1.4]
+    assert feed.model.usable_factor_for(PARAMS) == pytest.approx(0.8)
+    feed.model._usable_bounds = [1.2, 1.4]
+    assert feed.model.usable_factor_for(PARAMS) == MAX_USABLE_FACTOR
 
 
 def test_draws_of_one_or_two_litres_teach_nothing() -> None:

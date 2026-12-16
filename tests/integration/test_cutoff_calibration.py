@@ -43,6 +43,7 @@ def _full(entry: MockConfigEntry, last_cutoff: datetime | None) -> TankState:
         entry.runtime_data.data.tank,
         equivalent_temperature=64.4,
         cutoff_temperature=64.6,
+        full_temperature=64.6,
         last_cutoff=last_cutoff,
     )
 

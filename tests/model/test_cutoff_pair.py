@@ -20,7 +20,7 @@ from tankwise_model.replay import (
     StateChange,
     replay,
 )
-from tankwise_model.tank import TankModel
+from tankwise_model.tank import MEAN_CEILING_TOLERANCE, TankModel
 
 from .simulator import PARAMS, TankSimulator, feed
 from .test_optimizer import _input
@@ -62,13 +62,22 @@ def test_model_never_goes_beyond_the_ceiling_while_heating() -> None:
     )
     model = _model(TWO)
     ceiling = TWO[1] + 1
+    # 0.23: the mean stops at the learned cut-off plus a small tolerance.
+    mean_ceiling = (TWO[0] + TWO[1]) / 2 + MEAN_CEILING_TOLERANCE
+    assert model.mean_ceiling(CONFIGURED) == pytest.approx(mean_ceiling)
     highest = 0.0
     for _ in range(150):
         state = feed(model, sim.run(1, regulator=100.0), CONFIGURED)
         assert state.equivalent_temperature is not None
         highest = max(highest, state.equivalent_temperature)
         assert state.cutoff_temperature <= ceiling
-    assert ceiling - 0.2 <= highest <= ceiling + 1e-9  # it reached the ceiling
+    assert mean_ceiling - 0.2 <= highest <= mean_ceiling + 1e-9  # it reached it
+
+
+def test_mean_ceiling_before_the_cutoff_is_learned() -> None:
+    """One sample or none: the old ceiling (highest reading plus one)."""
+    assert _model([]).mean_ceiling(CONFIGURED) == 69.0
+    assert _model([64.0]).mean_ceiling(CONFIGURED) == 65.0
 
 
 def test_plan_never_predicts_beyond_the_cutoff() -> None:

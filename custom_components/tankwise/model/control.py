@@ -104,6 +104,8 @@ class Reason(StrEnum):
     SELL = "sell"
     SELL_DONE = "sell_done"
     HEAT = "heat"
+    GUARDIAN = "guardian"
+    GUARDIAN_DONE = "guardian_done"
 
 
 class CutHold(StrEnum):
@@ -263,6 +265,9 @@ class ControlInput:
     regulator_margin: timedelta
     # A boost is in progress: heat now, in any mode (even shadow).
     boost: bool = False
+    # The guardian asks for heating before an appointment (0.23): as a
+    # planned heating, in the modes that act and with every safety.
+    guardian: bool = False
     # The plan lets the solar surplus go to the grid now (sell it).
     sell_surplus: bool = False
     # Regulator output switch (None: not configured or unavailable).
@@ -334,6 +339,7 @@ class Controller:
         self._command: tuple[bool, datetime] | None = None
         self._overridden = False
         self._boosting = False
+        self._guarding = False
         # Cut ordered and not confirmed yet: context of the order, when it
         # was decided and whether it counts as a lost regulator.
         self._cut_pending: str | None = None
@@ -517,6 +523,8 @@ class Controller:
         now = data.now
         boost_ended = self._boosting and not data.boost
         self._boosting = data.boost
+        guardian_ended = self._guarding and not data.guardian
+        self._guarding = data.guardian
         active = data.active or data.boost
 
         if data.manual is None:
@@ -580,6 +588,8 @@ class Controller:
         desired, reason_on, reason_off = self._desired(data)
         if boost_ended:
             reason_off = Reason.BOOST_DONE
+        elif guardian_ended:
+            reason_off = Reason.GUARDIAN_DONE
 
         # Safeties on the manual mode, whoever switched it on.
         if data.manual and (safety := self._safety(data)) is not None:
@@ -615,6 +625,10 @@ class Controller:
         if data.boost:
             desired = True
             reasons = Reason.BOOST, Reason.BOOST_DONE
+        elif data.guardian and data.plan_heat is not None:
+            self.degraded = None
+            desired = True
+            reasons = Reason.GUARDIAN, Reason.GUARDIAN_DONE
         elif data.plan_heat is not None:
             self.degraded = None
             desired = data.plan_heat

@@ -254,7 +254,8 @@ def test_outlet_barely_above_comfort_is_a_low_sample() -> None:
     """A large draw whose outlet only touches 41 °C for 2 L, then 35 °C.
 
     0.16.4: it served 2 L above comfort out of the 7.5 L the model held: a
-    real shortage, k_use far below (clamped to its minimum).
+    real shortage, k_use far below (0.23: the minimum is 0.3, so it is kept
+    as measured).
     """
 
     def outlet(seconds: float) -> float:
@@ -264,7 +265,8 @@ def test_outlet_barely_above_comfort_is_a_low_sample() -> None:
     for _ in range(6):
         feed.minute(6, outlet)
     feed.rest(10)
-    assert feed.model.outlet_usable_samples == [MIN_USABLE_FACTOR]
+    assert feed.model.outlet_usable_samples == [pytest.approx(0.414, abs=0.01)]
+    assert feed.model.outlet_usable_samples[0] >= MIN_USABLE_FACTOR
 
 
 def test_one_reading_below_is_not_a_fall() -> None:

@@ -30,6 +30,7 @@ async def async_setup_entry(
             ReplanButton(coordinator, "replan"),
             ReimportHistoryButton(coordinator, "reimport_history"),
             ResetOutletCalibrationButton(coordinator, "reset_outlet_calibration"),
+            ResetCutoffCalibrationButton(coordinator, "reset_cutoff_calibration"),
         ]
     )
 
@@ -94,3 +95,15 @@ class ResetOutletCalibrationButton(TankWiseEntity, ButtonEntity):
     async def async_press(self) -> None:
         """Forget the gain and its samples (the probe is not used until then)."""
         await self.coordinator.async_reset_outlet_calibration()
+
+
+class ResetCutoffCalibrationButton(TankWiseEntity, ButtonEntity):
+    """The tank probe was replaced: learn the thermostat cut-off again."""
+
+    _platform = "button"
+    _attr_translation_key = "reset_cutoff_calibration"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    async def async_press(self) -> None:
+        """Forget the cut-off and what depends on the tank probe."""
+        await self.coordinator.async_reset_cutoff_calibration()

@@ -406,7 +406,19 @@ Dynamic programming over 144 slots of 15 minutes:
   heated it, follows it to its end, saves it across restarts and tolerates
   a gap of readings up to 15 minutes.
 - **Runs**: grid heating runs of more than two hours (counting the heating
-  already done) are split with a pause and the plan is computed again.
+  already done) are split with a pause and the plan is computed again. From
+  0.23 the pause goes before the last two hours of the run
+  (`optimizer._run_pauses`), so the heating that does not fit moves ahead of
+  it. A pause after the first two hours made the next plan shift the whole
+  run one slot earlier and ask for another pause, round after round (the
+  forbidden slots add up), until the last of the heating landed on whatever
+  slots were left: on a heavy evening, 0.4 kWh in the peak hour before the
+  block. Only a heating already under way is paused two hours after its
+  start.
+- **k_use by temperature** (0.23): `PlanInput.usable_curve`
+  (`TankModel.usable_curve`, points of top temperature and k_use) replaces
+  the single `usable_factor` in the stratified count, so the plan does not
+  promise from a tepid tank the share a hot one gives.
 
 The plan is recomputed at every slot and when something relevant changes
 (prices, a draw, mode, occupancy, an appointment, a setting, a deviation of
@@ -424,6 +436,27 @@ mode (full power from the grid) or automatic (surplus only):
 3. **Degraded rule** without a plan: before each appointment heat to its
    required temperature, starting as early as the learned power requires;
    fixed windows only without appointments.
+
+From 0.23 the **guardian** (`model/guardian.py`, pure) sits between the boost
+and the plan: `ControlInput.guardian` asks for heating with the order of a
+planned grid heating (`Reason.GUARDIAN`), so the safeties, the full latch
+and the pause of the two hours apply unchanged. The controller feeds it the
+next start of each active appointment, the litres of its requirement, the
+reserve plus the margin after shortages, the useful litres of the tank state
+and whether the tank is full; it starts within the lead time when the litres
+fall short by more than 2 L and ends when they are covered, the tank is
+full, the appointment starts, or it cannot act (mode, switch, option, safety
+cut, appointment gone, litres unknown). It only watches over a plan: in
+degraded mode the degraded rule decides. The intervention in progress and
+the last one are saved with the controller at once (`guardian`,
+`guardian_enabled`), so a restart goes on with it. The coordination
+protocol is not changed: while it heats, `urgency` is `critical` (reason
+`appointments`) until the appointment and the heating is one more slot of
+`grid_heating_plan`, the same two messages a rescue recharge moves.
+
+`notifications.py` sends the optional notices (plan at risk after a
+debounce and once per episode, guardian started, shortage confirmed) to the
+notify entities or actions of the options, or as a persistent notification.
 
 Safeties apply whoever switched the manual mode on: safety maximum
 temperature, thermostat cut-off, two hours in manual mode, probe unavailable.
@@ -562,9 +595,94 @@ coordinator passes the window to every part:
   of a sheath probe, and the litres of a hot, steady outlet episode (never
   more than 0.5 °C below its highest reading: a cooling pipe is no flow)
   with 2 L/min. Two suspect checks in 24 h raise the `flow_meter_suspect` repair
-  issue; a healthy check or an invalidation clears it.
+  issue; a healthy check or an invalidation clears it. The sheath check
+  holds only for a full charge that is still intact (0.23): a heating more
+  than 10 minutes after the cut-off (a rescue recharge, the surplus) marks
+  the charge as checked, and the litres since the charge are saved, so a
+  restart does not compare a real drop of the probe with zero litres. Both
+  gave false suspects (14/12 21:40 with 0 L, 15/12 05:31 with 7 L).
 - `replay` and the history import take the intervals, so a reimport
   respects them.
+
+## Measured draws, the sheath as an anchor and realistic litres (0.23)
+
+**Immersion outlet probe.** A probe in the water of the outlet reads the
+tank only while water flows and once the pipe is purged. `TankModel` follows
+each metered draw (`_MeterDraw`) on its own path when
+`outlet_calibration.immersion` is set:
+
+- *Purge* (`_check_purge`): it ends when two readings in a row move less
+  than `PURGE_STABLE_RATE` with at least `PURGE_MIN_LITERS` out and the
+  reading is at least the comfort temperature less 0.5 °C (a steady cold
+  reading is an empty tank or a pipe not purged, not the end of the purge);
+  or after `TankParams.outlet_purge_liters` when configured; or at
+  `purge_limit` (8 L, then 1.25 times the longest purge measured, within
+  3-12 L). The median of the last 10 purges is published.
+- *Energy* (`_close_immersion_draw`): the litres after the purge at the
+  outlet reading, against `TankSample.inlet_draw` (the inlet of this same
+  draw, from `MainsSensor`) or the learned mains temperature; the litres of
+  the purge count at the steady temperature. The event keeps
+  `energy_measured_kwh`, `outlet_stable_temperature`, `purge_liters` and
+  `inlet_temperature`.
+- *Reconciliation*: the hottest water of the draw was the top of the tank,
+  so the mean before it was at most that, and the mean now at most that less
+  `k_cap · E / C` (`last_draw_reconciliation` keeps what was corrected).
+- *Accuracy* (`_track_accuracy`): the litres available when the draw started
+  against the litres served (exact when the outlet fell below comfort) or
+  served plus those left. The mean of the last 10 is the *Model accuracy*
+  sensor.
+
+**Why the outlet calibration has few samples.** A sample is the first long
+draw after a thermostat cut-off: the cut-off less than 12 h before, at most
+10 L drawn since, at least 10 L in the draw and no reheating. Declaring the
+probe as immersion forgets the samples it had (they were taken as a
+clamp-on probe), so the count restarts at 0 and grows by one every few days.
+With an immersion probe the gain is 1.0 by definition, and the samples
+measure something else: how much the tank probe reads above the water
+delivered after a full charge (`TankModel.probe_offset`, the median of
+`expected − reading`, within −3 and 8 °C; 4.8 °C on the first one, a
+thermocouple in the sheath). The probe input is not shifted: the cut-off
+stays what the probe reads, and the mean of a full tank is
+`full_temperature = cutoff − offset` (`TankState.full`), which the plan, the
+coordination and the controller use as "full".
+
+**Mean ceiling.** Once the cut-off is learned the mean never exceeds
+`full_temperature + 0.5 °C` (`mean_ceiling`); the accumulated power, a
+thermocouple reading high or a sample of 66.8 °C no longer leave a mean of
+66.7 °C in a tank that delivers 60 °C.
+
+**The sheath as an anchor** (`_anchor_sheath`). A probe in the sheath is a
+point of the profile at `probe_volume_below`. It holds the mean and the top
+from below all the time (less the offset). At rest (`SHEATH_REST`, 30 min
+without draws or heating) its deficit under the mean fades as the layers
+mix: the deficit at the start of a quiet stretch against the deficit at its
+end gives a sample of `mixing_tau_hours` (start at least 3 °C, end at least
+0.75 °C, and the probe itself risen at least 1 °C: a flat probe under a
+cooling mean is no mixing). It is not an upper bound of the top: on 24/11
+it read 32 °C under a 35 °C mean with the top still at 60 °C.
+
+**k_use.** Clamped to 0.3-0.95 (it was up to 1.5). Lower bounds only raise
+a value learned from exact samples: alone they do not lift the default.
+Exact samples keep the temperature of the top (`outlet_usable_tops`), and
+`usable_factor_at(top)` is the median of the samples within 6 °C of it; until
+there are two, with the probe in the sheath a tepid tank gets a share of
+k_use (0.5 up to 8 °C over the shower temperature, 1 from 18 °C), from the
+one case measured (10/12: 74 L promised with the top at 48 °C, about 30 L
+served).
+
+**Shortage filter** (`_draw_shortage`). Below-comfort readings count only
+past the purge, and a shortage needs `shortage_min_liters` below comfort or
+`shortage_min_wh` missing. What is not counted goes to
+`discarded_shortages` with its reason and does not raise the margin.
+
+**Cut-off reset** (`reset_cutoff_calibration`): the cut-off samples, the
+heating peak and the offset samples go; the rest of the model stays.
+
+All of it is additive in the stored tank (`outlet_usable_tops`,
+`purge_samples`, `discarded_shortages`, `accuracy`,
+`last_draw_reconciliation`, and four keys inside `meter_check`): no store
+version, no migration. `tests/fixtures/compat_0_22_0*` are the entry and the
+store written by 0.22.0.
 
 ## Learning across upgrades
 

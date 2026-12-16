@@ -174,6 +174,10 @@ water region; everything TankWise learns by itself is folded under
 | Water heater plug or relay (only with an on/off plug or relay) | None |
 | Cooperative mode with SolarSplit (see [Cooperative mode](#cooperative-mode-with-solarsplit)) | Off |
 | Safety automations (see [Conflicting automations](#conflicting-automations)) | None |
+| Guardian: check before each appointment (see [Guardian](#guardian)); 0 = off | 45 min |
+| Notifications: which notices are sent (plan at risk, guardian activated, confirmed hot water shortage; see [Notifications](#notifications)) | None |
+| Notification targets: notify entities or notify actions; empty = a persistent notification | None |
+| Plan at risk: notify after (the plan must stay at risk this long) | 10 min |
 | *Advanced:* heating power (initial value, then learned) | 1500 W |
 | *Advanced:* ambient temperature without sensor | 20 °C |
 | *Advanced:* thermostat cut-off temperature (initial value, then learned) | 68 °C |
@@ -184,6 +188,9 @@ water region; everything TankWise learns by itself is folded under
 | *Advanced:* rescue margin (shower litres a rescue recharge adds over the draws it covers) | 5 L |
 | *Advanced:* minutes before cutting the heater switch (see [Control and safeties](#control-and-safeties)) | 2 min |
 | *Advanced:* safety cut entity (see [The heater switch](#the-heater-switch)) | None |
+| *Advanced:* outlet pipe purge (immersion outlet probe: litres drawn before the probe reads the water of the tank; 0 = detected in each draw) | 0 L |
+| *Advanced:* shortage, minimum litres (litres below the comfort minimum for a draw to count as a shortage) | 3 L |
+| *Advanced:* shortage, minimum missing energy (with an outlet probe, a shortage of fewer litres still counts from this energy missing) | 50 Wh |
 
 **Settings (number entities)**
 
@@ -235,7 +242,7 @@ are translated.
 | Stored energy | kWh stored above the mains water temperature |
 | Useful energy | kWh stored above the minimum comfort temperature |
 | Charge | Useful energy as a percentage of a full tank |
-| Hot water available | Useful litres at the shower temperature before the water runs below the comfort temperature; in a stratified tank, `k_use` times the layers of its profile at least 2 °C above the shower temperature (attributes: theoretical litres, `stratified`, `useful_floor_temperature`, `top_temperature`, `shortage_margin_liters`, `shortage_margin_temperature`) |
+| Hot water available | Useful litres **at the shower temperature** (hot water mixed with cold at the tap) before the water runs below the comfort temperature; in a stratified tank, `k_use` times the layers of its profile at least 2 °C above the shower temperature. The litres of hot water as they are stored, before mixing, are the `hot_liters` attribute (never more than the volume of the tank). Other attributes: theoretical litres, `usable_factor`, `usable_factor_now` (the factor in force, which depends on how hot the top is), `stratified`, `useful_floor_temperature`, `top_temperature`, `shortage_margin_liters`, `shortage_margin_temperature` |
 | Maintenance in progress (binary) | On during a maintenance window (see [Maintenance window](#maintenance-window)); attributes `source`, `until` and `devices` |
 | Plan at risk (binary) | On when hot water cannot be guaranteed: an appointment needs more than a full tank gives, the usual demand is not covered, or the regulator or the probe is unavailable before an appointment; also while the plan counts on SolarSplit's priority (`solar_priority`, see [Coordination with other loads](#solar-surplus-and-anti-legionella)). `reasons` attribute |
 | Modelled temperature | Equivalent (mixed) tank temperature tracked by the model: the stored energy as a temperature. Its attributes give the **temperature profile in layers** the model counts the useful litres on (not recorded): `layers` (from the bottom up, each with `volume_l` and `temperature`; one layer per 10 L of the tank, so 5 for 50 L and 15 for 150 L), `tank_volume_l`, `uniform` (true for a mixed tank: every layer at the mean), `comfort_temperature`, `liters_above_comfort`, `comfort_boundary_height` (height of the comfort boundary from the bottom, 0 to 1: 0 when everything is above it, 1 when everything is below), `outlet_temperature` and `inlet_temperature`. The energy of the layers is the stored energy |
@@ -243,9 +250,12 @@ are translated.
 | Actuator | What switches the element and what it is doing: `automatic` or `manual` (regulator), `on` or `off` (plug), `none`. Attributes: `type` (`regulator`, `switch`, `none`), `mode`, `regulator_mode` (the regulator's own mode entity), `percent` (regulator output, 0 to 100; a sensor in W is compared with the learned power), `on`, `heating`, `power_w` and `entity_id` (the entity TankWise switches) |
 | Estimated outlet temperature | Temperature of the hot layer at the outlet. With the probe at the top, what it sees: the modelled temperature plus the expected stratification. With the probe in the thermostat's sheath, the temperature of the last full charge less the losses (draws do not lower it while hot water remains) |
 | Model status | `calibrated`, `learning` or `uncertain`; attributes `reason`, `missing` (what is needed to calibrate), the `samples` of each learned parameter, the rest windows not used for the heat losses by reason (`loss_rejections`, `last_loss_rejection`), the intervals between cut-offs not used for the energy balance (`loss_balance_rejections`), and the time constant of the mixing of the hot layer at rest (`mixing_tau_hours`, 6 h until learned) |
-| Last draw | Start of the last hot water draw, with its energy, litres (with a hot water meter), minimum temperature and whether there was a shortage |
+| Last draw | Start of the last hot water draw, with its energy, litres (with a hot water meter), minimum temperature and whether there was a shortage. With an immersion outlet probe also what was measured: `energy_measured_kwh` (energy delivered after the purge of the pipe), `outlet_stable_temperature`, `purge_liters` and `inlet_temperature` (the inlet during this draw, when the inlet probe found it steady) |
 | Hot water shortages (7 days) | Draws that took the water at least 1.5 °C below the minimum comfort temperature (with the outlet probe: below comfort while it flowed). Attribute `events`: each shortage of the last 7 days with its `start`, `end`, `liters` drawn, `short_liters` (litres that came out below comfort, with the outlet probe), `missing_kwh` (what they lacked to reach the shower temperature), `min_temperature`, and the appointment `block` it fell in or the `near_block` within 2 hours |
 | Insufficient capacity | Shower litres the most demanding appointment block of the plan cannot fit in a full tank (0: every block fits). Attribute `blocks`: each block with `required_liters`, `full_tank_liters`, `short_liters` and the `rescue_kwh` planned inside it. Explains the reheating between showers |
+| Model accuracy (diagnostic) | Mean error, in litres, between the useful litres the model promised when each of the last 10 draws started and what the immersion outlet probe then measured. Attributes: `error_percent`, `bias_liters` (positive: the model promised more), `samples`, `probe_offset` (how much the tank probe reads above the water delivered), `purge_liters` and `discarded_shortages`. Unknown without an immersion outlet probe and a hot water meter |
+| Guardian active (binary) | On while the [guardian](#guardian) heats for an appointment that was not covered. Attributes: `enabled` and the last intervention (`appointment`, `due`, `started`, `available_liters`, `needed_liters`, `ended`, `end_reason`, `end_liters`) |
+| Guardian (switch) | Enables or disables the guardian. On by default |
 | Hot water demand today | What was drawn today plus what a strong rest of the day needs (P90); attributes: the usual day (P50), what was drawn (`observed`, `observed_liters`), the rest of today and the whole day of the profile (`profile_p50`/`profile_p90`, and in litres with a meter) |
 | Hot water demand forecast | Demand of the next 36 hours (P90), with the 15-minute slots as an attribute |
 | Heat loss coefficient (diagnostic, disabled by default) | Learned UA, in W/K |
@@ -268,7 +278,10 @@ appointment must start with enough useful litres for its whole block; the
 rest of the demand is covered slot by slot plus a reserve. A small stray draw
 (less than the reserve before a cheaper hour, such as a late tap at night)
 does not make the plan heat at an expensive hour. Grid heating runs last two
-hours at most. When the plan is at risk, the `risks` attribute of
+hours at most: a longer one is split with a pause of 15 minutes before its
+last two hours, so the part that does not fit moves earlier, not into a more
+expensive hour (the top-up of a heavy evening stays before the peak hours).
+When the plan is at risk, the `risks` attribute of
 `sensor.tankwise_plan` says where (start, end), why (`appointment` or
 `demand`) and how many litres are missing.
 
@@ -316,6 +329,44 @@ contradict the plan are logged there.
 | Surplus compensation / energy term this period, compensation cap margin | Automatic compensation cap (see below) |
 | Planned grid heating (binary) | The current slot of the plan heats from the grid |
 | Mode (select), hot water reserve and surplus value (numbers), compensation cap reached (switch), replan (button) | Settings |
+
+### Guardian
+
+The plan heats for each appointment hours ahead, from what it expects. The
+guardian is a last check with what the model measures then (reconciled with
+the last draw and anchored on the probe): some minutes before each active
+appointment (option *Guardian: check before each appointment*, 45 by
+default), if the useful litres do not cover the appointment plus the reserve
+and the margin after shortages, it heats from the grid until they do, the
+tank is full or the appointment starts. From there on the plan and its
+rescue recharge decide.
+
+- It heats through the same order as a planned grid heating, so every safety
+  applies, and it acts only in the modes that act (not in shadow, off or
+  holiday, nor with the home unoccupied). Without a plan the degraded rule
+  already heats before each appointment and the guardian stays out.
+- With the cooperative mode, SolarSplit sees it as it sees a rescue: the
+  urgency is `critical` until the appointment and the heating is in the grid
+  heating plan published.
+- Each intervention is written to the logbook with its reason (litres
+  available and needed) and how it ended, fires the event
+  `tankwise_guardian` (`event`: `started` or `ended`) and is kept across
+  restarts. The **Guardian active** binary sensor shows the last one.
+- The **Guardian** switch turns it off; so does 0 minutes in the option.
+
+### Notifications
+
+Off by default. In **Options → Parameters**, *Notifications* chooses which
+notices are sent and *Notification targets* where: notify entities
+(`notify.send_message`) or notify actions such as `notify.mobile_app_phone`.
+Without a target they are persistent notifications of Home Assistant. The
+texts are in English or Spanish, after the language of Home Assistant.
+
+| Notice | When |
+|--------|------|
+| Plan at risk | The plan has been at risk for the time set in *Plan at risk: notify after* (10 minutes); once per episode, with the reasons and the appointments affected |
+| Guardian activated | The guardian starts heating for an appointment |
+| Confirmed hot water shortage | A draw ends with a shortage that passed the filters below (litres missing and lowest temperature, when measured) |
 
 ## Control and safeties
 
@@ -724,11 +775,12 @@ nothing extra is heated.
 | `tankwise.discard_cutoff_sample` | Same for one sample, given by `value` (°C, the closest within 0.5 °C) or `index` (0 = oldest, −1 = newest). The samples are the `samples` attribute of the cut-off temperature sensor. |
 | `tankwise.reset_usable_factor` | Forgets the learned useful litres factor (`k_use`). Until it is learned again: the *Default useful litres factor* parameter (0.85) with the probe in the thermostat's sheath, 1.0 with the probe at the top. Returns the samples removed and the factor in use. |
 | `tankwise.reset_outlet_calibration` | The outlet probe was moved or replaced: forgets its gain and calibration samples. The probe is not used until it has two samples again (also the diagnostic button *Reset outlet probe calibration*); its readings before the reset are never used again, not even by a history import. With `immersion: true` (a probe in direct contact with the water) it is calibrated at once with a gain of 1.0 and keeps learning: the diagnostics warn (`immersion_mismatch`) when the samples stray from 1.0 by more than 5 %. Optional `config_entry_id`; returns the samples removed and the gain in use. |
+| `tankwise.reset_cutoff_calibration` | The tank probe was replaced (for example a thermocouple by another sensor): forgets the learned thermostat cut-off and what was measured with that probe (its offset over the water delivered). Heat losses, heater power, usage profile, usable factor and mains water temperature are kept. Also the diagnostic button *Reset cut-off calibration*. Optional `config_entry_id`; returns the samples removed. See *Replacing the tank probe*. |
 | `tankwise.invalidate_flow_data` | Marks the hot water meter data between `start` and `end` as not valid (e.g. a loose wire of its pulse module). In that interval the draws are estimated from the probe, as without a meter, and nothing is learned: the draws are left out of the usage profile, the days touched are forgotten, and the stratification (probe and outlet), useful litres and heat loss samples taken in it are removed. A history import respects it. Times without a zone are local. Optional `config_entry_id`; returns what was removed. |
 
 ### A failing hot water meter
 
-TankWise checks the meter against the probes. With the probe in the thermostat's sheath, after a full charge the probe drops clearly only when about *probe volume below* × volume litres have been drawn; with an outlet probe, the outlet above 40 °C and steady for 4 minutes or more (never more than 0.5 °C below its highest reading, so the pipe cooling after a shower does not count) means at least 2 L/min. When the meter counts less than 40 % of that twice within 24 hours, it is taken as failing: a repair issue is raised and the draws are estimated from the probe until a check where the meter counts at least 70 % (it then clears by itself) or until the data are invalidated with `tankwise.invalidate_flow_data`.
+TankWise checks the meter against the probes. With the probe in the thermostat's sheath, after a full charge the probe drops clearly only when about *probe volume below* × volume litres have been drawn; with an outlet probe, the outlet above 40 °C and steady for 4 minutes or more (never more than 0.5 °C below its highest reading, so the pipe cooling after a shower does not count) means at least 2 L/min. When the meter counts less than 40 % of that twice within 24 hours, it is taken as failing: a repair issue is raised and the draws are estimated from the probe until a check where the meter counts at least 70 % (it then clears by itself) or until the data are invalidated with `tankwise.invalidate_flow_data`. The check with the probe in the sheath needs a full charge that is still intact: a reheating after it (a rescue recharge, the surplus) leaves that charge unchecked, since the litres counted would no longer be those drawn from a full tank; and the litres counted since the full charge are kept across restarts of Home Assistant.
 
 ### Replacing the water heater
 
@@ -745,6 +797,19 @@ taken again from the probe, and the model status is `learning` (reason
 history import learns the tank only from the replacement on, and the usage
 profile from the whole history. Open a maintenance window while you swap it,
 so the hours without the tank are not learned.
+
+### Replacing the tank probe
+
+Call `tankwise.reset_cutoff_calibration` (or press *Reset cut-off
+calibration*) right after replacing the probe of the tank, for example a
+thermocouple in the thermostat's sheath by a more accurate sensor. Another
+probe reads the same thermostat cut-off at a different temperature, so the
+cut-off samples and the offset of the probe over the water delivered are
+forgotten. Everything else is kept: heat losses, heater power, capacity,
+usable factor, stratification, mixing, the usage profile, the draws and the
+mains water temperature. The model status is `learning` until a heating
+reaches the thermostat cut-off again (the cut-off calibration does it by
+itself within the days set).
 
 ## How the tank model works
 
@@ -846,7 +911,54 @@ so the hours without the tank are not learned.
   draws in between are scaled to it (only the estimated ones). A drop of more than 1 °C beyond the
   losses over an hour at rest is recorded as a slow draw.
 - **Hot water shortage.** A draw that took the probe at least 1.5 °C below
-  the minimum comfort temperature.
+  the minimum comfort temperature; with an outlet probe, the outlet below
+  comfort while the water flowed. A small draw is not a shortage: it counts
+  only with at least the *minimum litres* below comfort (3 L by default) or,
+  with an outlet probe, the *minimum missing energy* (50 Wh). With an
+  immersion outlet probe the readings before the purge of the pipe never
+  count (2 L at 25.9 °C right after a recharge is the water that was resting
+  in the pipe, not the tank). The candidates not counted are kept in the
+  diagnostics with their reason (`not_purged`, `below_minimum`), and they do
+  not raise the margin after shortages.
+- **Immersion outlet probe: measured draws.** A probe in the water of the
+  outlet (declared with `tankwise.reset_outlet_calibration` and `immersion`)
+  reads the tank only while water flows and once the pipe is purged; at rest
+  it drifts to the room. So in each metered draw:
+  - the purge ends when the reading is steady at a temperature that can be
+    hot water (or after the litres of the advanced option *Outlet pipe
+    purge*; never steady: after 8 L, or 1.25 times the longest purge measured);
+  - the energy delivered is measured from there on,
+    `Σ litres · 1.163 Wh/(L·K) · (T_out − T_in)`, with `T_in` the inlet of
+    this same draw when the inlet probe found it steady, else the learned
+    mains temperature. It is published in the *Last draw* sensor;
+  - the model is reconciled: the hottest water of the draw was the top of
+    the tank, so the mean before it was at most that, and the mean now at
+    most that less what the draw took out;
+  - the useful litres the model promised when the draw started are compared
+    with what was served (*Model accuracy* sensor).
+  Its calibration samples (the first long draw after a thermostat cut-off)
+  need a cut-off seen with heat on offer, less than 12 h before, no more than
+  10 L drawn since and a draw of at least 10 L without reheating, so they are
+  few: one every few days. With the tank probe in the thermostat's sheath
+  they measure how much that probe reads above the water (4.8 °C on a
+  thermocouple: 64.6 °C expected, 59.8 °C delivered). The mean of a full tank
+  is the cut-off less that offset.
+- **The probe in the sheath as an anchor.** A probe in the thermostat's
+  sheath is a point of the profile, at the share of the volume below it. It
+  holds the model from below all the time, and at rest (30 minutes without
+  draws or heating) its deficit under the mean fades as the tank mixes: a
+  quiet night gives the time constant of the mixing without waiting for two
+  draws.
+- **Realistic useful litres.** `k_use` is never above 0.95 (some hot water
+  always mixes with the cold water entering) and a lower bound cannot raise
+  it above the default until an exact sample exists. A tepid tank gives a
+  smaller share of its profile than a hot one: with the probe in the sheath,
+  half of `k_use` with the top up to 8 °C above the shower temperature and
+  all of it from 18 °C, until samples near that temperature are learned (a
+  tank at 43.9 °C with the top at 48 °C promised 74 L and ran cold after
+  30 L). The mean of the model never exceeds the learned cut-off (less the
+  probe offset) by more than 0.5 °C. A full 100 L tank at 60 °C with the mains at 16 °C
+  gives about `100 · (60 − 16) / (40 − 16) · 0.85 ≈ 156` shower litres.
 - **History import.** On the first start the last 10 days of the recorder are
   replayed through the models, so losses, cut-offs, draws and the usage
   profile are known from day one. Adding a hot water meter imports them again:

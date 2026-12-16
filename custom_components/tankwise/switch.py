@@ -26,6 +26,7 @@ async def async_setup_entry(
         [
             CompensationCapSwitch(coordinator, "compensation_cap"),
             AntiLegionellaSwitch(coordinator, "anti_legionella"),
+            GuardianSwitch(coordinator, "guardian"),
             *(
                 AppointmentSwitch(coordinator, appointment, "enabled")
                 for appointment in coordinator.appointments
@@ -75,6 +76,27 @@ class CompensationCapSwitch(TankWiseEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Mark the cap as not reached."""
         await self.coordinator.async_set_compensation_cap(False)
+
+
+class GuardianSwitch(TankWiseEntity, SwitchEntity):
+    """The guardian: a last check, with measured data, before each appointment."""
+
+    _platform = "switch"
+    _attr_translation_key = "guardian"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    @property
+    def is_on(self) -> bool:
+        """Return True when the guardian checks the appointments."""
+        return self.coordinator.controller.guardian_enabled
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Enable the guardian."""
+        await self.coordinator.controller.async_set_guardian(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Disable the guardian (an intervention in progress ends)."""
+        await self.coordinator.controller.async_set_guardian(False)
 
 
 class AntiLegionellaSwitch(TankWiseEntity, SwitchEntity):

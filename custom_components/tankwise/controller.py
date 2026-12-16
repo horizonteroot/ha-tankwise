@@ -51,6 +51,7 @@ from .const import (
     CONF_BOOST_AS_SHORTAGE,
     CONF_CUTOFF_CALIBRATION_DAYS,
     CONF_CUTOFF_POWER_THRESHOLD,
+    CONF_GUARDIAN_MINUTES,
     CONF_REGULATOR_MARGIN,
     CONF_REGULATOR_OUTPUT_SWITCH,
     CONF_SAFETY_AUTOMATIONS,
@@ -58,6 +59,7 @@ from .const import (
     DOMAIN,
     EVENT_BOOST_FINISHED,
     EVENT_BOOST_STARTED,
+    EVENT_GUARDIAN,
     ISSUE_CONFLICTING_AUTOMATIONS,
     ISSUE_HEATER_CUT_OPEN,
     ISSUE_HEATER_SWITCH_OFF,
@@ -65,6 +67,7 @@ from .const import (
     SETTING_BOOST_DURATION,
     SETTING_BOOST_TARGET,
     SETTING_MAX_TEMPERATURE,
+    SETTING_RESERVE_LITERS,
 )
 from .inputs import InputError, parse_bool
 from .messages import log, message
@@ -86,6 +89,7 @@ from .model.control import (
     heating_time,
 )
 from .model.demand import ShortageMark
+from .model.guardian import EVENT_STARTED, Guarded, Guardian, Intervention
 from .model.planning import Mode
 
 if TYPE_CHECKING:
@@ -151,6 +155,9 @@ class TankWiseController:
         # so a restart does not announce them again).
         self.announced_risks: list[str] = []
         self.boost: Boost | None = None
+        # Guardian of the appointments, and its switch.
+        self.guardian = Guardian()
+        self.guardian_enabled = True
         # Conflicting automations, when they were checked and the safety
         # automations excluded then (a change of the option checks again).
         self._conflicts: tuple[list[str], datetime | None, tuple[str, ...]] = (
@@ -262,6 +269,12 @@ class TankWiseController:
                 self.boost = Boost.from_dict(boost)
             except ValueError as err:
                 _LOGGER.warning("Discarding stored boost: %s", err)
+        self.guardian_enabled = bool(data.get("guardian_enabled", True))
+        if guardian := data.get("guardian"):
+            try:
+                self.guardian = Guardian.from_dict(guardian)
+            except (KeyError, TypeError, ValueError) as err:
+                _LOGGER.warning("Discarding stored guardian state: %s", err)
 
     def as_dict(self) -> dict[str, Any]:
         """Return the persistent state."""
@@ -269,6 +282,8 @@ class TankWiseController:
             **self.state.as_dict(),
             "announced_risks": list(self.announced_risks),
             "boost": self.boost.as_dict() if self.boost else None,
+            "guardian_enabled": self.guardian_enabled,
+            "guardian": self.guardian.as_dict(),
             "calibrating_since": self.calibrating_since.isoformat()
             if self.calibrating_since
             else None,
@@ -357,6 +372,16 @@ class TankWiseController:
                 if (end := boost.end_reason(now, temperature)) is not None:
                     self._finish_boost(now, end, temperature)
 
+        # Without a plan the degraded rule already heats before each
+        # appointment: the guardian only watches over a plan.
+        guardian = await self._async_guardian(
+            now,
+            tank,
+            requirements,
+            readings,
+            workdays,
+            can_act=plan_heat is not None and safety_cut is False,
+        )
         degraded: DegradedTarget | None = None
         if plan_heat is None and temperature is not None:
             state = self.state
@@ -397,6 +422,7 @@ class TankWiseController:
                 ),
                 regulator_margin=self.regulator_margin,
                 boost=self.boost is not None,
+                guardian=guardian,
                 sell_surplus=self._sell_surplus(now, tank),
                 output=readings.regulator_output,
                 maintenance=maintenance,
@@ -422,6 +448,115 @@ class TankWiseController:
         if self.state.cut_state != cut_state:
             await coordinator.async_save_now()
         self.risk_reasons = self._risk_reasons(now, temperature, dues, degraded)
+
+    async def _async_guardian(
+        self,
+        now: datetime,
+        tank: TankState,
+        requirements: dict[str, AppointmentRequirement],
+        readings: TankReadings,
+        workdays: dict,
+        *,
+        can_act: bool,
+    ) -> bool:
+        """Check the next appointments; return True while the guardian heats.
+
+        Some minutes before each appointment (the *Guardian* option) the
+        useful litres the model holds now must cover the appointment, the
+        reserve and the margin after shortages. Short of them the guardian
+        asks for heating, through the order of a planned grid heating, until
+        they are covered, the tank is full or the appointment starts.
+        """
+        coordinator = self.coordinator
+        suspended = readings.occupancy is False or coordinator.planner.mode in (
+            Mode.HOLIDAY,
+            Mode.OFF,
+        )
+        local = dt_util.as_local(now)
+        guarded = [
+            Guarded(
+                appointment.id,
+                appointment.name,
+                due,
+                requirements[appointment.id].liters,
+            )
+            for appointment in ([] if suspended else coordinator.appointments)
+            if appointment.enabled
+            and appointment.days
+            and appointment.id in requirements
+            and (due := appointment.next_due(local, workdays)) is not None
+        ]
+        equivalent = tank.equivalent_temperature
+        event = self.guardian.update(
+            now,
+            enabled=self.guardian_enabled,
+            lead=timedelta(
+                minutes=float(coordinator.parameters[CONF_GUARDIAN_MINUTES])
+            ),
+            appointments=guarded,
+            available_liters=tank.liters_available if tank.available else None,
+            extra_liters=coordinator.settings[SETTING_RESERVE_LITERS]
+            + tank.margin_liters,
+            full=self.state.full_latch is not None
+            or (
+                equivalent is not None
+                and equivalent >= tank.full - CALIBRATION_FULL_MARGIN
+            ),
+            can_act=can_act and self.active and self.boost is None,
+        )
+        if event is not None:
+            await self._async_guardian_event(*event)
+        return self.guardian.heating
+
+    async def _async_guardian_event(
+        self, kind: str, intervention: Intervention
+    ) -> None:
+        """Log, announce and save a guardian intervention that started or ended."""
+        coordinator = self.coordinator
+        entry = coordinator.config_entry
+        time = dt_util.as_local(intervention.due).strftime("%H:%M")
+        if kind == EVENT_STARTED:
+            log(
+                self.hass,
+                entry.title,
+                "guardian_started",
+                name=intervention.name,
+                time=time,
+                available=f"{intervention.available_liters:.0f}",
+                needed=f"{intervention.needed_liters:.0f}",
+            )
+            await coordinator.notifier.async_guardian(intervention)
+        else:
+            assert intervention.end_reason is not None
+            log(
+                self.hass,
+                entry.title,
+                "guardian_ended",
+                name=intervention.name,
+                reason=message(
+                    self.hass, f"guardian_end_{intervention.end_reason.value}"
+                ),
+                liters=f"{intervention.end_liters:.0f}"
+                if intervention.end_liters is not None
+                else "?",
+            )
+        self.hass.bus.async_fire(
+            EVENT_GUARDIAN,
+            {
+                "entry_id": entry.entry_id,
+                "name": entry.title,
+                "event": kind,
+                **intervention.as_dict(),
+            },
+        )
+        # At once: a restart must find the intervention, not start another.
+        await coordinator.async_save_now()
+
+    async def async_set_guardian(self, enabled: bool) -> None:
+        """Switch the guardian on or off (an intervention ends at the next step)."""
+        self.guardian_enabled = enabled
+        await self.coordinator.async_save_now()
+        await self.coordinator.async_refresh()
 
     def calibration_due(self, now: datetime, tank: TankState) -> bool:
         """Return True if no thermostat cut-off was seen for the set days."""
@@ -477,7 +612,7 @@ class TankWiseController:
             and state.desired
             and state.degraded is None
             and equivalent is not None
-            and equivalent >= tank.cutoff_temperature - CALIBRATION_FULL_MARGIN
+            and equivalent >= tank.full - CALIBRATION_FULL_MARGIN
             and self.calibration_due(now, tank)
         ):
             self.calibrating_since = now
@@ -794,6 +929,8 @@ class TankWiseController:
             return  # one entry for both orders
         if reason in (Reason.BOOST, Reason.BOOST_DONE, Reason.HEAT):
             return  # the boost has its own entries; output on before heating
+        if reason in (Reason.GUARDIAN, Reason.GUARDIAN_DONE):
+            return  # the guardian has its own entries
         if order.action is Action.OUTPUT_ON and reason is Reason.MODE:
             return  # one entry for the mode change
         values: dict[str, Any] = {}

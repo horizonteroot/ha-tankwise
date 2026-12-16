@@ -196,6 +196,27 @@ CONF_BILLING_DAY: Final = "billing_day"
 # purchase price may include tolls and charges the cap does not count).
 CONF_ENERGY_TERM_FACTOR: Final = "energy_term_factor"
 
+# Guardian (0.23): minutes before each appointment at which the useful litres
+# are checked with measured data; short of them, it heats (0: no guardian).
+CONF_GUARDIAN_MINUTES: Final = "guardian_minutes"
+# Notices (0.23): which ones are sent, to which notify entities or actions
+# (none: a persistent notification), and how long the plan must stay at risk
+# before its notice goes out.
+CONF_NOTIFY_EVENTS: Final = "notify_events"
+CONF_NOTIFY_TARGETS: Final = "notify_targets"
+CONF_NOTIFY_RISK_DEBOUNCE: Final = "notify_risk_debounce"
+NOTICE_PLAN_AT_RISK: Final = "plan_at_risk"
+NOTICE_GUARDIAN: Final = "guardian"
+NOTICE_SHORTAGE: Final = "shortage"
+NOTICES: Final = (NOTICE_PLAN_AT_RISK, NOTICE_GUARDIAN, NOTICE_SHORTAGE)
+# Immersion outlet probe (0.23): litres of water standing in the pipe that
+# leave before the tank's (0: found in each draw from the readings).
+CONF_OUTLET_PURGE_LITERS: Final = "outlet_purge_liters"
+# A shortage counts from this many litres below the comfort temperature, or
+# this much energy missing to reach the shower temperature (0.23).
+CONF_SHORTAGE_MIN_LITERS: Final = "shortage_min_liters"
+CONF_SHORTAGE_MIN_WH: Final = "shortage_min_wh"
+
 # Options flow section with the parameters most users never change.
 SECTION_ADVANCED: Final = "advanced"
 ADVANCED_PARAMETERS: Final = (
@@ -214,6 +235,9 @@ ADVANCED_PARAMETERS: Final = (
     "rescue_margin_liters",
     "billing_day",
     "energy_term_factor",
+    "outlet_purge_liters",
+    "shortage_min_liters",
+    "shortage_min_wh",
 )
 
 # Hot water appointments (list of dicts in the options).
@@ -239,6 +263,11 @@ DEFAULT_USEFUL_TEMPERATURE_MARGIN: Final = 2.0  # °C
 DEFAULT_BILLING_DAY: Final = 1
 DEFAULT_ENERGY_TERM_FACTOR: Final = 1.0
 DEFAULT_COOPERATIVE_MODE: Final = False
+DEFAULT_GUARDIAN_MINUTES: Final = 45  # min
+DEFAULT_NOTIFY_RISK_DEBOUNCE: Final = 10  # min
+DEFAULT_OUTLET_PURGE_LITERS: Final = 0.0  # L, 0: automatic
+DEFAULT_SHORTAGE_MIN_LITERS: Final = 3.0  # L
+DEFAULT_SHORTAGE_MIN_WH: Final = 50  # Wh
 
 DEFAULT_PARAMETERS: Final = {
     CONF_VOLUME: DEFAULT_VOLUME,
@@ -263,6 +292,13 @@ DEFAULT_PARAMETERS: Final = {
     CONF_ACTUATOR_TYPE: DEFAULT_ACTUATOR_TYPE,
     CONF_SAFETY_AUTOMATIONS: [],
     CONF_SAFETY_CUT_ENTITY: None,
+    CONF_GUARDIAN_MINUTES: DEFAULT_GUARDIAN_MINUTES,
+    CONF_NOTIFY_EVENTS: [],
+    CONF_NOTIFY_TARGETS: [],
+    CONF_NOTIFY_RISK_DEBOUNCE: DEFAULT_NOTIFY_RISK_DEBOUNCE,
+    CONF_OUTLET_PURGE_LITERS: DEFAULT_OUTLET_PURGE_LITERS,
+    CONF_SHORTAGE_MIN_LITERS: DEFAULT_SHORTAGE_MIN_LITERS,
+    CONF_SHORTAGE_MIN_WH: DEFAULT_SHORTAGE_MIN_WH,
 }
 INTEGER_PARAMETERS: Final = (
     CONF_VOLUME,
@@ -274,6 +310,9 @@ INTEGER_PARAMETERS: Final = (
     CONF_CUTOFF_CALIBRATION_DAYS,
     CONF_BILLING_DAY,
     CONF_RESCUE_MARGIN_LITERS,
+    CONF_GUARDIAN_MINUTES,
+    CONF_NOTIFY_RISK_DEBOUNCE,
+    CONF_SHORTAGE_MIN_WH,
 )
 
 # ---------------------------------------------------------------------------
@@ -345,6 +384,7 @@ EVENT_PLAN_AT_RISK: Final = "tankwise_plan_at_risk"
 EVENT_POWER_REQUEST: Final = "tankwise_power_request"
 EVENT_BOOST_STARTED: Final = "tankwise_boost_started"
 EVENT_BOOST_FINISHED: Final = "tankwise_boost_finished"
+EVENT_GUARDIAN: Final = "tankwise_guardian"
 
 # Services
 SERVICE_RESET_LEARNING: Final = "reset_learning"
@@ -370,6 +410,7 @@ SERVICE_DISCARD_LAST_CUTOFF_SAMPLE: Final = "discard_last_cutoff_sample"
 SERVICE_DISCARD_CUTOFF_SAMPLE: Final = "discard_cutoff_sample"
 SERVICE_RESET_USABLE_FACTOR: Final = "reset_usable_factor"
 SERVICE_RESET_OUTLET_CALIBRATION: Final = "reset_outlet_calibration"
+SERVICE_RESET_CUTOFF_CALIBRATION: Final = "reset_cutoff_calibration"
 SERVICE_INVALIDATE_FLOW_DATA: Final = "invalidate_flow_data"
 ATTR_START: Final = "start"
 ATTR_END: Final = "end"

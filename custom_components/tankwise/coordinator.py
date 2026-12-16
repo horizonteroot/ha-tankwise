@@ -77,6 +77,7 @@ from .const import (
     CONF_MANUAL_MODE_SWITCH,
     CONF_MASTER_ENTITY,
     CONF_OCCUPANCY_ENTITY,
+    CONF_OUTLET_PURGE_LITERS,
     CONF_OUTLET_TEMPERATURE_SENSOR,
     CONF_POWER_SENSOR,
     CONF_PRICE_SENSOR,
@@ -92,6 +93,8 @@ from .const import (
     CONF_REGULATOR_SENSOR,
     CONF_REGULATOR_UPTIME_SENSOR,
     CONF_RESCUE,
+    CONF_SHORTAGE_MIN_LITERS,
+    CONF_SHORTAGE_MIN_WH,
     CONF_TEMPERATURE_SENSOR,
     CONF_USABLE_FACTOR_DEFAULT,
     CONF_USEFUL_TEMPERATURE_MARGIN,
@@ -191,6 +194,7 @@ from .model.water import (
     MainsSensor,
     mains_water_temperature,
 )
+from .notifications import Notifier
 from .planner import Planner
 from .storage import TankWiseStore
 
@@ -351,6 +355,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         # overwritten, so an upgrade can never erase what was learned.
         self._unreadable: dict[str, Any] = {}
         self.controller = TankWiseController(self)
+        self.notifier = Notifier(self)
         self.maintenance = MaintenanceTracker(
             timedelta(
                 minutes=float(
@@ -938,6 +943,9 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             usable_factor_default=float(parameters[CONF_USABLE_FACTOR_DEFAULT]),
             probe_volume_below=float(parameters[CONF_PROBE_VOLUME_BELOW]) / 100,
             useful_margin=float(parameters[CONF_USEFUL_TEMPERATURE_MARGIN]),
+            outlet_purge_liters=float(parameters[CONF_OUTLET_PURGE_LITERS]),
+            shortage_min_liters=float(parameters[CONF_SHORTAGE_MIN_LITERS]),
+            shortage_min_wh=float(parameters[CONF_SHORTAGE_MIN_WH]),
         )
 
     @property
@@ -1175,6 +1183,28 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         await self.async_replan("outlet_calibration")
         return count
 
+    async def async_reset_cutoff_calibration(self) -> dict[str, int]:
+        """The tank probe was replaced: learn the thermostat cut-off again.
+
+        Forgets the cut-off samples and what was measured with that probe
+        (its offset over the water); the heat losses, the heater power, the
+        usage profile, the usable factor and the mains water temperature are
+        kept. Returns how many samples were forgotten.
+        """
+        removed = self.model.reset_cutoff_calibration(dt_util.utcnow())
+        _LOGGER.info(
+            "Cut-off calibration reset (%d cut-off samples and %d offset "
+            "samples forgotten)",
+            removed["cutoff_samples"] + removed["discarded_cutoffs"],
+            removed["offset_samples"],
+        )
+        if self._last_sample is not None and self.data is not None:
+            tank = self.model.update(self._last_sample, self.tank_params)
+            self.async_set_updated_data(replace(self.data, tank=tank))
+        await self.async_save_now()
+        await self.async_replan("cutoff_calibration")
+        return removed
+
     async def async_discard_cutoff_sample(
         self, *, index: int | None = None, value: float | None = None
     ) -> float:
@@ -1328,6 +1358,10 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             outlet_configured=self.outlet_configured,
             outlet_readings=outlet_readings,
             meter_readings=meter_readings,
+            # Inlet probe on the pipe: the cold water of its last valid draw.
+            inlet_draw=self.mains_sensor.draws[-1]
+            if self.mains_sensor.placement == PLACEMENT_PIPE and self.mains_sensor.draws
+            else None,
             maintenance=maintenance.active,
         )
         tank = self.model.update(sample, self.tank_params_at(readings.timestamp))
@@ -1393,6 +1427,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             or bool(self.planner.plan and self.planner.plan.at_risk),
         )
         risk_reasons = self._risk_reasons(at_risk)
+        await self.notifier.async_update(now, tank, risk_reasons, at_risk)
         power_request = self.planner.power_request(now, tank)
         # Heat is on offer: the regulator asks for power, the plan wants the
         # surplus, or it heats from the grid now.
@@ -1401,7 +1436,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             now,
             power=sample.power,
             temperature=tank.equivalent_temperature,
-            cutoff_temperature=tank.cutoff_temperature,
+            cutoff_temperature=tank.full,
             last_cutoff=tank.last_cutoff,
             offered=sample.regulator_demand
             or power_request[0] > 0
@@ -1469,7 +1504,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             return
         plan = self.planner.plan
         temperature = tank.equivalent_temperature
-        cutoff = tank.cutoff_temperature
+        cutoff = tank.full
         full = coordination_data.tank_full(temperature, cutoff)
         quarter = timedelta(minutes=15)
         coordination.publish(
@@ -1503,9 +1538,17 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             every=timedelta(seconds=60),
             changed=coordination_data.capacity_changed,
         )
+        # The guardian heats from the grid for an appointment: critical until
+        # it starts, and a grid heating like the plan's.
+        guarding = self.controller.guardian.active
         coordination.publish(
             MESSAGE_URGENCY,
-            coordination_data.urgency(plan, risk_reasons, power_request[1]),
+            coordination_data.urgency(
+                plan,
+                risk_reasons,
+                power_request[1],
+                guardian_until=guarding.due if guarding else None,
+            ),
             every=quarter,
         )
         coordination.publish(
@@ -1516,7 +1559,12 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         )
         coordination.publish(
             MESSAGE_GRID_HEATING_PLAN,
-            coordination_data.grid_heating_plan(plan),
+            coordination_data.grid_heating_plan(
+                plan,
+                (guarding.started, guarding.due, tank.heater_power_w)
+                if guarding
+                else None,
+            ),
             every=quarter,
         )
 
@@ -1567,7 +1615,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
                 shower_temperature=params.shower_temperature,
                 mains_temperature=tank.mains_temperature,
                 usable_factor=tank.usable_factor,
-                max_temperature=tank.cutoff_temperature,
+                max_temperature=tank.full,
                 minimum_temperature=params.useful_threshold + tank.margin_temperature
                 if tank.stratified
                 else None,
@@ -1590,9 +1638,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             if not appointment.enabled or requirement.feasible:
                 continue
             # Beyond a full tank: the rescue recharge may cover the rest.
-            missing_kwh = params.heat_capacity * (
-                requirement.temperature - tank.cutoff_temperature
-            )
+            missing_kwh = params.heat_capacity * (requirement.temperature - tank.full)
             rescue_kwh = (
                 tank.capacity_factor
                 * tank.heater_power_w

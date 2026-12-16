@@ -492,3 +492,88 @@ def test_a_stratified_tank_emptied_inside_a_block_is_reheated() -> None:
     assert not plan.at_risk
     strict = optimise(_stratified(blocks=[_evening_block(6.0)], rescue=False))
     assert strict.at_risk
+
+
+# ---------------------------------------------------------------------------
+# A heavy evening with peak prices (0.23)
+# ---------------------------------------------------------------------------
+
+
+def _heavy_evening(**changes) -> PlanInput:
+    """4.4 kWh of showers 19:00-21:00 (more than a full tank), peak 18-22 h."""
+    demand = [0.0] * SLOTS
+    for index in range(_slot(19), _slot(21)):
+        demand[index] = 4.4 / 8
+    demand[_slot(16, 30)] = 0.3
+    block = Block(
+        id="evening",
+        name="Evening",
+        first=_slot(19),
+        last=_slot(21),
+        minimum_kwh=0.0,
+        demand_kwh=4.4,
+    )
+    return _input(
+        max_temperature=65.6,
+        buy=_prices(0.12, h18=0.32, h19=0.32, h20=0.32, h21=0.32),
+        demand_kwh=demand,
+        blocks=[block],
+        rescue_margin_kwh=0.2,
+        **changes,
+    )
+
+
+def test_heavy_evening_is_reheated_before_the_peak() -> None:
+    """The tank is full before the peak hours, not topped up during them.
+
+    From 45 °C a full tank takes more than two hours of heating: the pause
+    of the two-hour limit used to push the heating back round after round,
+    until its last 0.4 kWh landed on 18:15-18:45 at the peak price.
+    """
+    plan = optimise(_heavy_evening())
+    [block] = plan.blocks
+    assert block.capacity_short_liters > 0
+    assert block.predicted_temperature == pytest.approx(65.6, abs=0.3)
+    # Full at 18:00: what the peak hour before the block buys is only the
+    # heat lost meanwhile.
+    assert plan.slots[_slot(18)].temperature == pytest.approx(65.6, abs=0.3)
+    assert _grid_between(plan, _slot(18), _slot(19)) < 0.1
+    assert _grid_between(plan, _slot(14), _slot(18)) > 3.0
+    # The two-hour limit holds.
+    run = longest = 0
+    for slot in plan.slots:
+        run = run + 1 if slot.grid_kwh > 0 else 0
+        longest = max(longest, run)
+    assert longest <= 8
+    # Inside the block the rescue buys the litres that do not fit, no more:
+    # the 4.4 kWh less what a full tank gives, plus the losses and the margin.
+    assert 0 < block.rescue_kwh <= 4.4 - 0.1163 * (65.6 - 38) + 0.2 + 0.35
+    assert not plan.at_risk
+
+
+def test_heavy_evening_costs_less_than_topping_up_at_the_peak() -> None:
+    """Heating before the peak, losses included, beats buying at the peak."""
+    plan = optimise(_heavy_evening())
+    before = sum(slot.cost for slot in plan.slots[: _slot(19)])
+    energy = _grid_between(plan, 0, _slot(19))
+    # Every kWh before the block was bought near the off-peak price.
+    assert before / energy < 0.13
+
+
+def test_a_tepid_tank_gives_fewer_litres_with_a_usable_curve() -> None:
+    """Stratified tank: k_use follows the top temperature (0.23)."""
+    base = _input(
+        stratified=True,
+        comfort_temperature=14.0,
+        comfort_min_temperature=38.0,
+        usable_factor=0.9,
+        initial_temperature=42.0,
+    )
+    flat = optimise(base)
+    curved = optimise(replace(base, usable_curve=((40.0, 0.45), (58.0, 0.9))))
+    assert 0 < curved.slots[0].useful_liters < 0.7 * flat.slots[0].useful_liters
+    # A hot tank is on the flat part of the curve: the same litres.
+    hot = replace(base, initial_temperature=62.0)
+    assert optimise(replace(hot, usable_curve=((40.0, 0.45), (58.0, 0.9)))).slots[
+        0
+    ].useful_liters == pytest.approx(optimise(hot).slots[0].useful_liters)

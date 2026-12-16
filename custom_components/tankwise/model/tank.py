@@ -167,13 +167,19 @@ MAX_RECONCILIATIONS = 20
 # until the probe crossed the comfort temperature, over the litres predicted
 # then); it was 1.00 (median) on the reference installation.
 DEFAULT_USABLE_FACTOR = 1.0
-MIN_USABLE_FACTOR = 0.5
+# A tepid tank gave 0.4 of what its profile held (10/12: 74 L predicted with
+# the top at 48 °C, about 30 L served): samples go down to this.
+MIN_USABLE_FACTOR = 0.3
 # Useful layers: at least this much above the shower temperature (°C): the
 # pipe loses some on the way (0.16.4). On 2/12 at 04:00 (top 39.9 °C) 0 and 2
 # both gave 0 L (about 1 L was served above 38 °C); 2 keeps the plan from
 # aiming at a tank at exactly the shower temperature.
 DEFAULT_USEFUL_MARGIN = 2.0
-MAX_USABLE_FACTOR = 1.5
+# What is learned never says that the tank gives more than its profile holds:
+# some of the hot water always mixes with the cold water entering (0.23; it
+# was 1.5, and two lower bounds of 1.005 and 1.216 made a full tank "hold"
+# 212 L on 16/12).
+MAX_USABLE_FACTOR = 0.95
 MAX_USABLE_SAMPLES = 10
 # k_use at the outlet probe. The water standing in the pipe leaves first,
 # tepid or cold, for a few litres: in a small draw the outlet may never reach
@@ -234,6 +240,61 @@ MIXING_OUTLIER_FROM = 3
 MIXING_OUTLIER_RATIO = 2.0
 MIN_USABLE_PREDICTED_L = 5.0
 MAX_CONSUMPTIONS = 200
+# k_use by temperature (0.23). A tepid tank gives a smaller share of what its
+# profile holds than a hot one: the smaller the difference with the cold
+# water entering, the more they mix. Exact samples keep the temperature of
+# the top when the draw started, and k_use at a temperature is the median of
+# the samples within this band of it (from this many on).
+USABLE_NEAR_BAND = 6.0  # °C
+MIN_USABLE_NEAR = 2
+# Until there are samples near a temperature, with the probe in the sheath
+# (the top is modelled, not measured): the full k_use from this excess of the
+# top over the shower temperature on, this share of it up to the lower excess,
+# linear in between. From the one case measured (10/12 06:35: mean 43.9 °C,
+# top 48 °C, 88 L in the profile, the shower ran cold after 30 L of hot
+# water, some 36 L at the shower temperature: 0.41).
+USABLE_FULL_EXCESS = 18.0  # °C
+USABLE_TEPID_EXCESS = 8.0  # °C
+USABLE_TEPID_SHARE = 0.5
+# The curve handed to the plan: k_use every this many degrees of the top.
+USABLE_CURVE_STEP = 2.5  # °C
+USABLE_CURVE_SPAN = 30.0  # °C above the shower temperature
+# Immersion outlet probe (0.23): the water standing in the pipe leaves first.
+# The pipe is purged when the outlet is steady (it moves less than this per
+# second between two readings, within limits per step) with the first litres
+# out and the settling time past, or after the litres configured.
+PURGE_STABLE_RATE = 0.1  # °C/s
+PURGE_STABLE_MIN_STEP = 0.3  # °C
+PURGE_STABLE_MAX_STEP = 1.0  # °C
+PURGE_MIN_LITERS = 1.0
+# Never steady: purged after this many litres, or 1.25 times the longest of
+# the purges measured (within limits).
+PURGE_DEFAULT_LIMIT_L = 8.0
+PURGE_LIMIT_RANGE = (3.0, 12.0)
+MAX_PURGE_SAMPLES = 10
+# A reading this far above the one that ended the purge, within the purge
+# limit, means the pipe was not purged yet.
+PURGE_REOPEN_RISE = 3.0  # °C
+# The mean of the model never exceeds the learned cut-off by more than this.
+MEAN_CEILING_TOLERANCE = 0.5  # °C
+# A probe in the sheath reads the thermostat's surroundings, not the water:
+# its offset over the water delivered after a full charge (an immersion
+# outlet probe measures it; 16/12: 64.6 °C expected, 59.75 °C delivered).
+PROBE_OFFSET_RANGE = (-3.0, 8.0)  # °C
+# The probe in the sheath at rest: after this long without draws or heating.
+SHEATH_REST = timedelta(minutes=30)
+SHEATH_MAX_SHARE = 0.45  # share below the probe up to which it is used
+# Mixing at rest from the sheath: the probe's deficit under the mean at the
+# start of a quiet stretch against the deficit at its end.
+SHEATH_MIXING_MIN_DEFICIT = 3.0  # °C
+SHEATH_MIXING_MIN_END = 0.75  # °C
+SHEATH_MIXING_MIN_DECAY = 1.0  # °C (MAX6675: 0.25 °C steps)
+# Shortages not counted, and the predictions of the useful litres kept.
+MAX_DISCARDED_SHORTAGES = 20
+MAX_ACCURACY_SAMPLES = 20
+ACCURACY_WINDOW = 10  # draws behind the published accuracy
+DISCARD_NOT_PURGED = "not_purged"
+DISCARD_BELOW_MINIMUM = "below_minimum"
 # A draw is a shortage only if the probe went this far below the comfort
 # temperature: water kept being drawn below it (about 6 litres or more), not
 # just the end of a shower touching it. Measured on real showers: the
@@ -448,6 +509,14 @@ class TankParams:
     # pipe loses some on the way). Shortages are still the outlet below the
     # comfort temperature.
     useful_margin: float = DEFAULT_USEFUL_MARGIN
+    # Immersion outlet probe: litres of standing water in the pipe that leave
+    # before the tank's (0: detected in each draw from the readings).
+    outlet_purge_liters: float = 0.0
+    # A shortage counts from this many litres below the comfort temperature
+    # (without an outlet probe: litres of the draw) or this much energy
+    # missing to reach the shower temperature.
+    shortage_min_liters: float = 3.0
+    shortage_min_wh: float = 50.0
 
     @property
     def useful_threshold(self) -> float:
@@ -747,6 +816,10 @@ class TankSample:
     outlet_configured: bool = False
     outlet_readings: tuple[tuple[datetime, float], ...] = ()
     meter_readings: tuple[tuple[datetime, float], ...] = ()
+    # Inlet probe on the pipe: the steady temperature of the cold water in
+    # the last valid draw (its end, °C). The measured energy of that draw is
+    # counted against it instead of the learned mains temperature.
+    inlet_draw: tuple[datetime, float] | None = None
     # A maintenance window is open (devices updated or restarting): the model
     # keeps its energy balance but learns nothing, and the draws it detects
     # meanwhile are neither shortages nor part of the demand profile.
@@ -800,6 +873,14 @@ class ConsumptionEvent:
     # (the demand the household really had). None / 0: not measured.
     short_liters: float | None = None
     missing_kwh: float = 0.0
+    # Immersion outlet probe (0.23): energy delivered after the pipe's purge
+    # (litre by litre, outlet minus inlet), the steady outlet temperature,
+    # the litres of the purge and the inlet temperature used (None: not
+    # measured).
+    energy_measured_kwh: float | None = None
+    outlet_stable_temperature: float | None = None
+    purge_liters: float | None = None
+    inlet_temperature: float | None = None
 
     @property
     def demand_kwh(self) -> float:
@@ -833,6 +914,29 @@ class ConsumptionEvent:
             ),
             **({"maintenance": True} if self.maintenance else {}),
             **({"meter_invalid": True} if self.meter_invalid else {}),
+            # Only draws measured by an immersion outlet probe (0.23).
+            **(
+                {
+                    "energy_measured_kwh": round(self.energy_measured_kwh, 4),
+                    "outlet_stable_temperature": (
+                        None
+                        if self.outlet_stable_temperature is None
+                        else round(self.outlet_stable_temperature, 2)
+                    ),
+                    "purge_liters": (
+                        None
+                        if self.purge_liters is None
+                        else round(self.purge_liters, 1)
+                    ),
+                    "inlet_temperature": (
+                        None
+                        if self.inlet_temperature is None
+                        else round(self.inlet_temperature, 2)
+                    ),
+                }
+                if self.energy_measured_kwh is not None
+                else {}
+            ),
         }
 
     @property
@@ -868,6 +972,10 @@ class ConsumptionEvent:
             reconciled=(
                 None if data.get("reconciled") is None else float(data["reconciled"])
             ),
+            energy_measured_kwh=_optional(data.get("energy_measured_kwh")),
+            outlet_stable_temperature=_optional(data.get("outlet_stable_temperature")),
+            purge_liters=_optional(data.get("purge_liters")),
+            inlet_temperature=_optional(data.get("inlet_temperature")),
         )
 
 
@@ -939,6 +1047,36 @@ class TankState:
     # The temperature profile in layers (0.21): the one the useful litres are
     # counted on, uniform at the mean for a mixed tank. None: no mean.
     profile: TankProfile | None = None
+    # 0.23. The mean of a full tank: the cut-off less the offset of a probe
+    # in the sheath over the water (the cut-off itself without one); None
+    # only in states built by hand, which mean the cut-off.
+    full_temperature: float | None = None
+    probe_offset: float = 0.0
+    # k_use by temperature of the top, for the plan: (°C, k_use) points,
+    # rising. ``usable_factor`` is the one of a full tank;
+    # ``usable_factor_now`` the one the litres available are counted with.
+    usable_curve: tuple[tuple[float, float], ...] = ()
+    usable_factor_now: float | None = None
+    # Litres of hot water as they leave the tank (``liters_available`` are
+    # litres at the shower temperature, mixed with cold water).
+    hot_liters: float | None = None
+    # Predicted against measured useful litres over the last draws: mean
+    # absolute error (L and % of the prediction), mean signed error (L,
+    # positive: the model promised more), and how many draws.
+    accuracy_error_liters: float | None = None
+    accuracy_error_percent: float | None = None
+    accuracy_bias_liters: float | None = None
+    accuracy_samples: int = 0
+    # Immersion outlet probe: litres of the pipe's purge (median measured).
+    purge_liters: float | None = None
+    discarded_shortages: int = 0
+
+    @property
+    def full(self) -> float:
+        """The mean temperature of a full tank (°C)."""
+        if self.full_temperature is not None:
+            return self.full_temperature
+        return self.cutoff_temperature
 
     def loss_power_w(self, ambient_temperature: float) -> float | None:
         """Return the current standing loss in W."""
@@ -1015,6 +1153,21 @@ class _MeterDraw:
     # Mixing at rest: the end of the previous draw (time, top, mean) when the
     # stretch since then was quiet and long enough.
     mixing_anchor: tuple[datetime, float, float] | None = None
+    # Immersion outlet probe (0.23): the pipe is purged, the litres that
+    # left before, the reading that ended the purge, whether it was found
+    # steady, the last reading (time, °C), the litres and litres times °C
+    # measured after the purge, and what the model said when it started.
+    immersion: bool = False
+    purged: bool = False
+    purge_liters: float = 0.0
+    purge_temperature: float | None = None
+    purge_steady: bool = False
+    last_outlet: tuple[datetime, float] | None = None
+    measured_liters: float = 0.0
+    measured_sum: float = 0.0
+    start_liters: float | None = None
+    start_top: float | None = None
+    discard_reason: str | None = None
 
 
 @dataclass(slots=True)
@@ -1231,6 +1384,25 @@ class TankModel:
         # room): learned after cut-offs, not used by the model until then.
         self.outlet_calibration = OutletCalibration()
         self._outlet_present = False  # configured, calibrated or not
+        # 0.23. Temperature of the top when each outlet k_use sample was
+        # taken (None: before 0.23), litres of the pipe's purge measured,
+        # shortages not counted (with the reason) and the predictions of the
+        # useful litres against what the draws measured.
+        self._outlet_usable_tops: list[float | None] = []
+        self._purge_samples: list[float] = []
+        self._discarded_shortages: deque[dict[str, Any]] = deque(
+            maxlen=MAX_DISCARDED_SHORTAGES
+        )
+        self._accuracy: deque[dict[str, Any]] = deque(maxlen=MAX_ACCURACY_SAMPLES)
+        # The last correction of the stored energy by a measured draw.
+        self.last_draw_reconciliation: dict[str, Any] | None = None
+        # The probe is in the thermostat's sheath (from the last sample).
+        self._sheath = False
+        # Runtime: the quiet stretch the sheath is learning the mixing from
+        # (start, deficit under the mean then, last deficit and its time, the
+        # probe's rise since the start).
+        self._sheath_rest: tuple[datetime, float, float, datetime, float] | None = None
+        self._sheath_start = 0.0  # the probe (water) when the stretch started
 
         # Runtime only (not persisted)
         self._filter = ProbeFilter(tau_s=FILTER_TAU_S)
@@ -1253,6 +1425,8 @@ class TankModel:
         self._last_probe_time: datetime | None = None
         # Last outlet reading taken while the water flowed (time, °C).
         self._outlet_measured: tuple[datetime, float] | None = None
+        # Inlet probe: the steady cold water of its last valid draw (end, °C).
+        self._inlet_draw: tuple[datetime, float] | None = None
 
     # ------------------------------------------------------------------
     # Public API
@@ -1300,15 +1474,17 @@ class TankModel:
         """
         samples = self._outlet_usable_in_use() or self._usable_samples
         if not samples:
-            return self._with_bounds(DEFAULT_USABLE_FACTOR)
+            return DEFAULT_USABLE_FACTOR
         return self._with_bounds(
             _clamp(median(samples), MIN_USABLE_FACTOR, MAX_USABLE_FACTOR)
         )
 
     def _with_bounds(self, factor: float) -> float:
-        """Raise k_use to what draws that did not run out proved.
+        """Raise a learned k_use to what draws that did not run out proved.
 
-        The second highest bound, so that one false reading does not.
+        The second highest bound, so that one false reading does not. Only
+        over exact samples: bounds alone never raise the default (0.23), and
+        nothing learned goes above :data:`MAX_USABLE_FACTOR`.
         """
         if len(self._usable_bounds) < MIN_USABLE_BOUNDS:
             return factor
@@ -1364,19 +1540,10 @@ class TankModel:
             reason = "small_excess"
         elif after < MIXING_MIN_RESIDUAL or after >= before:
             reason = "no_decay" if after >= before else "mixed"
-        if reason is None:
-            tau = _clamp(hours / math.log(before / after), *MIXING_TAU_RANGE)
-            details["tau_hours"] = round(tau, 2)
-            current = self.mixing_tau_hours
-            if len(self._mixing_samples) >= MIXING_OUTLIER_FROM and not (
-                current / MIXING_OUTLIER_RATIO <= tau <= current * MIXING_OUTLIER_RATIO
-            ):
-                reason = "outlier"
         if reason is not None:
             self.last_mixing_rejection = {"reason": reason, **details}
             return
-        self._mixing_samples.append(tau)
-        del self._mixing_samples[:-MAX_MIXING_SAMPLES]
+        self._add_mixing_sample(hours / math.log(before / after), details)
 
     @property
     def margin_temperature(self) -> float:
@@ -1418,15 +1585,201 @@ class TankModel:
         ``params.usable_factor_default`` with the probe in the sheath, which
         cannot teach it.
         """
-        if self._outlet_usable_in_use() or self._usable_samples or params.probe_at_top:
+        default = (
+            DEFAULT_USABLE_FACTOR
+            if params.probe_at_top
+            else params.usable_factor_default
+        )
+        outlet = self._outlet_usable_in_use()
+        if outlet:
+            # A sample taken with a tepid tank is brought to what it says of
+            # a hot one (see :meth:`usable_factor_at`).
+            tops = _aligned(self._outlet_usable_samples, self._outlet_usable_tops)
+            values = [
+                value / self._tepid_share(params, top)
+                for value, top in zip(outlet, tops, strict=True)
+            ]
+            return self._with_bounds(
+                _clamp(median(values), MIN_USABLE_FACTOR, MAX_USABLE_FACTOR)
+            )
+        if self._usable_samples:
             return self.usable_factor
-        return self._with_bounds(params.usable_factor_default)
+        return default
+
+    def usable_factor_at(self, params: TankParams, top: float | None) -> float:
+        """Return k_use with the top of the tank at ``top`` (°C).
+
+        The median of the exact samples taken near that temperature, from
+        :data:`MIN_USABLE_NEAR` on. Without them, :meth:`usable_factor_for`;
+        with the probe in the sheath, lowered for a tepid tank
+        (:data:`USABLE_TEPID_SHARE`).
+        """
+        base = self.usable_factor_for(params)
+        if top is None:
+            return base
+        tops = _aligned(self._outlet_usable_samples, self._outlet_usable_tops)
+        near = [
+            value
+            for value, at in zip(self._outlet_usable_samples, tops, strict=True)
+            if at is not None and abs(at - top) <= USABLE_NEAR_BAND
+        ]
+        if len(near) >= MIN_USABLE_NEAR:
+            return _clamp(median(near), MIN_USABLE_FACTOR, MAX_USABLE_FACTOR)
+        return max(MIN_USABLE_FACTOR, base * self._tepid_share(params, top))
+
+    @staticmethod
+    def _tepid_share(params: TankParams, top: float | None) -> float:
+        """Share of the k_use of a hot tank that a tepid one gives.
+
+        1 with the probe at the top (it measures the top) or without a
+        temperature; with the probe in the sheath, from
+        :data:`USABLE_TEPID_SHARE` to 1 with the excess of the top over the
+        shower temperature.
+        """
+        if params.probe_at_top or top is None:
+            return 1.0
+        excess = top - params.shower_temperature
+        if excess >= USABLE_FULL_EXCESS:
+            return 1.0
+        if excess <= USABLE_TEPID_EXCESS:
+            return USABLE_TEPID_SHARE
+        return USABLE_TEPID_SHARE + (1 - USABLE_TEPID_SHARE) * (
+            excess - USABLE_TEPID_EXCESS
+        ) / (USABLE_FULL_EXCESS - USABLE_TEPID_EXCESS)
+
+    def usable_curve(self, params: TankParams) -> tuple[tuple[float, float], ...]:
+        """k_use by temperature of the top, rising (empty: the same at all)."""
+        points: list[tuple[float, float]] = []
+        best = 0.0
+        steps = int(USABLE_CURVE_SPAN / USABLE_CURVE_STEP)
+        for index in range(steps + 1):
+            top = params.shower_temperature + index * USABLE_CURVE_STEP
+            best = max(best, self.usable_factor_at(params, top))
+            points.append((top, round(best, 4)))
+        if all(abs(value - points[0][1]) < 1e-6 for _, value in points):
+            return ()
+        return tuple(points)
+
+    def liters_now(self, params: TankParams) -> float | None:
+        """Useful litres now (at the shower temperature), with k_use."""
+        raw = self.raw_useful_liters(params)
+        if raw is None:
+            return None
+        if self.is_stratified(params):
+            return self.usable_factor_at(params, self.top_temperature(params)) * raw
+        return self.usable_factor_for(params) * raw
+
+    def probe_offset(self, params: TankParams) -> float:
+        """How much a probe in the sheath reads above the water (°C).
+
+        Measured by an immersion outlet probe: what the model expected after
+        a thermostat cut-off (the probe at the cut-off, less the losses)
+        against what the first long draw delivered. 0 without such a probe
+        or with the tank probe at the top.
+        """
+        calibration = self.outlet_calibration
+        if params.probe_at_top or not calibration.immersion or not calibration.samples:
+            return 0.0
+        return _clamp(
+            median(sample.expected - sample.reading for sample in calibration.samples),
+            *PROBE_OFFSET_RANGE,
+        )
+
+    def full_temperature(self, params: TankParams) -> float:
+        """Mean temperature of the water of a full tank (°C)."""
+        return self.cutoff_temperature(params) - self.probe_offset(params)
+
+    def mean_ceiling(self, params: TankParams) -> float:
+        """The highest mean the model accepts.
+
+        Once the cut-off is learned, the full tank plus
+        :data:`MEAN_CEILING_TOLERANCE`; until then :meth:`temperature_ceiling`.
+        """
+        samples = self._cutoff_samples
+        learned = len(samples) >= MIN_CUTOFF_SAMPLES or (
+            len(samples) == 2 and abs(samples[0] - samples[1]) < CUTOFF_PAIR_SPREAD
+        )
+        offset = self.probe_offset(params)
+        if learned:
+            return self.cutoff_temperature(params) - offset + MEAN_CEILING_TOLERANCE
+        return self.temperature_ceiling(params) - offset
+
+    def purge_limit(self) -> float:
+        """Litres after which the pipe is purged even if never steady."""
+        if len(self._purge_samples) < MIN_OUTLET_USABLE_SAMPLES:
+            return PURGE_DEFAULT_LIMIT_L
+        return _clamp(1.25 * max(self._purge_samples), *PURGE_LIMIT_RANGE)
+
+    @property
+    def purge_liters(self) -> float | None:
+        """Median litres of the pipe's purge measured (None: none yet)."""
+        return median(self._purge_samples) if self._purge_samples else None
+
+    @property
+    def discarded_shortages(self) -> list[dict[str, Any]]:
+        """Shortages not counted, with the reason, oldest first."""
+        return [dict(item) for item in self._discarded_shortages]
+
+    @property
+    def accuracy_samples(self) -> list[dict[str, Any]]:
+        """Predicted against measured useful litres per draw, oldest first."""
+        return [dict(item) for item in self._accuracy]
+
+    def accuracy(self) -> dict[str, Any] | None:
+        """Mean error of the predicted useful litres over the last draws."""
+        samples = list(self._accuracy)[-ACCURACY_WINDOW:]
+        if not samples:
+            return None
+        errors = [float(item["error_l"]) for item in samples]
+        predicted = sum(float(item["predicted_l"]) for item in samples)
+        absolute = sum(abs(value) for value in errors)
+        return {
+            "error_l": absolute / len(errors),
+            "bias_l": sum(errors) / len(errors),
+            "error_percent": 100 * absolute / predicted if predicted > 0 else None,
+            "samples": len(samples),
+            "exact_samples": sum(bool(item.get("exact")) for item in samples),
+        }
+
+    def reset_cutoff_calibration(self, now: datetime) -> dict[str, int]:
+        """The tank probe was replaced: forget what was learned with it.
+
+        The cut-off samples (also the discarded ones), the highest reading
+        while heating and, with an immersion outlet probe, the offset of the
+        tank probe over the water (its samples). Everything else is kept:
+        heat losses, heater power, capacity, usable factor, stratification,
+        mixing, draws and the outlet probe's own settings. The model stays
+        uncertain until a heating reaches the thermostat cut-off again.
+        """
+        removed = {
+            "cutoff_samples": len(self._cutoffs),
+            "discarded_cutoffs": len(self._discarded_cutoffs),
+            "offset_samples": 0,
+        }
+        self._cutoffs.clear()
+        self._discarded_cutoffs.clear()
+        self._heating_peak = None
+        self._heating_peak_time = None
+        self._last_heating_reading = None
+        calibration = self.outlet_calibration
+        if calibration.immersion:
+            removed["offset_samples"] = len(calibration.samples)
+            calibration.samples = []
+            calibration.last_rejection = None
+        calibration.abandon()
+        self._balance = None  # the interval started at a cut-off of the old probe
+        self._sheath_rest = None
+        self._heater = _HeaterTracker()
+        self._filter.reset()
+        self._set_uncertain(REASON_NEVER_CALIBRATED, now)
+        return removed
 
     def reset_usable_factor(self) -> int:
         """Forget the learned k_use samples; return how many there were."""
         count = len(self._usable_samples) + len(self._outlet_usable_samples)
         self._usable_samples.clear()
         self._outlet_usable_samples.clear()
+        self._outlet_usable_tops.clear()
         self._usable_bounds.clear()
         self._pending_usable = []
         return count
@@ -1926,6 +2279,8 @@ class TankModel:
         self._capacity_samples.clear()
         self._usable_samples.clear()
         self._outlet_usable_samples.clear()
+        self._outlet_usable_tops.clear()
+        self._accuracy.clear()
         self._pending_usable = []
         self._heater_power_w = None
         self._heater_power_samples = 0
@@ -2039,6 +2394,20 @@ class TankModel:
             self._outlet_usable_times = _aligned(
                 other._outlet_usable_samples, other._outlet_usable_times
             )
+            self._outlet_usable_tops = _aligned(
+                other._outlet_usable_samples, other._outlet_usable_tops
+            )
+        if len(other._purge_samples) > len(self._purge_samples):
+            self._purge_samples = list(other._purge_samples)
+        # What the running model measured draw by draw is kept as it is.
+        if len(other._accuracy) > len(self._accuracy):
+            self._accuracy = deque(other._accuracy, maxlen=MAX_ACCURACY_SAMPLES)
+        if len(other._discarded_shortages) > len(self._discarded_shortages):
+            self._discarded_shortages = deque(
+                other._discarded_shortages, maxlen=MAX_DISCARDED_SHORTAGES
+            )
+        if self.last_draw_reconciliation is None:
+            self.last_draw_reconciliation = other.last_draw_reconciliation
         if len(other._usable_bounds) > len(self._usable_bounds):
             self._usable_bounds = list(other._usable_bounds)
         if len(other._mixing_samples) > len(self._mixing_samples):
@@ -2185,6 +2554,14 @@ class TankModel:
             ],
             "meter_check": self.meter_check.as_dict(),
             "outlet_calibration": self.outlet_calibration.as_dict(),
+            # 0.23: new keys only (an older version ignores them).
+            "outlet_usable_tops": _aligned(
+                self._outlet_usable_samples, self._outlet_usable_tops
+            ),
+            "purge_samples": [round(value, 2) for value in self._purge_samples],
+            "discarded_shortages": [dict(item) for item in self._discarded_shortages],
+            "accuracy": [dict(item) for item in self._accuracy],
+            "last_draw_reconciliation": self.last_draw_reconciliation,
         }
 
     @classmethod
@@ -2356,6 +2733,27 @@ class TankModel:
                 and (end := _from_iso(last)) is not None
             ][-MAX_METER_INVALID:]
             model.meter_check = MeterCheck.from_dict(data.get("meter_check") or {})
+            model._outlet_usable_tops = (
+                [
+                    None if value is None else float(value)
+                    for value in data.get("outlet_usable_tops", [])
+                ]
+                if outlet_usable_current and usable_basis_current
+                else []
+            )
+            model._purge_samples = [
+                float(value) for value in data.get("purge_samples", [])
+            ][-MAX_PURGE_SAMPLES:]
+            for item in data.get("discarded_shortages") or []:
+                if isinstance(item, dict):
+                    model._discarded_shortages.append(dict(item))
+            for item in data.get("accuracy") or []:
+                if isinstance(item, dict) and "error_l" in item:
+                    model._accuracy.append(dict(item))
+            last = data.get("last_draw_reconciliation")
+            model.last_draw_reconciliation = (
+                dict(last) if isinstance(last, dict) else None
+            )
         except (KeyError, TypeError, ValueError) as err:
             raise ValueError(f"invalid tank model data: {err}") from err
         return model
@@ -2528,6 +2926,7 @@ class TankModel:
         self._equivalent = self._clamp_temperature(equivalent, params)
         self._apply_probe_floor(params)
         self._update_hot(elapsed, ambient, params)
+        self._anchor_sheath(now, params)
 
         if self._maintenance:
             # Episodes that include the window would learn from it: dropped.
@@ -2574,7 +2973,8 @@ class TankModel:
         if params.probe_at_top or self._probe is None:
             return None
         share = _clamp(params.probe_volume_below, 0.0, 0.95)
-        return share * params.mains_temperature + (1 - share) * self._probe
+        water = self._probe - self.probe_offset(params)
+        return share * params.mains_temperature + (1 - share) * water
 
     def _apply_probe_floor(self, params: TankParams) -> None:
         """Raise a model that fell below what the probe in the sheath allows.
@@ -2588,12 +2988,10 @@ class TankModel:
             return
         if self._equivalent < floor:
             self._equivalent = self._clamp_temperature(floor, params)
-        if (
-            self._hot is not None
-            and self._probe is not None
-            and self._hot < self._probe
-        ):
-            self._hot = self._clamp_temperature(self._probe, params)
+        if self._hot is not None and self._probe is not None:
+            water = self._probe - self.probe_offset(params)
+            if self._hot < water:
+                self._hot = self._clamp_temperature(water, params)
 
     def _update_hot(
         self, elapsed: timedelta, ambient: float, params: TankParams
@@ -2616,8 +3014,95 @@ class TankModel:
             tau = self.mixing_tau_hours
             hot = self._equivalent + (hot - self._equivalent) * math.exp(-hours / tau)
         if not params.probe_at_top and self._probe is not None:
-            hot = max(hot, self._probe)  # above the probe: never colder
+            # Above the probe: never colder.
+            hot = max(hot, self._probe - self.probe_offset(params))
         self._hot = self._clamp_temperature(max(hot, self._equivalent), params)
+
+    def _sheath_resting(self, now: datetime) -> bool:
+        """No draw and no heating for :data:`SHEATH_REST`."""
+        ended = self._last_consumption_end
+        heated = self._heater.last_heating_end
+        return (
+            self._meter_draw is None
+            and self._event is None
+            and not self._maintenance
+            and not self._in_heating_window(now)
+            and (ended is None or now - ended >= SHEATH_REST)
+            and (heated is None or now - heated >= SHEATH_REST)
+        )
+
+    def _anchor_sheath(self, now: datetime, params: TankParams) -> None:
+        """Follow the mixing at rest with a probe in the sheath.
+
+        The probe is a point of the profile, at the share of the volume
+        below it. It anchors the model from below all the time (the mean is
+        at least :meth:`probe_floor` and the top at least the probe), and at
+        rest its deficit under the mean fades as the tank mixes: that gives
+        the time constant of the mixing across a quiet night, without
+        waiting for two draws. It does not bound the top from above: on
+        24/11 it read 32 °C under a 35 °C mean with the top still at 60 °C
+        (a step, not a slope).
+        """
+        self._sheath = not params.probe_at_top
+        share = params.probe_volume_below
+        if (
+            params.probe_at_top
+            or self._probe is None
+            or self._equivalent is None
+            or share > SHEATH_MAX_SHARE
+            or not self._sheath_resting(now)
+        ):
+            self._close_sheath_rest()
+            return
+        water = self._probe - self.probe_offset(params)
+        deficit = self._equivalent - water
+        rest = self._sheath_rest
+        if rest is None:
+            if deficit >= SHEATH_MIXING_MIN_DEFICIT:
+                self._sheath_rest = (now, deficit, deficit, now, 0.0)
+                self._sheath_start = water
+            return
+        self._sheath_rest = (rest[0], rest[1], deficit, now, water - self._sheath_start)
+        if now - rest[0] >= MAX_GAP_DRAW:
+            self._close_sheath_rest()
+
+    def _close_sheath_rest(self) -> None:
+        """The quiet stretch ended: a mixing sample if it was long enough."""
+        rest, self._sheath_rest = self._sheath_rest, None
+        if rest is None:
+            return
+        start, before, after, end, rise = rest
+        hours = (end - start).total_seconds() / 3600
+        if end - start < MIXING_MIN_REST:
+            return
+        details = {
+            "time": end.isoformat(),
+            "source": "sheath",
+            "hours": round(hours, 2),
+            "excess_before": round(before, 2),
+            "excess_after": round(after, 2),
+        }
+        # The probe must have risen: a deficit that shrinks only because the
+        # mean cools down is not mixing.
+        if before - after < SHEATH_MIXING_MIN_DECAY or rise < SHEATH_MIXING_MIN_DECAY:
+            self.last_mixing_rejection = {"reason": "no_decay", **details}
+            return
+        # Mixed before the end: the time constant is at most this.
+        after = max(after, SHEATH_MIXING_MIN_END)
+        self._add_mixing_sample(hours / math.log(before / after), details)
+
+    def _add_mixing_sample(self, tau: float, details: dict[str, Any]) -> None:
+        """Keep a mixing time constant unless it is far from the others."""
+        tau = _clamp(tau, *MIXING_TAU_RANGE)
+        details["tau_hours"] = round(tau, 2)
+        current = self.mixing_tau_hours
+        if len(self._mixing_samples) >= MIXING_OUTLIER_FROM and not (
+            current / MIXING_OUTLIER_RATIO <= tau <= current * MIXING_OUTLIER_RATIO
+        ):
+            self.last_mixing_rejection = {"reason": "outlier", **details}
+            return
+        self._mixing_samples.append(tau)
+        del self._mixing_samples[:-MAX_MIXING_SAMPLES]
 
     def _ambient(self, sample: TankSample, params: TankParams) -> float:
         if sample.ambient_temperature is not None:
@@ -2670,7 +3155,7 @@ class TankModel:
         return _clamp(
             value,
             min(params.mains_temperature, params.ambient_temperature),
-            self.temperature_ceiling(params),
+            self.mean_ceiling(params),
         )
 
     def _learn_heater_power(self, sample: TankSample) -> None:
@@ -2913,8 +3398,13 @@ class TankModel:
         ):
             self._cutoffs.append((now, reading))
             del self._cutoffs[:-MAX_CUTOFF_SAMPLES]
-        self._equivalent = (
-            self._probe if regulator_confirmed else self.cutoff_temperature(params)
+        # In water terms: a probe in the sheath reads above the water, and the
+        # mean never goes beyond the learned cut-off plus its tolerance.
+        offset = self.probe_offset(params)
+        self._equivalent = min(
+            (self._probe if regulator_confirmed else self.cutoff_temperature(params))
+            - offset,
+            self.mean_ceiling(params),
         )
         self._uncertain = False
         self._uncertain_since = None
@@ -2922,7 +3412,8 @@ class TankModel:
         self._hot = self._equivalent
         self._calibration_count += 1
         self._last_calibration = now
-        self.outlet_calibration.cutoff(now, self._equivalent)
+        # As the probe reads it: the offset is learned against it.
+        self.outlet_calibration.cutoff(now, self._equivalent + offset)
         self._balance_cutoff(now, params)
         self._heater.episode_energy = 0.0
         self._history.clear()
@@ -3167,6 +3658,8 @@ class TankModel:
         now = sample.timestamp
         heating = sample.power is not None and sample.power > params.power_threshold_w
         draw = self._meter_draw
+        if sample.inlet_draw is not None:
+            self._inlet_draw = sample.inlet_draw
         if heating:
             if draw is not None:
                 draw.heating = True
@@ -3192,7 +3685,9 @@ class TankModel:
                 draw = self._open_meter_draw(since, now, outlet, heating, params)
             if elapsed > METER_DRAW_END:
                 draw.estimated = True  # litres counted across a gap
-            if sample.outlet_configured:
+            if sample.outlet_configured and draw.immersion:
+                self._add_immersion_litres(draw, sample, previous, since, delta, params)
+            elif sample.outlet_configured:
                 self._add_measured_litres(draw, sample, previous, since, delta, params)
             else:
                 self._add_meter_litres(draw, delta, params)
@@ -3227,6 +3722,9 @@ class TankModel:
             start_equivalent=self._equivalent,
             start_floor=self.useful_floor_temperature(params),
             start_useful=self.raw_useful_liters(params),
+            start_liters=self.liters_now(params),
+            start_top=self.top_temperature(params),
+            immersion=self._outlet_configured and self.outlet_calibration.immersion,
         )
         anchor, self._mixing_anchor = self._mixing_anchor, None
         if anchor is not None and since - anchor[0] >= MIXING_MIN_REST:
@@ -3266,16 +3764,7 @@ class TankModel:
         litres of the sample go at its end, and every reading in between is
         taken as flowing.
         """
-        increments: list[tuple[datetime, float]] = []
-        volume = previous
-        for moment, value in sorted(sample.meter_readings):
-            if since < moment <= sample.timestamp and value > volume:
-                increments.append((moment, value - volume))
-                volume = value
-        exact = bool(increments)
-        rest = delta - sum(liters for _, liters in increments)
-        if rest > 1e-9:
-            increments.append((sample.timestamp, rest))
+        increments, exact = self._meter_increments(sample, previous, since, delta)
         if draw.flow_start is None:
             draw.flow_start = increments[0][0] if exact else since
         settle = draw.flow_start + OUTLET_SETTLE
@@ -3343,6 +3832,202 @@ class TankModel:
             # The water leaving is the hot layer: measured, not assumed from
             # the last full charge.
             self._hot = self._clamp_temperature(value, params)
+
+    @staticmethod
+    def _meter_increments(
+        sample: TankSample, previous: float, since: datetime, delta: float
+    ) -> tuple[list[tuple[datetime, float]], bool]:
+        """The litres of a sample one by one (time, litres), oldest first.
+
+        From the meter's own readings; what they do not explain goes at the
+        end of the sample. The second value says whether there were any.
+        """
+        increments: list[tuple[datetime, float]] = []
+        volume = previous
+        for moment, value in sorted(sample.meter_readings):
+            if since < moment <= sample.timestamp and value > volume:
+                increments.append((moment, value - volume))
+                volume = value
+        exact = bool(increments)
+        rest = delta - sum(liters for _, liters in increments)
+        if rest > 1e-9:
+            increments.append((sample.timestamp, rest))
+        return increments, exact
+
+    def _add_immersion_litres(
+        self,
+        draw: _MeterDraw,
+        sample: TankSample,
+        previous: float,
+        since: datetime,
+        delta: float,
+        params: TankParams,
+    ) -> None:
+        """Take the litres out of the model with an immersion outlet probe.
+
+        The probe reads the water itself, but only once the water standing
+        in the pipe has left: until the pipe is purged the litres go at the
+        model's outlet temperature, and when it is, all of them are counted
+        again at what the outlet reads then (they left the tank at that
+        temperature; the probe was reading the pipe). After the purge every
+        litre goes at the reading in force: that is the energy delivered,
+        and only those litres can be a shortage.
+        """
+        increments, exact = self._meter_increments(sample, previous, since, delta)
+        if draw.flow_start is None:
+            draw.flow_start = increments[0][0] if exact else since
+        start = draw.flow_start
+        times = [moment for moment, _ in increments]
+
+        def flowing(moment: datetime) -> bool:
+            if moment < start:
+                return False
+            if not exact:
+                return since < moment <= sample.timestamp
+            return any(abs(moment - item) <= OUTLET_FLOW_WINDOW for item in times)
+
+        events: list[tuple[datetime, int, float]] = [
+            (moment, 0, value)
+            for moment, value in sample.outlet_readings
+            if flowing(moment)
+        ]
+        events += [(moment, 1, liters) for moment, liters in increments]
+        for moment, kind, value in sorted(events):
+            if kind == 0:
+                self._immersion_reading(draw, moment, value, params)
+            else:
+                self._immersion_litres(draw, moment, value, params)
+
+    def _immersion_reading(
+        self, draw: _MeterDraw, moment: datetime, value: float, params: TankParams
+    ) -> None:
+        """One reading of the immersion probe while the water flows."""
+        last, draw.last_outlet = draw.last_outlet, (moment, value)
+        if (
+            draw.purged
+            and draw.purge_temperature is not None
+            and value > draw.purge_temperature + PURGE_REOPEN_RISE
+            and draw.liters <= self.purge_limit()
+            and params.outlet_purge_liters <= 0
+        ):
+            # Still warming up: what looked steady was the pipe.
+            draw.purged = False
+            draw.served_liters = 0.0
+            draw.outlet_peak = None
+            draw.comfort_fell = False
+            draw.below_comfort_liters = 0.0
+            draw.below_comfort = 0
+            draw.short_liters = 0.0
+            draw.missing_kwh = 0.0
+            draw.outlet_min = None
+            draw.settled_outlet = None
+            draw.measured_liters = 0.0
+            draw.measured_sum = 0.0
+        if not draw.purged:
+            steady = False
+            if last is not None:
+                seconds = (moment - last[0]).total_seconds()
+                if seconds > 0:
+                    step = _clamp(
+                        PURGE_STABLE_RATE * seconds,
+                        PURGE_STABLE_MIN_STEP,
+                        PURGE_STABLE_MAX_STEP,
+                    )
+                    steady = abs(value - last[1]) <= step
+            self._check_purge(draw, moment, params, steady=steady)
+            if not draw.purged:
+                return
+        comfort = params.comfort_min_temperature - OUTLET_SHORTAGE_MARGIN
+        draw.below_comfort += value < comfort
+        draw.outlet_min = (
+            value if draw.outlet_min is None else min(draw.outlet_min, value)
+        )
+        draw.settled_outlet = value
+        self._track_outlet_fall(draw, moment, value, params)
+        self._outlet_measured = (moment, value)
+        if self._equivalent is not None:
+            draw.outlet_margin = value - self._equivalent
+        # The water leaving is the hot layer: measured.
+        self._hot = self._clamp_temperature(value, params)
+
+    def _check_purge(
+        self, draw: _MeterDraw, moment: datetime, params: TankParams, *, steady: bool
+    ) -> None:
+        """End the purge of the pipe when the outlet is steady or the litres
+        configured (or the limit) are out."""
+        if draw.last_outlet is None or draw.flow_start is None:
+            return
+        configured = params.outlet_purge_liters
+        if configured > 0:
+            steady = False
+            done = draw.liters >= configured
+        else:
+            # A steady reading below the comfort temperature may be the
+            # pipe's water still (a long pipe): only the litres end the purge.
+            steady = (
+                steady
+                and draw.liters >= PURGE_MIN_LITERS
+                and moment - draw.flow_start >= OUTLET_SETTLE
+                and draw.last_outlet[1]
+                >= params.comfort_min_temperature - OUTLET_SHORTAGE_MARGIN
+            )
+            done = steady or draw.liters >= self.purge_limit()
+        if not done:
+            return
+        value = draw.last_outlet[1]
+        draw.purged = True
+        draw.purge_liters = draw.liters
+        draw.purge_temperature = value
+        draw.purge_steady = steady
+        # The litres so far left the tank at this temperature.
+        energy = (
+            draw.liters
+            * WATER_HEAT_CAPACITY_KWH_PER_L_K
+            * max(0.0, value - params.mains_temperature)
+        )
+        self._shift_draw_energy(draw, energy - draw.energy_kwh, params)
+
+    def _shift_draw_energy(
+        self, draw: _MeterDraw, energy: float, params: TankParams
+    ) -> None:
+        """Correct the energy a draw took out of the model by ``energy`` kWh."""
+        draw.energy_kwh += energy
+        if self._equivalent is None:
+            return
+        drop = self.capacity_factor(params) * energy / params.heat_capacity
+        self._equivalent = self._clamp_temperature(self._equivalent - drop, params)
+        if self._strat_probe is not None:
+            self._strat_probe.expected += drop
+
+    def _immersion_litres(
+        self, draw: _MeterDraw, moment: datetime, liters: float, params: TankParams
+    ) -> None:
+        """Some litres counted by the meter, with an immersion outlet probe."""
+        if not draw.purged:
+            self._take_litres(draw, liters, draw.outlet, params)
+            self._check_purge(draw, moment, params, steady=False)
+            return
+        assert draw.last_outlet is not None
+        value = draw.last_outlet[1]
+        if value < params.comfort_min_temperature - OUTLET_SHORTAGE_MARGIN:
+            draw.short_liters += liters
+            draw.missing_kwh += (
+                liters
+                * WATER_HEAT_CAPACITY_KWH_PER_L_K
+                * max(0.0, params.shower_temperature - value)
+            )
+        self._track_comfort(
+            draw,
+            liters,
+            value,
+            params,
+            params.useful_threshold
+            if self.is_stratified(params)
+            else params.comfort_min_temperature,
+        )
+        self._take_litres(draw, liters, value, params)
+        draw.measured_liters += liters
+        draw.measured_sum += liters * value
 
     def _add_meter_litres(
         self, draw: _MeterDraw, liters: float, params: TankParams
@@ -3465,12 +4150,16 @@ class TankModel:
         comfort = params.comfort_min_temperature - OUTLET_SHORTAGE_MARGIN
         ratio = draw.served_liters / draw.start_useful
         if draw.comfort_fell or draw.outlet_peak < comfort:
+            tops = _aligned(self._outlet_usable_samples, self._outlet_usable_tops)
+            times = _aligned(self._outlet_usable_samples, self._outlet_usable_times)
             self._outlet_usable_samples.append(
                 _clamp(ratio, MIN_USABLE_FACTOR, MAX_USABLE_FACTOR)
             )
-            self._outlet_usable_times.append(draw.last_flow)
+            self._outlet_usable_times = [*times, draw.last_flow]
+            self._outlet_usable_tops = [*tops, draw.start_top]
             del self._outlet_usable_samples[:-MAX_USABLE_SAMPLES]
             del self._outlet_usable_times[:-MAX_USABLE_SAMPLES]
+            del self._outlet_usable_tops[:-MAX_USABLE_SAMPLES]
         elif ratio > MIN_USABLE_FACTOR:
             self._usable_bounds.append(min(ratio, MAX_USABLE_FACTOR))
             del self._usable_bounds[:-MAX_USABLE_BOUNDS]
@@ -3535,11 +4224,8 @@ class TankModel:
         assert draw is not None
         self._meter_draw = None
         measured = draw.flow_start is not None  # with the outlet probe
-        shortage = (
-            draw.below_comfort >= OUTLET_SHORTAGE_READINGS
-            if measured
-            else None
-        )
+        immersion = measured and draw.immersion
+        extra = self._close_immersion_draw(draw, now, params) if immersion else {}
         minimum = draw.outlet_min if measured else draw.min_probe
         if minimum is None:
             minimum = (
@@ -3547,6 +4233,7 @@ class TankModel:
                 if self._equivalent is not None
                 else draw.outlet
             )
+        shortage = self._draw_shortage(draw, minimum, params)
         event = ConsumptionEvent(
             start=draw.start,
             end=draw.last_flow,
@@ -3556,19 +4243,31 @@ class TankModel:
             while_heating=draw.heating,
             # With the outlet probe a shortage is real: the water left below
             # the comfort temperature while it flowed.
-            shortage=(
-                shortage if shortage is not None else self._is_shortage(minimum, params)
-            ),
+            shortage=shortage,
             estimated=draw.estimated,
             liters=draw.liters,
-            short_liters=draw.short_liters if shortage else None,
-            missing_kwh=draw.missing_kwh if shortage else 0.0,
+            short_liters=draw.short_liters if shortage and measured else None,
+            missing_kwh=draw.missing_kwh if shortage and measured else 0.0,
+            **extra,
         )
+        if draw.discard_reason is not None:
+            self._discarded_shortages.append(
+                {
+                    "time": draw.start.isoformat(),
+                    "reason": draw.discard_reason,
+                    "liters": round(draw.liters, 1),
+                    "short_liters": round(draw.short_liters, 1) if measured else None,
+                    "missing_wh": round(draw.missing_kwh * 1000) if measured else None,
+                    "min_temperature": round(minimum, 1),
+                    "purged": draw.purged if immersion else None,
+                }
+            )
         self._balance_draw(draw)
         self._consumptions.append(event)
         self._track_margin(event)
         self._last_consumption_end = now
         if measured:
+            self._track_accuracy(draw, params)
             self._learn_outlet_usable(draw, params)
             self._learn_outlet_stratification(draw, params)
             self._learn_mixing(draw)
@@ -3591,6 +4290,149 @@ class TankModel:
                 else draw.energy_kwh,
                 params,
             )
+
+    def _draw_shortage(
+        self, draw: _MeterDraw, minimum: float, params: TankParams
+    ) -> bool:
+        """Whether a metered draw was a shortage; else why it was not counted.
+
+        Outlet probe: readings below the comfort temperature while the water
+        flowed (immersion: past the pipe's purge) and at least
+        ``shortage_min_liters`` below it or ``shortage_min_wh`` missing to
+        reach the shower temperature. Without one: what the tank probe or the
+        model say (:meth:`_is_shortage`) in a draw of at least those litres.
+        A candidate that is not counted leaves its reason in the draw.
+        """
+        measured = draw.flow_start is not None
+        enough = (
+            draw.short_liters >= params.shortage_min_liters
+            or draw.missing_kwh * 1000 >= params.shortage_min_wh
+        )
+        if measured and draw.immersion:
+            if not draw.purged:
+                # The pipe's water, whatever it read (22:25 on 10/12: 2 L at
+                # 25.9 °C right after a heating, with the tank hot).
+                last = draw.last_outlet
+                comfort = params.comfort_min_temperature - OUTLET_SHORTAGE_MARGIN
+                if last is not None and last[1] < comfort:
+                    draw.discard_reason = DISCARD_NOT_PURGED
+                return False
+            if draw.short_liters <= 0:
+                return False
+            if not enough:
+                draw.discard_reason = DISCARD_BELOW_MINIMUM
+            return enough
+        if measured:
+            if draw.below_comfort < OUTLET_SHORTAGE_READINGS:
+                return False
+            if not enough:
+                draw.discard_reason = DISCARD_BELOW_MINIMUM
+            return enough
+        if not self._is_shortage(minimum, params):
+            return False
+        if draw.liters < params.shortage_min_liters:
+            draw.discard_reason = DISCARD_BELOW_MINIMUM
+            return False
+        return True
+
+    def _close_immersion_draw(
+        self, draw: _MeterDraw, now: datetime, params: TankParams
+    ) -> dict[str, Any]:
+        """Reconcile the model with a draw measured by an immersion probe.
+
+        Returns the measured fields of the draw's event. The litres of the
+        purge are counted at the steady temperature the outlet reached. The
+        energy delivered is that of the litres after the purge, against the
+        inlet temperature of this draw when the inlet probe found it steady
+        (else the learned mains temperature). And the stored energy is
+        corrected: the hottest water of the draw was the top of the tank, so
+        the mean before it was at most that, and the mean now at most that
+        less what the draw took out.
+        """
+        if not draw.purged or draw.purge_temperature is None:
+            return {}
+        stable = max(draw.outlet_peak or draw.purge_temperature, draw.purge_temperature)
+        self._shift_draw_energy(
+            draw,
+            draw.purge_liters
+            * WATER_HEAT_CAPACITY_KWH_PER_L_K
+            * (stable - draw.purge_temperature),
+            params,
+        )
+        inlet = None
+        if (
+            self._inlet_draw is not None
+            and draw.start - METER_DRAW_END <= self._inlet_draw[0] <= now
+        ):
+            inlet = self._inlet_draw[1]
+        cold = params.mains_temperature if inlet is None else inlet
+        measured_kwh = max(
+            0.0,
+            WATER_HEAT_CAPACITY_KWH_PER_L_K
+            * (draw.measured_sum - draw.measured_liters * cold),
+        )
+        if draw.purge_steady and not self._maintenance and not draw.estimated:
+            self._purge_samples.append(draw.purge_liters)
+            del self._purge_samples[:-MAX_PURGE_SAMPLES]
+        before = self._equivalent
+        if before is not None and not draw.heating and not draw.estimated:
+            capacity = params.heat_capacity
+            bound = stable - self.capacity_factor(params) * draw.energy_kwh / capacity
+            if before > bound:
+                self._equivalent = self._clamp_temperature(bound, params)
+                self._apply_probe_floor(params)
+            assert self._equivalent is not None
+            self.last_draw_reconciliation = {
+                "time": draw.last_flow.isoformat(),
+                "liters": round(draw.liters, 1),
+                "outlet_stable_temperature": round(stable, 2),
+                "mean_before": round(before, 2),
+                "mean_after": round(self._equivalent, 2),
+                "correction_kwh": round((self._equivalent - before) * capacity, 3),
+            }
+        if draw.settled_outlet is not None and self._equivalent is not None:
+            self._hot = self._clamp_temperature(
+                max(draw.settled_outlet, self._equivalent), params
+            )
+        return {
+            "energy_measured_kwh": measured_kwh,
+            "outlet_stable_temperature": stable,
+            "purge_liters": draw.purge_liters,
+            "inlet_temperature": inlet,
+        }
+
+    def _track_accuracy(self, draw: _MeterDraw, params: TankParams) -> None:
+        """Compare the useful litres predicted with what a draw measured.
+
+        The prediction is the litres available when the draw started. If the
+        outlet fell below comfort (or never reached it), what the draw served
+        was all there was: an exact sample. Otherwise the litres served plus
+        those the model holds after the draw (reconciled with it).
+        """
+        if (
+            draw.liters < OUTLET_SAMPLE_MIN_L
+            or draw.heating
+            or draw.estimated
+            or self._maintenance
+            or draw.start_liters is None
+            or draw.outlet_peak is None
+        ):
+            return
+        comfort = params.comfort_min_temperature - OUTLET_SHORTAGE_MARGIN
+        exact = draw.comfort_fell or draw.outlet_peak < comfort
+        measured = draw.served_liters
+        if not exact:
+            measured += self.liters_now(params) or 0.0
+        self._accuracy.append(
+            {
+                "time": draw.last_flow.isoformat(),
+                "predicted_l": round(draw.start_liters, 1),
+                "measured_l": round(measured, 1),
+                "error_l": round(draw.start_liters - measured, 1),
+                "exact": exact,
+                "top": None if draw.start_top is None else round(draw.start_top, 1),
+            }
+        )
 
     def _learn_stratification(
         self, now: datetime, ambient: float, params: TankParams
@@ -4189,6 +5031,11 @@ class TankModel:
             mains = params.mains_temperature
             stored = max(0.0, capacity * (equivalent - mains))
             share = self.usable_factor_for(params) if stratified else 1.0
+            k_now = (
+                self.usable_factor_at(params, self.top_temperature(params))
+                if stratified
+                else self.usable_factor_for(params)
+            )
             span = params.shower_temperature - mains
             if stratified:
                 # The layers above the comfort temperature (0.16.4), times
@@ -4196,13 +5043,13 @@ class TankModel:
                 # much as the energy above the mains water.
                 raw = self.raw_useful_liters(params) or 0.0
                 useful = (
-                    share * raw * WATER_HEAT_CAPACITY_KWH_PER_L_K * span
+                    k_now * raw * WATER_HEAT_CAPACITY_KWH_PER_L_K * span
                     if span > 0
                     else 0.0
                 )
             else:
                 useful = max(0.0, share * capacity * (equivalent - floor))
-            full_useful = share * capacity * (cutoff - floor)
+            full_useful = share * capacity * (self.full_temperature(params) - floor)
             measured = self._outlet_measured
             if (
                 measured is not None
@@ -4226,9 +5073,7 @@ class TankModel:
             if span > 0:
                 theoretical = max(0.0, params.volume_l * (equivalent - mains) / span)
                 if stratified:
-                    liters = self.usable_factor_for(params) * (
-                        self.raw_useful_liters(params) or 0.0
-                    )
+                    liters = k_now * (self.raw_useful_liters(params) or 0.0)
                 else:
                     liters = max(
                         0.0,
@@ -4239,6 +5084,20 @@ class TankModel:
                     )
             else:
                 theoretical = liters = 0.0
+        # The same heat as litres of hot water as they leave the tank.
+        hot_liters = None
+        top = self.top_temperature(params) if equivalent is not None else None
+        if liters is not None and top is not None:
+            mains = params.mains_temperature
+            hot_liters = (
+                min(
+                    params.volume_l,
+                    liters * (params.shower_temperature - mains) / (top - mains),
+                )
+                if top > max(mains, params.comfort_min_temperature)
+                else 0.0
+            )
+        accuracy = self.accuracy()
         return TankState(
             timestamp=now,
             available=available and equivalent is not None,
@@ -4291,6 +5150,17 @@ class TankModel:
             heating_peak=self._heating_peak,
             temperature_ceiling=self.temperature_ceiling(params),
             profile=self.profile(params) if equivalent is not None else None,
+            full_temperature=self.full_temperature(params),
+            probe_offset=self.probe_offset(params),
+            usable_curve=self.usable_curve(params) if stratified else (),
+            usable_factor_now=k_now if equivalent is not None else None,
+            hot_liters=hot_liters,
+            accuracy_error_liters=accuracy["error_l"] if accuracy else None,
+            accuracy_error_percent=accuracy["error_percent"] if accuracy else None,
+            accuracy_bias_liters=accuracy["bias_l"] if accuracy else None,
+            accuracy_samples=accuracy["samples"] if accuracy else 0,
+            purge_liters=self.purge_liters,
+            discarded_shortages=len(self._discarded_shortages),
         )
 
 
@@ -4340,6 +5210,10 @@ def _aligned(samples: list, times: list) -> list:
 
 def _clamp(value: float, low: float, high: float) -> float:
     return max(low, min(high, value))
+
+
+def _optional(value: Any) -> float | None:
+    return None if value is None else float(value)
 
 
 def _iso(value: datetime | None) -> str | None:

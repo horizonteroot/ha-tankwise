@@ -222,9 +222,13 @@ def test_partial_heating_stays_below_a_hotter_layer() -> None:
     # The litres grow more than the energy alone (k_use 0.85 x k_cap x
     # 1 kWh): the heating lifts tepid layers above the comfort temperature,
     # which were not useful before (0.16.4).
+    # (0.23: with the top at 50 °C the tank gives a smaller share, see
+    # ``usable_factor_at``.)
     added = after.liters_available - start.liters_available
-    energy_only = 0.85 * 0.9 * 1.0 / (0.001163 * (40 - SHEATH.mains_temperature))
-    assert added > energy_only
+    k_use = after.usable_factor_now
+    assert k_use is not None and 0.5 * 0.85 < k_use < 0.85
+    energy_only = k_use * 0.9 * 1.0 / (0.001163 * (40 - SHEATH.mains_temperature))
+    assert added > 0.85 * energy_only
 
 
 def test_heating_past_the_hot_layer_raises_it() -> None:

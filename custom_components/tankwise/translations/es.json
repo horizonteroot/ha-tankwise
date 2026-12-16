@@ -140,7 +140,11 @@
           "rescue": "Recarga de rescate dentro de los bloques de las citas",
           "boost_as_shortage": "Contar el Boost como falta de agua",
           "cooperative_mode": "Modo cooperativo con SolarSplit",
-          "safety_automations": "Automatizaciones de seguridad"
+          "safety_automations": "Automatizaciones de seguridad",
+          "guardian_minutes": "Guardián: comprobación antes de cada cita",
+          "notify_events": "Avisos",
+          "notify_targets": "Destinos de los avisos",
+          "notify_risk_debounce": "Plan en riesgo: avisar tras"
         },
         "data_description": {
           "water_region": "Se usa para estimar la temperatura del agua de red de cada día. Se puede fijar a mano con el número 'Temperatura del agua de red'.",
@@ -148,7 +152,11 @@
           "rescue": "Si los litros útiles que quedan no cubren la demanda habitual que queda en un bloque, calentar solo la energía que falta dentro del bloque. Desactivada: modo estricto, nunca se calienta dentro de un bloque.",
           "boost_as_shortage": "Desactivado por defecto: un Boost puede tener cualquier motivo y no cambia el perfil de uso. Activado, la previsión alrededor de la hora de cada Boost sube como tras una falta de agua.",
           "cooperative_mode": "Desactivado por defecto. Cuando SolarSplit gestiona el mismo termo, las dos integraciones intercambian un saludo y un latido por el bus de Home Assistant (ver docs/coordination-protocol.md). En esta versión solo comprueban que la otra está y está sana: no cambia ninguna decisión.",
-          "safety_automations": "Automatizaciones de seguridad que solo apagan el termo o el modo manual (por ejemplo, un corte si el triac se queda conduciendo). TankWise no las considera un conflicto. No pongas aquí automatizaciones que enciendan el termo."
+          "safety_automations": "Automatizaciones de seguridad que solo apagan el termo o el modo manual (por ejemplo, un corte si el triac se queda conduciendo). TankWise no las considera un conflicto. No pongas aquí automatizaciones que enciendan el termo.",
+          "guardian_minutes": "Estos minutos antes de cada cita el guardián comprueba, con lo que el modelo mide en ese momento, que los litros útiles cubren la cita, la reserva y el margen por faltas. Si no, calienta de red hasta cubrirlos, hasta que el termo esté lleno o hasta que empiece la cita. Con 0 se desactiva; también con el interruptor Guardián.",
+          "notify_events": "Qué avisos se envían. Ninguno por defecto.",
+          "notify_targets": "Entidades notify o acciones notify (por ejemplo notify.mobile_app_telefono) que reciben los avisos. Vacío: notificación persistente de Home Assistant.",
+          "notify_risk_debounce": "El plan debe seguir en riesgo este tiempo antes de avisar, una vez por episodio."
         },
         "sections": {
           "advanced": {
@@ -169,7 +177,10 @@
               "energy_term_factor": "Factor del término de energía para el tope",
               "usable_factor_default": "Factor de aprovechamiento por defecto",
               "useful_temperature_margin": "Margen del agua útil sobre la temperatura de ducha",
-              "rescue_margin_liters": "Margen de rescate"
+              "rescue_margin_liters": "Margen de rescate",
+              "outlet_purge_liters": "Purga de la tubería de salida",
+              "shortage_min_liters": "Falta: litros mínimos",
+              "shortage_min_wh": "Falta: energía mínima que faltó"
             },
             "data_description": {
               "rated_power": "Después se aprende del sensor de potencia.",
@@ -183,7 +194,10 @@
               "energy_term_factor": "Multiplica el término de energía calculado con el precio de compra, para el tope de compensación. 1,0: el precio de compra completo. Si tu factura limita la compensación al término de energía sin peajes ni cargos, calíbralo con una factura: término de energía de la factura ÷ el atributo «Término de energía sin el factor» del sensor Término de energía del periodo, en el mismo periodo de facturación.",
               "usable_factor_default": "Parte de la energía sobre el agua de red que se puede aprovechar mientras no se ha aprendido, con la sonda en la vaina del termostato (que no permite aprenderlo). Con la sonda arriba se usa 1,0 hasta aprenderlo.",
               "useful_temperature_margin": "Con un depósito estratificado, solo cuentan como agua útil sus capas al menos este margen por encima de la temperatura de ducha (una capa más fría no puede dar una ducha a esa temperatura, y en la tubería se pierde algo). Las faltas siguen siendo la salida por debajo de la temperatura de confort.",
-              "rescue_margin_liters": "Litros de ducha que un rescate añade a los consumos que debe cubrir, cuando una cita necesita más de un termo lleno o ya ha empezado. Un rescate compra solo la energía que falta más este margen, nunca un termo lleno."
+              "rescue_margin_liters": "Litros de ducha que un rescate añade a los consumos que debe cubrir, cuando una cita necesita más de un termo lleno o ya ha empezado. Un rescate compra solo la energía que falta más este margen, nunca un termo lleno.",
+              "outlet_purge_liters": "Solo con sonda de salida de inmersión: litros que salen antes de que la sonda lea el agua del termo y no la que estaba parada en la tubería. 0: se detecta en cada extracción, cuando la lectura se estabiliza.",
+              "shortage_min_liters": "Una extracción cuenta como falta de agua caliente solo si al menos estos litros salieron por debajo del mínimo de confort (con sonda de salida de inmersión, después de la purga de la tubería), o si faltó la energía de abajo. Sin sonda de salida: solo las extracciones de al menos estos litros pueden ser una falta.",
+              "shortage_min_wh": "Con sonda de salida, una falta de menos litros cuenta igualmente si al agua que salió por debajo del mínimo de confort le faltó al menos esta energía para llegar a la temperatura de ducha."
             }
           }
         }
@@ -361,6 +375,13 @@
         "switch": "Enchufe o relé de encendido y apagado",
         "none": "Ninguno (solo observar)"
       }
+    },
+    "notify_events": {
+      "options": {
+        "plan_at_risk": "Plan en riesgo",
+        "guardian": "Guardián activado",
+        "shortage": "Falta de agua caliente confirmada"
+      }
     }
   },
   "entity": {
@@ -397,6 +418,21 @@
           },
           "useful_floor_temperature": {
             "name": "Útil hasta"
+          },
+          "usable_factor_now": {
+            "name": "Factor útil ahora"
+          },
+          "hot_liters": {
+            "name": "Litros de agua caliente tal como están en el termo (sin mezclar con fría)"
+          },
+          "top_temperature": {
+            "name": "Temperatura arriba"
+          },
+          "shortage_margin_liters": {
+            "name": "Margen por faltas"
+          },
+          "shortage_margin_temperature": {
+            "name": "Margen de temperatura por faltas"
           }
         }
       },
@@ -646,6 +682,24 @@
           },
           "reconciled": {
             "name": "Corregida con el balance energético"
+          },
+          "estimated": {
+            "name": "Estimada"
+          },
+          "liters": {
+            "name": "Litros"
+          },
+          "energy_measured_kwh": {
+            "name": "Energía medida en la salida"
+          },
+          "outlet_stable_temperature": {
+            "name": "Temperatura de salida tras la purga"
+          },
+          "purge_liters": {
+            "name": "Litros purgados de la tubería"
+          },
+          "inlet_temperature": {
+            "name": "Temperatura de entrada en la extracción"
           }
         }
       },
@@ -715,6 +769,29 @@
               "no_temperature": "Temperatura desconocida",
               "above_cutoff": "Por encima de la temperatura de corte"
             }
+          }
+        }
+      },
+      "model_accuracy": {
+        "name": "Precisión del modelo",
+        "state_attributes": {
+          "error_percent": {
+            "name": "Error (% de lo previsto)"
+          },
+          "bias_liters": {
+            "name": "Sesgo (positivo: el modelo prometía más)"
+          },
+          "samples": {
+            "name": "Extracciones comparadas"
+          },
+          "probe_offset": {
+            "name": "Sonda del termo por encima del agua entregada"
+          },
+          "purge_liters": {
+            "name": "Purga de la tubería de salida"
+          },
+          "discarded_shortages": {
+            "name": "Faltas descartadas"
           }
         }
       },
@@ -809,6 +886,9 @@
           },
           "feasible": {
             "name": "Alcanzable"
+          },
+          "source": {
+            "name": "Origen"
           }
         }
       },
@@ -1142,6 +1222,9 @@
       },
       "anti_legionella": {
         "name": "Ciclo antilegionela"
+      },
+      "guardian": {
+        "name": "Guardián"
       }
     },
     "binary_sensor": {
@@ -1220,6 +1303,38 @@
           }
         }
       },
+      "guardian_active": {
+        "name": "Guardián activo",
+        "state_attributes": {
+          "enabled": {
+            "name": "Activado"
+          },
+          "appointment": {
+            "name": "Cita"
+          },
+          "due": {
+            "name": "Inicio de la cita"
+          },
+          "started": {
+            "name": "Inicio"
+          },
+          "available_liters": {
+            "name": "Litros útiles al empezar"
+          },
+          "needed_liters": {
+            "name": "Litros necesarios"
+          },
+          "ended": {
+            "name": "Fin"
+          },
+          "end_reason": {
+            "name": "Motivo del fin"
+          },
+          "end_liters": {
+            "name": "Litros útiles al terminar"
+          }
+        }
+      },
       "maintenance": {
         "name": "Mantenimiento en curso",
         "state_attributes": {
@@ -1268,6 +1383,9 @@
       },
       "reset_outlet_calibration": {
         "name": "Reiniciar la calibración de la sonda de salida"
+      },
+      "reset_cutoff_calibration": {
+        "name": "Reiniciar la calibración del corte"
       }
     }
   },
@@ -1447,6 +1565,16 @@
         "end": {
           "name": "Fin",
           "description": "Cuándo se arregló (hora local)."
+        }
+      }
+    },
+    "reset_cutoff_calibration": {
+      "name": "Reiniciar la calibración del corte",
+      "description": "Se ha cambiado la sonda del termo: olvida el corte del termostato aprendido (sus muestras) y lo medido con esa sonda, como su desfase sobre el agua entregada. Se conservan las pérdidas, la potencia de la resistencia, el perfil de uso, el factor útil y la temperatura del agua de red. El modelo queda incierto hasta que un calentamiento llegue otra vez al corte del termostato.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Termo",
+          "description": "Instancia de TankWise. Todas si se deja vacío."
         }
       }
     },

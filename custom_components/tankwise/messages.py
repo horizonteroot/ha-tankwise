@@ -99,6 +99,39 @@ MESSAGES: dict[str, dict[str, str]] = {
         "boost_reason_duration": "maximum duration",
         "boost_reason_safety": "safety",
         "boost_reason_cancelled": "cancelled",
+        "guardian_started": (
+            "Guardian: heating for {name} ({time}): {available} useful L "
+            "available, {needed} L needed"
+        ),
+        "guardian_ended": (
+            "Guardian: heating for {name} finished ({reason}) at {liters} useful L"
+        ),
+        "guardian_end_covered": "appointment covered",
+        "guardian_end_full": "tank full",
+        "guardian_end_appointment": "the appointment started",
+        "guardian_end_cancelled": "appointment cancelled",
+        "guardian_end_disabled": "guardian switched off",
+        "guardian_end_mode": "TankWise cannot act now",
+        "guardian_end_unknown": "useful litres unknown",
+        "notify_title": "TankWise: {name}",
+        "notify_plan_at_risk": "The hot water plan is at risk: {reasons}.",
+        "notify_plan_at_risk_appointments": (
+            "The hot water plan is at risk ({appointments}): {reasons}."
+        ),
+        "risk_appointments": "an appointment will not be covered in time",
+        "risk_demand": "the expected demand will not be covered",
+        "risk_solar_priority": "waiting for a solar surplus that may not come",
+        "risk_regulator_unavailable": "the regulator is unavailable",
+        "risk_probe_unavailable": "the tank temperature is unavailable",
+        "notify_shortage_measured": (
+            "Hot water ran short at {time}: about {liters} L missing, "
+            "the water fell to {temperature} °C."
+        ),
+        "notify_shortage": "Hot water ran short at {time}.",
+        "notify_guardian": (
+            "Guardian: heating now for {name} ({time}). {available} useful L "
+            "available, {needed} L needed."
+        ),
     },
     "es": {
         "rescue": (
@@ -194,6 +227,40 @@ MESSAGES: dict[str, dict[str, str]] = {
         "boost_reason_duration": "duración máxima",
         "boost_reason_safety": "seguridad",
         "boost_reason_cancelled": "cancelado",
+        "guardian_started": (
+            "Guardián: calentando para {name} ({time}): hay {available} L útiles "
+            "y hacen falta {needed} L"
+        ),
+        "guardian_ended": (
+            "Guardián: fin del calentamiento para {name} ({reason}) "
+            "con {liters} L útiles"
+        ),
+        "guardian_end_covered": "cita cubierta",
+        "guardian_end_full": "termo lleno",
+        "guardian_end_appointment": "empezó la cita",
+        "guardian_end_cancelled": "cita cancelada",
+        "guardian_end_disabled": "guardián desactivado",
+        "guardian_end_mode": "TankWise no puede actuar ahora",
+        "guardian_end_unknown": "litros útiles desconocidos",
+        "notify_title": "TankWise: {name}",
+        "notify_plan_at_risk": "El plan de agua caliente está en riesgo: {reasons}.",
+        "notify_plan_at_risk_appointments": (
+            "El plan de agua caliente está en riesgo ({appointments}): {reasons}."
+        ),
+        "risk_appointments": "una cita no se cubrirá a tiempo",
+        "risk_demand": "la demanda prevista no se cubrirá",
+        "risk_solar_priority": "se espera un excedente solar que puede no llegar",
+        "risk_regulator_unavailable": "el regulador no está disponible",
+        "risk_probe_unavailable": "la temperatura del termo no está disponible",
+        "notify_shortage_measured": (
+            "Faltó agua caliente a las {time}: unos {liters} L de menos, "
+            "el agua bajó a {temperature} °C."
+        ),
+        "notify_shortage": "Faltó agua caliente a las {time}.",
+        "notify_guardian": (
+            "Guardián: calentando ahora para {name} ({time}). Hay {available} L "
+            "útiles y hacen falta {needed} L."
+        ),
     },
 }
 

@@ -7,6 +7,12 @@ fraction of the litres: e.g. 6 L for a 40 L shower. Two signs give it away:
   water above the probe is hot; the probe falls clearly only when the cold
   front reaches it, after about ``probe_volume_below · V`` litres. A clear
   drop with far fewer litres counted since that full charge is suspect.
+  Only while that charge is the last heating: after a heating that did not
+  reach the cut-off (a rescue, a night heating) the hot water does not fill
+  the tank and the probe falls with far fewer litres. And the litres since
+  the charge survive a restart: counted from zero again, the next shower
+  looked like a meter losing pulses (14-15/12: two false "suspect" checks
+  with 0 and 7 litres after updates, and the repair issue with them).
 * **Outlet probe**: the outlet above 40 °C and steady (within 1.5 °C, never
   more than 0.5 °C below its highest reading, so a pipe cooling after a
   shower does not count) for minutes means water is flowing; even a slow
@@ -36,6 +42,8 @@ if TYPE_CHECKING:
 # Probe in the sheath: a drop this large within the window, without heating.
 PROBE_DROP = 6.0  # °C
 PROBE_WINDOW = timedelta(minutes=60)
+# A heating this long after the cut-off is another heating, not its end.
+REHEAT_AFTER = timedelta(minutes=10)
 # Outlet probe: hot and steady this long means water is flowing at least at
 # the minimum flow.
 OUTLET_HOT = 40.0  # °C
@@ -113,6 +121,9 @@ class MeterCheck:
         self._liters_since_full = 0.0
         self._full: datetime | None = None
         self._full_checked = False
+        # Restored from a store that did not keep the charge (before 0.23):
+        # the litres since it are not known, so it is not checked.
+        self._full_unknown = False
         self._probe: deque[tuple[datetime, float, bool]] = deque()
         self._episode: list[tuple[datetime, float]] = []
         self._episode_volume: float | None = None
@@ -136,6 +147,10 @@ class MeterCheck:
             if self.suspect_since
             else None,
             "checks": [check.as_dict() for check in self.checks],
+            "full": None if self._full is None else self._full.isoformat(),
+            "full_checked": self._full_checked,
+            "liters_since_full": round(self._liters_since_full, 2),
+            "volume": self._volume,
         }
 
     @classmethod
@@ -145,6 +160,15 @@ class MeterCheck:
         since = data.get("suspect_since")
         check.suspect_since = datetime.fromisoformat(since) if since else None
         check.checks = [Check.from_dict(item) for item in data.get("checks", [])]
+        if "full_checked" in data:
+            full = data.get("full")
+            check._full = datetime.fromisoformat(full) if full else None
+            check._full_checked = bool(data["full_checked"])
+            check._liters_since_full = float(data.get("liters_since_full") or 0.0)
+            volume = data.get("volume")
+            check._volume = None if volume is None else float(volume)
+        else:
+            check._full_unknown = True
         return check
 
     def clear(self) -> None:
@@ -175,12 +199,20 @@ class MeterCheck:
             ):
                 added = volume - self._volume
             self._volume = volume
+        if self._full_unknown:
+            self._full_unknown = False
+            self._full = last_calibration
+            self._full_checked = True
         if last_calibration != self._full:
             self._full = last_calibration  # a new full charge: count from it
             self._liters_since_full = 0.0
             self._full_checked = False
         else:
             self._liters_since_full += added
+            if heating and self._full is not None and now - self._full > REHEAT_AFTER:
+                # Heated again without reaching the cut-off: the tank is no
+                # longer the full charge the litres are compared with.
+                self._full_checked = True
         if not params.probe_at_top and sample.temperature is not None:
             self._check_sheath(now, sample.temperature, heating, params)
         if heating:

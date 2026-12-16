@@ -47,6 +47,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
+import itertools
 import math
 
 from .profile import (
@@ -146,6 +147,10 @@ class PlanInput:
     # Draw energy (kWh) a rescue adds over the draws of the next slot, when a
     # block cannot be covered from its start.
     rescue_margin_kwh: float = 0.0
+    # Stratified tank (0.23): k_use by temperature of the top, as rising
+    # (°C, k_use) points; a tepid tank gives a smaller share of what its
+    # profile holds. Empty: ``usable_factor`` at every temperature.
+    usable_curve: tuple[tuple[float, float], ...] = ()
 
     @property
     def slots(self) -> int:
@@ -344,6 +349,7 @@ class _Model:
         self.capacity = capacity
         self.k_cap = data.capacity_factor
         self.k_use = data.usable_factor
+        self.k_curve = tuple(sorted(data.usable_curve))
         self.e_floor = capacity * (MIN_PLAN_TEMPERATURE - data.mains_temperature)
         self.e_max = max(
             self.e_floor + ENERGY_STEP_KWH,
@@ -463,7 +469,7 @@ class _Model:
             mean = self.temperature(energy)
             excess = self.top_excess[min(max(slot, 0), len(self.top_excess) - 1)]
             data = self.data
-            return self.k_use * profile_useful_liters(
+            return self.k_at(mean + excess) * profile_useful_liters(
                 data.volume_l,
                 mean,
                 mean + excess,
@@ -473,6 +479,18 @@ class _Model:
             )
         useful = max(0.0, self.k_use * (energy - self.e_comfort))
         return useful / (WATER_HEAT_CAPACITY_KWH_PER_L_K * span)
+
+    def k_at(self, top: float) -> float:
+        """k_use with the top of the tank at ``top`` (the curve, interpolated)."""
+        curve = self.k_curve
+        if not curve:
+            return self.k_use
+        if top <= curve[0][0]:
+            return curve[0][1]
+        for (low, k_low), (high, k_high) in itertools.pairwise(curve):
+            if top <= high:
+                return k_low + (k_high - k_low) * (top - low) / (high - low)
+        return curve[-1][1]
 
     def energy_for(self, draw_kwh: float, slot: int) -> float:
         """Energy needed at a slot to deliver ``draw_kwh`` of useful water.
@@ -622,23 +640,46 @@ def _interpolate(values: list[float], position: float) -> float:
 def optimise(data: PlanInput) -> Plan:
     """Return the cheapest plan that keeps the comfort limits.
 
-    Grid heating runs longer than two hours are split: the slot after the
-    first two hours is forbidden and the plan is computed again.
+    Grid heating runs longer than two hours are split with a pause of one
+    slot, and the plan is computed again. The pause goes before the last two
+    hours of the run, so the heating that does not fit moves ahead of it: a
+    pause at the end would push the whole run one slot earlier and ask for
+    another pause, round after round, until the last of the heating lands on
+    whatever slots are left, however expensive (a peak hour before an evening
+    appointment). Only a heating already under way, which cannot move, is
+    paused two hours after it started.
     """
     plan = _optimise(data)
     for _ in range(MAX_SPLIT_ROUNDS):
-        pauses = set(data.no_grid_slots)
-        run = data.initial_run_slots
-        for index, slot in enumerate(plan.slots):
-            run = run + 1 if slot.grid_kwh > 0 else 0
-            if run > MAX_RUN_SLOTS:
-                pauses.add(index)
-                run = 0
-        if pauses == set(data.no_grid_slots):
+        pauses = _run_pauses(plan, data.initial_run_slots)
+        if not pauses - set(data.no_grid_slots):
             return plan
-        data = replace(data, no_grid_slots=frozenset(pauses))
+        data = replace(data, no_grid_slots=frozenset(data.no_grid_slots) | pauses)
         plan = _optimise(data)
     return plan
+
+
+def _run_pauses(plan: Plan, initial_run_slots: int) -> set[int]:
+    """Return the slots to forbid so that no grid heating run is too long."""
+    pauses: set[int] = set()
+    heating = [slot.grid_kwh > 0 for slot in plan.slots]
+    index = 0
+    while index < len(heating):
+        if not heating[index]:
+            index += 1
+            continue
+        end = index
+        while end < len(heating) and heating[end]:
+            end += 1
+        under_way = initial_run_slots if index == 0 else 0
+        if under_way:
+            # It started before the plan: two hours from its start at most.
+            if under_way + end > MAX_RUN_SLOTS:
+                pauses.add(max(0, MAX_RUN_SLOTS - under_way))
+        elif end - index > MAX_RUN_SLOTS:
+            pauses.add(end - 1 - MAX_RUN_SLOTS)
+        index = end
+    return pauses
 
 
 def _optimise(data: PlanInput) -> Plan:

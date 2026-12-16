@@ -362,6 +362,10 @@ async def test_options_parameters_with_advanced_section(
         "boost_as_shortage",
         "cooperative_mode",
         "safety_automations",
+        "guardian_minutes",
+        "notify_events",
+        "notify_targets",
+        "notify_risk_debounce",
         "advanced",
     ]
 
@@ -375,6 +379,10 @@ async def test_options_parameters_with_advanced_section(
             "boost_as_shortage": True,
             "cooperative_mode": True,
             "safety_automations": ["automation.stuck_triac_cut"],
+            "guardian_minutes": 30.0,
+            "notify_events": ["guardian", "shortage"],
+            "notify_targets": ["notify.mobile_app_phone"],
+            "notify_risk_debounce": 15.0,
             "advanced": {
                 CONF_RATED_POWER: 2000.0,
                 CONF_AMBIENT_TEMPERATURE: 15.0,
@@ -391,11 +399,21 @@ async def test_options_parameters_with_advanced_section(
                 "rescue_margin_liters": 8.0,
                 "billing_day": 15.0,
                 "energy_term_factor": 0.6,
+                "outlet_purge_liters": 1.2,
+                "shortage_min_liters": 4.0,
+                "shortage_min_wh": 80.0,
             },
         },
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert mock_entry.options == {
+        "guardian_minutes": 30,
+        "notify_events": ["guardian", "shortage"],
+        "notify_targets": ["notify.mobile_app_phone"],
+        "notify_risk_debounce": 15,
+        "outlet_purge_liters": 1.2,
+        "shortage_min_liters": 4.0,
+        "shortage_min_wh": 80,
         CONF_VOLUME: 150,
         CONF_WATER_REGION: "mainland",
         "probe_position": "sheath",

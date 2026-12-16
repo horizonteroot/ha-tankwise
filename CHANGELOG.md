@@ -7,6 +7,127 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-16
+
+### Added
+
+- **Energy measured in each draw, with an immersion outlet probe.** A probe
+  in the water of the outlet reads the tank only while water flows and once
+  the pipe is purged. In each metered draw TankWise now finds the end of the
+  purge (a steady reading that can be hot water, or the litres of the new
+  advanced option *Outlet pipe purge*), measures the energy delivered from
+  there on, `Σ litres · 1.163 Wh/(L·K) · (T_out − T_in)`, with the inlet
+  temperature of that same draw when the inlet probe found it steady (else
+  the learned mains temperature), and reconciles the model with it: the
+  hottest water of the draw was the top of the tank, so the mean was at most
+  that. The *Last draw* sensor has the attributes `energy_measured_kwh`,
+  `outlet_stable_temperature`, `purge_liters` and `inlet_temperature`.
+  Without an immersion probe nothing changes.
+- **Model accuracy** sensor (diagnostic): the mean error, in litres, between
+  the useful litres promised when each of the last 10 draws started and what
+  was measured; attributes `error_percent`, `bias_liters`, `samples`,
+  `probe_offset`, `purge_liters` and `discarded_shortages`.
+- **The probe in the thermostat's sheath anchors the model all the time**,
+  and at rest it measures the mixing: across a quiet night its deficit under
+  the mean fades, which gives the time constant of the mixing without
+  waiting for two draws.
+- **Guardian.** Some minutes before each appointment (option *Guardian:
+  check before each appointment*, 45 by default; 0 = off) TankWise checks,
+  with what the model measures then, that the useful litres cover the
+  appointment, the reserve and the margin after shortages. If they do not,
+  it heats from the grid, through the order of a planned grid heating and
+  with every safety, until they do, the tank is full or the appointment
+  starts. SolarSplit in cooperative mode sees it as a rescue (urgency
+  `critical`, one more period of the grid heating plan). New **Guardian**
+  switch (on by default), **Guardian active** binary sensor with the last
+  intervention, event `tankwise_guardian` and logbook entries. An
+  intervention survives a restart.
+- **Notifications** (optional, none by default): *Notifications* chooses the
+  notices (plan at risk, guardian activated, confirmed hot water shortage),
+  *Notification targets* the notify entities or notify actions that receive
+  them (empty: a persistent notification) and *Plan at risk: notify after*
+  (10 minutes) how long the plan must stay at risk. Texts in English and
+  Spanish.
+- **Reset cut-off calibration**: service `tankwise.reset_cutoff_calibration`
+  and a diagnostic button, for when the probe of the tank is replaced. They
+  forget the learned thermostat cut-off and what was measured with that
+  probe; heat losses, heater power, usage profile, usable factor and mains
+  water temperature are kept.
+- *Hot water available* has the attributes `hot_liters` (litres of hot water
+  as stored, before mixing with cold; the state is litres at the shower
+  temperature) and `usable_factor_now`.
+- Advanced options *Shortage: minimum litres* (3 L) and *Shortage: minimum
+  missing energy* (50 Wh).
+- The diagnostics list the purges measured, the shortages discarded with
+  their reason, the accuracy samples, the last reconciliation with a draw,
+  the offset of the tank probe and the guardian.
+
+### Changed
+
+- **Realistic useful litres.** The usable factor (`k_use`) is never above
+  0.95 (it could reach 1.5), and draws that did not run out (lower bounds)
+  no longer raise it above the default until an exact sample exists: two
+  bounds of 1.005 and 1.216 made a full 100 L tank "hold" 212 shower litres.
+  A tepid tank now gives a smaller share of what its profile holds than a
+  hot one (with the probe in the sheath: half of `k_use` with the top up to
+  8 °C above the shower temperature, all of it from 18 °C, until samples near
+  that temperature are learned): a tank at 43.9 °C with the top at 48 °C
+  promised 74 L and the shower ran cold after 30 L. The plan uses the same
+  curve.
+- **The mean of the model never exceeds the learned cut-off** by more than
+  0.5 °C. With an immersion outlet probe and the tank probe in the sheath,
+  the first long draw after each cut-off measures how much the tank probe
+  reads above the water delivered (4.8 °C on a thermocouple: 64.6 °C
+  expected, 59.8 °C delivered), and the mean of a full tank is the cut-off
+  less that offset.
+- **A small or unpurged draw is not a shortage.** A shortage needs at least
+  3 L below the comfort minimum (or 50 Wh missing, with an outlet probe),
+  and with an immersion outlet probe the readings before the purge of the
+  pipe do not count: 2 L at 25.9 °C right after a recharge, or 1 L in a draw
+  of 2-6 L, raised the margin of the plan. The ones not counted are in the
+  diagnostics with their reason.
+- **A heavy evening is reheated before the peak hours.** A grid heating of
+  more than two hours is split with a pause before its last two hours. The
+  pause used to go after the first two hours, which pushed the heating back
+  round after round until its last part landed on the hour before the
+  appointment: 0.4 kWh at the peak price in the test case, now 0.04 kWh.
+- The guardian only watches over a plan; in degraded mode the degraded rule
+  heats before each appointment, as before.
+
+### Fixed
+
+- **`<appointment>` required temperature** now shows the temperature of the
+  plan's block, the same value as the `required_temperature` attribute of
+  the predicted temperature sensor (62.9 against 51.2 °C on 5/12: it ignored
+  the layers, the top and the margin after shortages). Without a plan it is
+  the estimate from the litres, and the new `source` attribute says which.
+- **False "hot water meter failing" (`flow_meter_suspect`).** With the probe
+  in the sheath, the litres counted since the last full charge were lost in
+  a restart, and a reheating after the charge (a rescue recharge, the
+  surplus) left a tank that was no longer the full charge the litres are
+  compared with: the meter was taken as failing with 0 L and 7 L counted.
+  The litres are now saved and a reheated charge is not checked.
+- With an immersion outlet probe and the tank probe in the sheath, the
+  diagnostics no longer report `immersion_mismatch`: the samples measure the
+  offset of the tank probe (`tank_probe_offset`).
+
+### When updating
+
+- No migration of the config entry or of the store. Nothing learned is
+  lost: heat losses, cut-off, heater power, usage profile and mains water
+  temperature are kept (tested with the entry and the store written by
+  0.22.0).
+- The useful litres published will be lower where the usable factor had
+  been raised above 0.95 by lower bounds, and in a tepid tank. The plan
+  heats accordingly.
+- The **guardian is on** after updating, 45 minutes before each appointment.
+  Turn the *Guardian* switch off, or set the option to 0, to keep the
+  previous behaviour.
+- Notifications are off until chosen in **Options → Parameters**.
+- After replacing the probe of the tank, call
+  `tankwise.reset_cutoff_calibration`.
+- SolarSplit needs no update: the coordination protocol does not change.
+
 ## [0.22.0] - 2026-12-16
 
 ### Changed

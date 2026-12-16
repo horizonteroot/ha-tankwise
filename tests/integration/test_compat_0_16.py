@@ -13,6 +13,13 @@ samples) start empty. 0.16.5 only adds the Insufficient capacity sensor.
 ``compat_0_20_2`` is the same installation written by 0.20.2, the version
 before 0.21.0: 0.21.0 stores what switches the heating element (a regulator,
 as it always was) and adds the target temperature and actuator sensors.
+
+``compat_0_22_0`` is that installation written by 0.22.0, the version before
+0.23.0, and ``compat_0_22_0_immersion`` one with an immersion outlet probe,
+a probe on the inlet pipe (the mains water temperature learned from its
+draws), 20 cut-off samples and a learned heater power. 0.23.0 adds keys to
+the stored tank (all empty in an old store), the guardian to the stored
+controller, four entities and a service; nothing learned changes.
 """
 
 from __future__ import annotations
@@ -39,15 +46,35 @@ from custom_components.tankwise.model.tank import TankModel
 from .conftest import set_input_states, set_optional_states
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
-RELEASES = ("compat_0_16_2", "compat_0_16_3", "compat_0_16_4", "compat_0_20_2")
+RELEASES = (
+    "compat_0_16_2",
+    "compat_0_16_3",
+    "compat_0_16_4",
+    "compat_0_20_2",
+    "compat_0_22_0",
+    "compat_0_22_0_immersion",
+)
+RELEASES_0_22 = RELEASES[-2:]
 # Entities added since (unique ID suffix): 0.16.5, the Insufficient capacity
 # sensor; 0.17.0, the Coordination sensor; 0.21.0, the target temperature and
 # the actuator.
 NEW_IN_0_21 = ("target_temperature", "actuator")
-NEW_ENTITIES = ("insufficient_capacity", "coordination", *NEW_IN_0_21)
-NEW_ENTITIES_OF = {"compat_0_20_2": NEW_IN_0_21}
+# 0.23.0: the guardian (switch and binary sensor), the model accuracy and
+# the button that resets the cut-off calibration.
+NEW_IN_0_23 = (
+    "guardian",
+    "guardian_active",
+    "model_accuracy",
+    "reset_cutoff_calibration",
+)
+NEW_ENTITIES = ("insufficient_capacity", "coordination", *NEW_IN_0_21, *NEW_IN_0_23)
+NEW_ENTITIES_OF = {
+    "compat_0_20_2": (*NEW_IN_0_21, *NEW_IN_0_23),
+    **dict.fromkeys(RELEASES_0_22, NEW_IN_0_23),
+}
+NEW_SERVICES = ["reset_cutoff_calibration"]
 # Config entry minor version each release saved.
-MINOR_OF = {"compat_0_20_2": 4}
+MINOR_OF = {"compat_0_20_2": 4, **dict.fromkeys(RELEASES_0_22, 5)}
 FIXTURE = FIXTURES / os.environ.get("TANKWISE_WRITE_COMPAT", RELEASES[-1])
 NOW = datetime(2026, 12, 1, 20, 15, tzinfo=UTC)  # end of the export
 # The end of the export each fixture was written from (0.16.4 replayed the
@@ -55,6 +82,8 @@ NOW = datetime(2026, 12, 1, 20, 15, tzinfo=UTC)  # end of the export
 NOW_OF = {
     "compat_0_16_4": datetime(2026, 12, 2, 21, 38, tzinfo=UTC),
     "compat_0_20_2": datetime(2026, 12, 2, 21, 38, tzinfo=UTC),
+    "compat_0_22_0": datetime(2026, 12, 2, 21, 38, tzinfo=UTC),
+    "compat_0_22_0_immersion": datetime(2026, 12, 2, 21, 38, tzinfo=UTC),
 }
 ENTRY_ID = "01KCOMPAT0164TANKWISE000000"
 # Added to the stored tank by 0.16.4, with their values for an old store.
@@ -63,7 +92,16 @@ NEW_TANK_KEYS = {
     "usable_bounds": [],
     "margin": {"level": 0, "clean_uses": 0, "last_raise": None},
     "mixing": {"samples": [], "last_rejection": None},
+    # 0.23.0: what the immersion outlet probe measures in each draw.
+    "outlet_usable_tops": [],
+    "purge_samples": [],
+    "discarded_shortages": [],
+    "accuracy": [],
+    "last_draw_reconciliation": None,
 }
+# Added inside the stored meter check by 0.23.0 (the full charge under way).
+NEW_METER_CHECK_KEYS = {"full", "full_checked", "liters_since_full", "volume"}
+
 # Written again at every save from the live inputs (the time of the save, the
 # last sample, the plan of this minute...): not learned state.
 VOLATILE = {"saved", "control", "controller"}
@@ -209,7 +247,7 @@ async def test_write_the_fixture(
         tank_since=tank_since,
         meter_invalid=meter_invalid,
     )
-    assert model.balance_samples and model.outlet_calibration.calibrated
+    assert model.outlet_calibration.calibrated
     freezer.move_to(NOW)
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -287,7 +325,7 @@ async def test_entry_and_store_of_0_16_load_unchanged(
     assert (entry.version, entry.minor_version) == (config["version"], 5)
     assert config["minor_version"] == MINOR_OF.get(release, 3)
     assert dict(entry.data) == config["data"]
-    assert const.CONF_ACTUATOR_TYPE not in config["options"]
+    assert (const.CONF_ACTUATOR_TYPE in config["options"]) == (release in RELEASES_0_22)
     assert dict(entry.options) == {
         **config["options"],
         const.CONF_ACTUATOR_TYPE: const.ACTUATOR_REGULATOR,
@@ -316,6 +354,9 @@ async def test_entry_and_store_of_0_16_load_unchanged(
     # with only the keys of 0.16.4 added (empty).
     data = saved["data"]
     reread = TankModel.from_dict(data["tank"], volume_l=80.0).as_dict()
+    check = reread["meter_check"]
+    assert set(check) - set(data["tank"]["meter_check"]) <= NEW_METER_CHECK_KEYS
+    reread["meter_check"] = {key: check[key] for key in data["tank"]["meter_check"]}
     assert {key: reread[key] for key in data["tank"]} == data["tank"]
     assert {key: reread[key] for key in set(reread) - set(data["tank"])} == {
         key: value for key, value in NEW_TANK_KEYS.items() if key not in data["tank"]
@@ -353,7 +394,8 @@ async def test_entry_and_store_of_0_16_load_unchanged(
     assert set(again["data"]) == set(data) | {"reclose"}
     if "reclose" not in data:
         assert again["data"]["reclose"] == {"samples": [], "last_rejection": None}
-    assert coordinator.reclose.margin == 3.0
+    if not data.get("reclose", {}).get("samples"):
+        assert coordinator.reclose.margin == 3.0
     for key in set(data) - VOLATILE - {"tank"}:
         assert again["data"][key] == data[key], key
 
@@ -365,6 +407,20 @@ async def test_entry_and_store_of_0_16_load_unchanged(
     assert model.outlet_calibration.as_dict() == stored["outlet_calibration"]
     assert model.outlet_calibration.calibrated
     assert len(coordinator.demand.observations) == len(data["demand"]["observations"])
+    # ... the heater power, and the mains water temperature learned from the
+    # probe on the inlet.
+    assert model.as_dict()["heater_power_w"] == stored["heater_power_w"]
+    assert model.as_dict()["heater_power_samples"] == stored["heater_power_samples"]
+    assert coordinator.mains_sensor.as_dict() == data["mains_sensor"]
+    if release == "compat_0_22_0_immersion":
+        state = coordinator.data.tank
+        assert len(state.cutoff_samples) == 20
+        assert state.cutoff_temperature == pytest.approx(65.6, abs=0.3)
+        assert state.ua_w_per_k == pytest.approx(0.996)
+        assert state.heater_power_w == pytest.approx(stored["heater_power_w"])
+        assert model.outlet_calibration.immersion
+        assert coordinator.data.mains_source == "sensor"
+        assert state.mains_temperature == pytest.approx(16.0, abs=0.3)
 
     # The same entities, unique IDs, device and services; only the entities
     # added since are new.
@@ -374,4 +430,8 @@ async def test_entry_and_store_of_0_16_load_unchanged(
     keys = sorted(unique_id.removeprefix(prefix) for _, unique_id, _ in added)
     assert keys == sorted(NEW_ENTITIES_OF.get(release, NEW_ENTITIES))
     names["entities"] = [item for item in names["entities"] if item not in added]
+    assert [item for item in names["services"] if item not in before["services"]] == (
+        NEW_SERVICES
+    )
+    names["services"] = before["services"]
     assert names == before

@@ -31,6 +31,7 @@ async def async_setup_entry(
             PlannedGridHeatingSensor(coordinator, "planned_grid_heating"),
             DegradedModeSensor(coordinator, "degraded_mode"),
             BoostActiveSensor(coordinator, "boost_active"),
+            GuardianActiveSensor(coordinator, "guardian_active"),
             MaintenanceSensor(coordinator, "maintenance"),
         ]
     )
@@ -78,7 +79,7 @@ class PlanAtRiskSensor(TankWiseEntity, BinarySensorEntity):
                 }
                 for appointment_id in data.at_risk
             ],
-            "cutoff_temperature": round(data.tank.cutoff_temperature, 1),
+            "cutoff_temperature": round(data.tank.full, 1),
         }
 
 
@@ -164,6 +165,43 @@ class BoostActiveSensor(TankWiseEntity, BinarySensorEntity):
             "energy_kwh": round(boost.energy_kwh, 3),
             "cost": round(boost.cost, 3),
         }
+
+
+class GuardianActiveSensor(TankWiseEntity, BinarySensorEntity):
+    """On while the guardian heats for an appointment that was not covered."""
+
+    _platform = "binary_sensor"
+    _attr_device_class = BinarySensorDeviceClass.HEAT
+    _attr_translation_key = "guardian_active"
+
+    @property
+    def is_on(self) -> bool:
+        """Return True while the guardian asks for heating."""
+        return self.coordinator.controller.guardian.heating
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return whether it is enabled and its last intervention."""
+        controller = self.coordinator.controller
+        last = controller.guardian.last
+        attributes: dict[str, Any] = {"enabled": controller.guardian_enabled}
+        if last is None:
+            return attributes
+        return {
+            **attributes,
+            "appointment": last.name,
+            "due": last.due.isoformat(),
+            "started": last.started.isoformat(),
+            "available_liters": round(last.available_liters, 1),
+            "needed_liters": round(last.needed_liters, 1),
+            "ended": last.ended.isoformat() if last.ended else None,
+            "end_reason": last.end_reason.value if last.end_reason else None,
+            "end_liters": _round(last.end_liters),
+        }
+
+
+def _round(value: float | None) -> float | None:
+    return None if value is None else round(value, 1)
 
 
 class MaintenanceSensor(TankWiseEntity, BinarySensorEntity):

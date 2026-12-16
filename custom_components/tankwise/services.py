@@ -42,6 +42,7 @@ from .const import (
     SERVICE_INVALIDATE_FLOW_DATA,
     SERVICE_REIMPORT_HISTORY,
     SERVICE_REPLAN,
+    SERVICE_RESET_CUTOFF_CALIBRATION,
     SERVICE_RESET_LEARNING,
     SERVICE_RESET_OUTLET_CALIBRATION,
     SERVICE_RESET_USABLE_FACTOR,
@@ -314,6 +315,23 @@ def async_setup_services(hass: HomeAssistant) -> None:
         SERVICE_RESET_OUTLET_CALIBRATION,
         _reset_outlet_calibration,
         RESET_OUTLET_CALIBRATION_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+
+    async def _reset_cutoff_calibration(call: ServiceCall) -> ServiceResponse:
+        results = []
+        for entry in _loaded_entries(hass, call):
+            removed = await entry.runtime_data.async_reset_cutoff_calibration()
+            results.append(
+                {"config_entry_id": entry.entry_id, "name": entry.title, **removed}
+            )
+        return {"results": results}
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_RESET_CUTOFF_CALIBRATION,
+        _reset_cutoff_calibration,
+        REPLAN_SCHEMA,
         supports_response=SupportsResponse.OPTIONAL,
     )
 

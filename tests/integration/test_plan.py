@@ -122,6 +122,10 @@ async def test_plan_in_shadow_mode(
     required = float(predicted.attributes["required_temperature"])
     assert float(predicted.state) >= required - 0.5
     assert predicted.attributes["at_risk"] is False
+    # The "required temperature" sensor of the appointment shows the plan's.
+    needed = hass.states.get("sensor.tankwise_afternoon_required_temperature")
+    assert float(needed.state) == pytest.approx(required, abs=0.05)
+    assert needed.attributes["source"] == "plan"
     assert hass.states.get("binary_sensor.tankwise_planned_grid_heating").state == "off"
 
 

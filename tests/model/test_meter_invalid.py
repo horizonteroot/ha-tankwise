@@ -426,3 +426,90 @@ def test_outlet_warmed_by_the_heating_is_no_flow() -> None:
         )
         moment += timedelta(minutes=1)
     assert check.checks == []
+
+
+def test_litres_since_the_charge_survive_a_restart() -> None:
+    """14/12 21:40: restarted after the showers, "0 L" at the next drop."""
+    check = MeterCheck()
+    # A full charge and 40 L counted: the probe has not fallen yet.
+    volume = 3000.0
+    moment = START
+    for _ in range(30):
+        volume += 40 / 30
+        check.observe(
+            TankSample(
+                timestamp=moment,
+                temperature=66.0,
+                power=0.0,
+                hot_water_volume=volume,
+                meter_configured=True,
+            ),
+            SHEATH,
+            START,
+        )
+        moment += timedelta(minutes=1)
+    restored = MeterCheck.from_dict(check.as_dict())
+    # After the restart the probe falls, with no more litres.
+    for minute in range(20):
+        restored.observe(
+            TankSample(
+                timestamp=moment,
+                temperature=66.0 - minute * 0.5,
+                power=0.0,
+                hot_water_volume=volume,
+                meter_configured=True,
+            ),
+            SHEATH,
+            START,
+        )
+        moment += timedelta(minutes=1)
+    [result] = restored.checks
+    assert result.result == "healthy"
+    assert result.counted_l == pytest.approx(40.0, abs=1.5)
+
+
+def test_a_store_without_the_charge_is_not_checked() -> None:
+    """Updating from 0.22: the litres since the charge are not known."""
+    old = MeterCheck.from_dict({"suspect_since": None, "checks": []})
+    _sheath_drop(old, START, liters=0.0)
+    assert old.checks == []
+    # The next full charge is checked as usual.
+    _sheath_drop(old, START + timedelta(hours=10), liters=6.0)
+    assert [item.result for item in old.checks] == ["suspect"]
+
+
+def test_a_heating_short_of_the_cutoff_ends_the_check() -> None:
+    """A rescue heats part of the tank: the probe falls with a few litres."""
+    check = MeterCheck()
+    volume = 3000.0
+    moment = START
+
+    def sample(probe: float, power: float, liters: float = 0.0) -> None:
+        nonlocal volume, moment
+        volume += liters
+        check.observe(
+            TankSample(
+                timestamp=moment,
+                temperature=probe,
+                power=power,
+                hot_water_volume=volume,
+                meter_configured=True,
+            ),
+            SHEATH,
+            START,
+        )
+        moment += timedelta(minutes=1)
+
+    for _ in range(30):
+        sample(66.0, 0.0)
+    for minute in range(40):  # the evening showers: 80 L, counted well
+        sample(66.0 if minute < 15 else 30.0, 0.0, 2.0)
+    assert [item.result for item in check.checks] == ["healthy"]
+    for _ in range(45):  # the rescue, stopped by the plan
+        sample(52.0, 1500.0)
+    for _ in range(70):
+        sample(52.0, 0.0)
+    for minute in range(20):  # 6 L more and the probe falls again
+        sample(52.0 - minute * 0.5, 0.0, 0.3)
+    assert [item.result for item in check.checks] == ["healthy"]
+    assert not check.suspect

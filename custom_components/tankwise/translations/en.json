@@ -140,7 +140,11 @@
           "rescue": "Rescue recharge inside appointment blocks",
           "boost_as_shortage": "Count a boost as a hot water shortage",
           "cooperative_mode": "Cooperative mode with SolarSplit",
-          "safety_automations": "Safety automations"
+          "safety_automations": "Safety automations",
+          "guardian_minutes": "Guardian: check before each appointment",
+          "notify_events": "Notifications",
+          "notify_targets": "Notification targets",
+          "notify_risk_debounce": "Plan at risk: notify after"
         },
         "data_description": {
           "water_region": "Used to estimate the mains water temperature of each day. It can be fixed by hand with the 'Mains water temperature' number.",
@@ -148,7 +152,11 @@
           "rescue": "If the useful litres left do not cover the usual demand left in a block, heat only the missing energy inside the block. Off: strict mode, never heat inside a block.",
           "boost_as_shortage": "Off by default: a boost can have any reason and does not change the usage profile. On, the forecast around the time of each boost is raised like after a shortage.",
           "cooperative_mode": "Off by default. When SolarSplit manages the same water heater, both integrations exchange a hello and a heartbeat on the Home Assistant bus (see docs/coordination-protocol.md). In this version they only check that the other one is there and healthy: no decision changes.",
-          "safety_automations": "Safety automations that only switch the water heater or the manual mode off (for example, a cut if the triac gets stuck conducting). TankWise does not count them as a conflict. Do not add automations that switch the water heater on."
+          "safety_automations": "Safety automations that only switch the water heater or the manual mode off (for example, a cut if the triac gets stuck conducting). TankWise does not count them as a conflict. Do not add automations that switch the water heater on.",
+          "guardian_minutes": "This many minutes before each appointment the guardian checks, with what the model measures then, that the useful litres cover the appointment, the reserve and the margin after shortages. If they do not, it heats from the grid until they do, the tank is full or the appointment starts. 0 switches it off; the Guardian switch does it too.",
+          "notify_events": "Which notices are sent. None by default.",
+          "notify_targets": "Notify entities or notify actions (for example notify.mobile_app_phone) that receive the notices. Empty: a persistent notification of Home Assistant.",
+          "notify_risk_debounce": "The plan must stay at risk for this long before it is notified, once per episode."
         },
         "sections": {
           "advanced": {
@@ -169,7 +177,10 @@
               "energy_term_factor": "Energy term factor for the compensation cap",
               "usable_factor_default": "Default useful litres factor",
               "useful_temperature_margin": "Useful water margin over the shower temperature",
-              "rescue_margin_liters": "Rescue margin"
+              "rescue_margin_liters": "Rescue margin",
+              "outlet_purge_liters": "Outlet pipe purge",
+              "shortage_min_liters": "Shortage: minimum litres",
+              "shortage_min_wh": "Shortage: minimum missing energy"
             },
             "data_description": {
               "rated_power": "It is then learned from the power sensor.",
@@ -183,7 +194,10 @@
               "energy_term_factor": "Multiplies the energy term computed with the purchase price, for the compensation cap. 1.0: the whole purchase price. If your bill caps the compensation at the energy term without tolls and charges, calibrate it with a bill: energy term of the bill ÷ the 'Energy term without the factor' attribute of the Energy term this period sensor, over the same billing period.",
               "usable_factor_default": "Share of the energy above the mains water that is usable while none is learned, with the probe in the thermostat's sheath (it cannot teach it). With the probe at the top, 1.0 is used until it is learned.",
               "useful_temperature_margin": "With a stratified tank, only its layers at least this much above the shower temperature count as useful water (a layer below it cannot give a shower at it, and the pipe loses some on the way). Shortages are still the outlet below the comfort temperature.",
-              "rescue_margin_liters": "Shower litres a rescue recharge adds over the draws it must cover, when an appointment block needs more than a full tank or is already under way. A rescue buys only the energy missing plus this margin, never a full tank."
+              "rescue_margin_liters": "Shower litres a rescue recharge adds over the draws it must cover, when an appointment block needs more than a full tank or is already under way. A rescue buys only the energy missing plus this margin, never a full tank.",
+              "outlet_purge_liters": "Immersion outlet probe only: litres drawn before the probe reads the water of the tank and not the water that was resting in the pipe. 0: detected in each draw, when the reading settles.",
+              "shortage_min_liters": "A draw counts as a hot water shortage only if at least these litres came out below the comfort minimum (with an immersion outlet probe, after the purge of the pipe), or if the energy below was missing. Without an outlet probe: only draws of at least these litres can be a shortage.",
+              "shortage_min_wh": "With an outlet probe, a shortage of fewer litres still counts when the water that came out below the comfort minimum lacked at least this energy to reach the shower temperature."
             }
           }
         }
@@ -361,6 +375,13 @@
         "switch": "On/off plug or relay",
         "none": "None (watch only)"
       }
+    },
+    "notify_events": {
+      "options": {
+        "plan_at_risk": "Plan at risk",
+        "guardian": "Guardian activated",
+        "shortage": "Confirmed hot water shortage"
+      }
     }
   },
   "entity": {
@@ -397,6 +418,21 @@
           },
           "useful_floor_temperature": {
             "name": "Useful down to"
+          },
+          "usable_factor_now": {
+            "name": "Usable factor now"
+          },
+          "hot_liters": {
+            "name": "Litres of hot water as stored (before mixing with cold)"
+          },
+          "top_temperature": {
+            "name": "Top temperature"
+          },
+          "shortage_margin_liters": {
+            "name": "Margin after shortages"
+          },
+          "shortage_margin_temperature": {
+            "name": "Temperature margin after shortages"
           }
         }
       },
@@ -646,6 +682,24 @@
           },
           "reconciled": {
             "name": "Corrected by the energy balance"
+          },
+          "estimated": {
+            "name": "Estimated"
+          },
+          "liters": {
+            "name": "Litres"
+          },
+          "energy_measured_kwh": {
+            "name": "Energy measured at the outlet"
+          },
+          "outlet_stable_temperature": {
+            "name": "Outlet temperature after the purge"
+          },
+          "purge_liters": {
+            "name": "Litres purged from the pipe"
+          },
+          "inlet_temperature": {
+            "name": "Inlet temperature in the draw"
           }
         }
       },
@@ -715,6 +769,29 @@
               "no_temperature": "Temperature not known",
               "above_cutoff": "Above the cut-off temperature"
             }
+          }
+        }
+      },
+      "model_accuracy": {
+        "name": "Model accuracy",
+        "state_attributes": {
+          "error_percent": {
+            "name": "Error (% of the prediction)"
+          },
+          "bias_liters": {
+            "name": "Bias (positive: the model promised more)"
+          },
+          "samples": {
+            "name": "Draws compared"
+          },
+          "probe_offset": {
+            "name": "Tank probe above the delivered water"
+          },
+          "purge_liters": {
+            "name": "Outlet pipe purge"
+          },
+          "discarded_shortages": {
+            "name": "Shortages discarded"
           }
         }
       },
@@ -809,6 +886,9 @@
           },
           "feasible": {
             "name": "Reachable"
+          },
+          "source": {
+            "name": "Source"
           }
         }
       },
@@ -1142,6 +1222,9 @@
       },
       "anti_legionella": {
         "name": "Anti-legionella cycle"
+      },
+      "guardian": {
+        "name": "Guardian"
       }
     },
     "binary_sensor": {
@@ -1220,6 +1303,38 @@
           }
         }
       },
+      "guardian_active": {
+        "name": "Guardian active",
+        "state_attributes": {
+          "enabled": {
+            "name": "Enabled"
+          },
+          "appointment": {
+            "name": "Appointment"
+          },
+          "due": {
+            "name": "Appointment start"
+          },
+          "started": {
+            "name": "Started"
+          },
+          "available_liters": {
+            "name": "Useful litres at the start"
+          },
+          "needed_liters": {
+            "name": "Litres needed"
+          },
+          "ended": {
+            "name": "Ended"
+          },
+          "end_reason": {
+            "name": "End reason"
+          },
+          "end_liters": {
+            "name": "Useful litres at the end"
+          }
+        }
+      },
       "maintenance": {
         "name": "Maintenance in progress",
         "state_attributes": {
@@ -1268,6 +1383,9 @@
       },
       "reset_outlet_calibration": {
         "name": "Reset outlet probe calibration"
+      },
+      "reset_cutoff_calibration": {
+        "name": "Reset cut-off calibration"
       }
     }
   },
@@ -1447,6 +1565,16 @@
         "end": {
           "name": "End",
           "description": "When it was repaired (local time)."
+        }
+      }
+    },
+    "reset_cutoff_calibration": {
+      "name": "Reset cut-off calibration",
+      "description": "The tank probe was replaced: forgets the learned thermostat cut-off (its samples) and what was measured with that probe, such as its offset over the delivered water. The heat losses, the heater power, the usage profile, the usable factor and the mains water temperature are kept. The model stays uncertain until a heating reaches the thermostat cut-off again.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Water heater",
+          "description": "TankWise instance. All of them if empty."
         }
       }
     },

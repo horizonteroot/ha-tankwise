@@ -179,11 +179,25 @@ def capacity_changed(old: dict[str, Any], new: dict[str, Any]) -> bool:
 
 
 def urgency(
-    plan: Plan | None, risk_reasons: Iterable[str], priority: str
+    plan: Plan | None,
+    risk_reasons: Iterable[str],
+    priority: str,
+    guardian_until: datetime | None = None,
 ) -> dict[str, Any]:
-    """`critical` while the plan puts hot water at risk; `soon` while it needs sun."""
+    """`critical` while the plan puts hot water at risk; `soon` while it needs sun.
+
+    ``guardian_until``: the guardian heats for an appointment that starts
+    then (the litres measured do not cover it): hot water is at risk for
+    that appointment, whatever the plan says.
+    """
     reasons = list(risk_reasons)
     critical = next((r for r in reasons if r in CRITICAL_REASONS), None)
+    if critical is None and guardian_until is not None:
+        return {
+            "level": URGENCY_CRITICAL,
+            "reason": CRITICAL_REASONS[0],
+            "until": _iso(guardian_until),
+        }
     if critical is not None:
         risks = plan.risks() if plan is not None else []
         return {
@@ -229,11 +243,21 @@ def solar_value(plan: Plan | None, *, cutoff: float) -> dict[str, Any]:
     return {"hours": values}
 
 
-def grid_heating_plan(plan: Plan | None) -> dict[str, Any]:
-    """The periods the plan heats from the grid, with their mean power."""
-    if plan is None:
-        return {"slots": []}
+def grid_heating_plan(
+    plan: Plan | None,
+    guardian: tuple[datetime, datetime, float] | None = None,
+) -> dict[str, Any]:
+    """The periods the plan heats from the grid, with their mean power.
+
+    ``guardian``: the heating the guardian asked for (start, end, W), which
+    is grid heating too, though not in the plan.
+    """
     slots = []
+    if guardian is not None:
+        start, end, power = guardian
+        slots.append({"start": _iso(start), "end": _iso(end), "power_w": round(power)})
+    if plan is None:
+        return {"slots": slots}
     for run in plan.heatings():
         hours = (run.end - run.start).total_seconds() / 3600
         slots.append(

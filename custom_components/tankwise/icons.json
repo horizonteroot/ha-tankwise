@@ -121,6 +121,9 @@
       },
       "last_anti_legionella": {
         "default": "mdi:bacteria-outline"
+      },
+      "model_accuracy": {
+        "default": "mdi:target"
       }
     },
     "number": {
@@ -172,6 +175,12 @@
         "state": {
           "off": "mdi:bacteria"
         }
+      },
+      "guardian": {
+        "default": "mdi:shield-check",
+        "state": {
+          "off": "mdi:shield-off-outline"
+        }
       }
     },
     "binary_sensor": {
@@ -204,6 +213,12 @@
         "state": {
           "on": "mdi:wrench-cog"
         }
+      },
+      "guardian_active": {
+        "default": "mdi:shield-outline",
+        "state": {
+          "on": "mdi:shield-alert"
+        }
       }
     },
     "select": {
@@ -234,6 +249,9 @@
       },
       "reset_outlet_calibration": {
         "default": "mdi:thermometer-probe"
+      },
+      "reset_cutoff_calibration": {
+        "default": "mdi:thermometer-off"
       }
     }
   },
@@ -270,6 +288,9 @@
     },
     "reset_outlet_calibration": {
       "service": "mdi:thermometer-probe"
+    },
+    "reset_cutoff_calibration": {
+      "service": "mdi:thermometer-off"
     }
   }
 }

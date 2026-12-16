@@ -136,6 +136,7 @@ def build_plan_input(
     margin_liters: float = 0.0,
     mixing_tau_hours: float | None = None,
     rescue_margin_liters: float = 0.0,
+    usable_curve: Sequence[tuple[float, float]] = (),
 ) -> PlanInput | None:
     """Return the optimiser input, or None in ``off`` mode."""
     if mode is Mode.OFF:
@@ -198,4 +199,5 @@ def build_plan_input(
         else energy_from_liters(
             rescue_margin_liters, shower_temperature, mains_temperature
         ),
+        usable_curve=tuple(usable_curve) if stratified else (),
     )

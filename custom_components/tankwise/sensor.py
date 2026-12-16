@@ -88,6 +88,11 @@ def _last_draw_attributes(coordinator: TankWiseCoordinator) -> dict[str, Any]:
         "reconciled": event.reconciled is not None,
         "estimated": event.estimated,
         "liters": _round(event.liters, 1),
+        # Immersion outlet probe: measured after the purge of the pipe.
+        "energy_measured_kwh": _round(event.energy_measured_kwh, 3),
+        "outlet_stable_temperature": _round(event.outlet_stable_temperature, 1),
+        "purge_liters": _round(event.purge_liters, 1),
+        "inlet_temperature": _round(event.inlet_temperature, 1),
     }
 
 
@@ -538,6 +543,11 @@ SENSORS: tuple[TankWiseSensorDescription, ...] = (
                 else None
             ),
             "usable_factor": round(coordinator.data.tank.usable_factor, 3),
+            # The factor in force now (it depends on how hot the top is).
+            "usable_factor_now": _round(coordinator.data.tank.usable_factor_now, 3),
+            # The state is litres at the shower temperature (mixed with cold
+            # water); these are the litres of hot water as they leave the tank.
+            "hot_liters": _round(coordinator.data.tank.hot_liters, 1),
             # Stratified: useful down to the mains water (times k_use).
             "stratified": coordinator.data.tank.stratified,
             # Below it no water is useful (stratified: the layers above it).
@@ -755,6 +765,24 @@ SENSORS: tuple[TankWiseSensorDescription, ...] = (
         requires_tank=False,
     ),
     TankWiseSensorDescription(
+        key="model_accuracy",
+        translation_key="model_accuracy",
+        native_unit_of_measurement=UnitOfVolume.LITERS,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda data: data.tank.accuracy_error_liters,
+        attributes_fn=lambda coordinator: {
+            "error_percent": _round(coordinator.data.tank.accuracy_error_percent, 1),
+            "bias_liters": _round(coordinator.data.tank.accuracy_bias_liters, 1),
+            "samples": coordinator.data.tank.accuracy_samples,
+            "probe_offset": round(coordinator.data.tank.probe_offset, 1),
+            "purge_liters": _round(coordinator.data.tank.purge_liters, 1),
+            "discarded_shortages": coordinator.data.tank.discarded_shortages,
+        },
+        requires_tank=False,
+    ),
+    TankWiseSensorDescription(
         key="capacity_factor",
         translation_key="capacity_factor",
         entity_registry_enabled_default=False,
@@ -907,7 +935,7 @@ class TargetTemperatureSensor(TankWiseEntity, SensorEntity):
         return current_target(
             now,
             plan=coordinator.data.plan,
-            cutoff_temperature=coordinator.data.tank.cutoff_temperature,
+            cutoff_temperature=coordinator.data.tank.full,
             max_temperature=coordinator.settings[SETTING_MAX_TEMPERATURE],
             boost_target=boost.target if boost else None,
             boost_end=controller.expected_boost_end(now) if boost else None,
@@ -1113,6 +1141,16 @@ class SuggestedLitersSensor(AppointmentEntity, SensorEntity):
         }
 
 
+def _plan_block(plan: Any, appointment_id: str) -> Any:
+    """The next block of an appointment in the plan (None: not in it)."""
+    if plan is None:
+        return None
+    return next(
+        (block for block in plan.blocks if block.id.split("@", 1)[0] == appointment_id),
+        None,
+    )
+
+
 class RequiredTemperatureSensor(AppointmentEntity, SensorEntity):
     """Tank temperature needed when the appointment block starts."""
 
@@ -1124,7 +1162,16 @@ class RequiredTemperatureSensor(AppointmentEntity, SensorEntity):
 
     @property
     def native_value(self) -> float | None:
-        """Return the temperature that gives the litres of the block."""
+        """Return the temperature that gives the litres of the block.
+
+        The one of the plan's block when there is a plan (it knows the
+        layers, the top and the margin after shortages): the same value the
+        predicted temperature sensor shows as ``required_temperature``.
+        Without a plan, the estimate from the litres alone.
+        """
+        block = _plan_block(self.coordinator.data.plan, self._appointment_id)
+        if block is not None:
+            return block.required_temperature
         requirement = self.coordinator.data.appointment_requirements.get(
             self._appointment_id
         )
@@ -1141,10 +1188,11 @@ class RequiredTemperatureSensor(AppointmentEntity, SensorEntity):
         return {
             "liters": round(requirement.liters, 1),
             "liters_source": requirement.source,
-            "cutoff_temperature": round(
-                self.coordinator.data.tank.cutoff_temperature, 1
-            ),
+            "cutoff_temperature": round(self.coordinator.data.tank.full, 1),
             "feasible": requirement.feasible,
+            "source": "plan"
+            if _plan_block(self.coordinator.data.plan, self._appointment_id)
+            else "estimate",
         }
 
 
@@ -1158,17 +1206,7 @@ class PredictedTemperatureSensor(AppointmentEntity, SensorEntity):
     _attr_suggested_display_precision = 1
 
     def _block(self) -> Any:
-        plan = self.coordinator.data.plan
-        if plan is None:
-            return None
-        return next(
-            (
-                block
-                for block in plan.blocks
-                if block.id.split("@", 1)[0] == self._appointment_id
-            ),
-            None,
-        )
+        return _plan_block(self.coordinator.data.plan, self._appointment_id)
 
     @property
     def native_value(self) -> float | None:

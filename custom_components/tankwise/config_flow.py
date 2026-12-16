@@ -30,6 +30,7 @@ from homeassistant.const import (
     ATTR_UNIT_OF_MEASUREMENT,
     CONF_NAME,
     PERCENTAGE,
+    UnitOfEnergy,
     UnitOfPower,
     UnitOfTemperature,
     UnitOfTime,
@@ -82,6 +83,7 @@ from .const import (
     CONF_EXPORT_POWER_SENSOR,
     CONF_GRID_EXPORT_SENSOR,
     CONF_GRID_IMPORT_SENSOR,
+    CONF_GUARDIAN_MINUTES,
     CONF_HEATER_SWITCH,
     CONF_HOT_WATER_FLOW_SENSOR,
     CONF_HOT_WATER_VOLUME_SENSOR,
@@ -94,7 +96,11 @@ from .const import (
     CONF_MAINTENANCE_MARGIN,
     CONF_MANUAL_MODE_SWITCH,
     CONF_MASTER_ENTITY,
+    CONF_NOTIFY_EVENTS,
+    CONF_NOTIFY_RISK_DEBOUNCE,
+    CONF_NOTIFY_TARGETS,
     CONF_OCCUPANCY_ENTITY,
+    CONF_OUTLET_PURGE_LITERS,
     CONF_OUTLET_TEMPERATURE_SENSOR,
     CONF_POWER_SENSOR,
     CONF_PRICE_SENSOR,
@@ -115,6 +121,8 @@ from .const import (
     CONF_RESERVED_SURPLUS_ENTITY,
     CONF_SAFETY_AUTOMATIONS,
     CONF_SAFETY_CUT_ENTITY,
+    CONF_SHORTAGE_MIN_LITERS,
+    CONF_SHORTAGE_MIN_WH,
     CONF_SOLAR_FORECAST_ENTRIES,
     CONF_TEMPERATURE_SENSOR,
     CONF_USABLE_FACTOR_DEFAULT,
@@ -132,6 +140,7 @@ from .const import (
     DEFAULT_PARAMETERS,
     DOMAIN,
     INTEGER_PARAMETERS,
+    NOTICES,
     OPTIONAL_INPUT_KEYS,
     PROBE_POSITIONS,
     REGULATOR_INPUT_KEYS,
@@ -174,6 +183,11 @@ MAINTENANCE_DOMAINS = [
     SWITCH_DOMAIN,
 ]
 STATE_DOMAINS = [INPUT_BOOLEAN_DOMAIN, SWITCH_DOMAIN, BINARY_SENSOR_DOMAIN]
+
+# Notification targets: notify entities, and notify actions other than the
+# ones that act on those entities.
+NOTIFY_DOMAIN = "notify"
+NOTIFY_ENTITY_ACTIONS = ("send_message",)
 
 ERROR_ENTITY_NOT_FOUND = "entity_not_found"
 ERROR_INVALID_UNIT = "invalid_unit"
@@ -379,6 +393,21 @@ PARAMETERS_SCHEMA = vol.Schema(
         vol.Optional(CONF_SAFETY_AUTOMATIONS): EntitySelector(
             EntitySelectorConfig(domain="automation", multiple=True)
         ),
+        vol.Required(CONF_GUARDIAN_MINUTES): _number_selector(
+            0, 180, 5, UnitOfTime.MINUTES
+        ),
+        vol.Optional(CONF_NOTIFY_EVENTS): SelectSelector(
+            SelectSelectorConfig(
+                options=list(NOTICES),
+                translation_key=CONF_NOTIFY_EVENTS,
+                multiple=True,
+                mode=SelectSelectorMode.LIST,
+            )
+        ),
+        # The notification targets go here (see _parameters_schema).
+        vol.Required(CONF_NOTIFY_RISK_DEBOUNCE): _number_selector(
+            0, 120, 1, UnitOfTime.MINUTES
+        ),
         vol.Required(SECTION_ADVANCED): section(
             vol.Schema(
                 {
@@ -436,6 +465,15 @@ PARAMETERS_SCHEMA = vol.Schema(
                         NumberSelectorConfig(
                             min=0.5, max=1.0, step=0.01, mode=NumberSelectorMode.BOX
                         )
+                    ),
+                    vol.Required(CONF_OUTLET_PURGE_LITERS): _number_selector(
+                        0, 10, 0.1, UnitOfVolume.LITERS
+                    ),
+                    vol.Required(CONF_SHORTAGE_MIN_LITERS): _number_selector(
+                        0, 20, 0.5, UnitOfVolume.LITERS
+                    ),
+                    vol.Required(CONF_SHORTAGE_MIN_WH): _number_selector(
+                        0, 500, 10, UnitOfEnergy.WATT_HOUR
                     ),
                 }
             ),
@@ -665,6 +703,40 @@ def _clean_optional_inputs(user_input: dict[str, Any]) -> dict[str, Any]:
     return cleaned
 
 
+def _notify_targets(hass: HomeAssistant) -> list[str]:
+    """Return the notify entities and the notify actions of this system."""
+    entities = sorted(hass.states.async_entity_ids(NOTIFY_DOMAIN))
+    actions = sorted(
+        f"{NOTIFY_DOMAIN}.{name}"
+        for name in hass.services.async_services_for_domain(NOTIFY_DOMAIN)
+        if name not in NOTIFY_ENTITY_ACTIONS
+    )
+    return [*entities, *(action for action in actions if action not in entities)]
+
+
+def _parameters_schema(hass: HomeAssistant, chosen: list[str]) -> vol.Schema:
+    """Return the parameters form, with the notification targets on offer.
+
+    The targets are the notify entities and notify actions that exist now,
+    plus the ones already chosen; any other can be typed.
+    """
+    targets = _notify_targets(hass)
+    targets += [target for target in chosen if target not in targets]
+    fields: dict[Any, Any] = {}
+    for key, value in PARAMETERS_SCHEMA.schema.items():
+        if key == CONF_NOTIFY_RISK_DEBOUNCE:
+            fields[vol.Optional(CONF_NOTIFY_TARGETS)] = SelectSelector(
+                SelectSelectorConfig(
+                    options=targets,
+                    multiple=True,
+                    custom_value=True,
+                    mode=SelectSelectorMode.DROPDOWN,
+                )
+            )
+        fields[key] = value
+    return vol.Schema(fields)
+
+
 def _clean_parameters(user_input: dict[str, Any]) -> dict[str, Any]:
     """Normalise parameter types coming from number selectors."""
     parameters = dict(user_input)
@@ -852,22 +924,23 @@ class TankWiseOptionsFlow(OptionsFlowWithReload):
             flat[CONF_SAFETY_AUTOMATIONS] = list(safety)
             # A cleared entity is missing too: store that there is none.
             flat[CONF_SAFETY_CUT_ENTITY] = flat.get(CONF_SAFETY_CUT_ENTITY) or None
+            for key in (CONF_NOTIFY_EVENTS, CONF_NOTIFY_TARGETS):
+                flat[key] = [str(item).strip() for item in flat.get(key) or []]
             return self._save(**_clean_parameters(flat))
 
         current = {**DEFAULT_PARAMETERS, **self.config_entry.options}
+        schema = _parameters_schema(
+            self.hass, list(current.get(CONF_NOTIFY_TARGETS) or [])
+        )
         suggested = {
-            key: value
-            for key, value in current.items()
-            if key in PARAMETERS_SCHEMA.schema
+            key: value for key, value in current.items() if key in schema.schema
         }
         suggested[SECTION_ADVANCED] = {
             key: current[key] for key in ADVANCED_PARAMETERS if current[key] is not None
         }
         return self.async_show_form(
             step_id="parameters",
-            data_schema=self.add_suggested_values_to_schema(
-                PARAMETERS_SCHEMA, suggested
-            ),
+            data_schema=self.add_suggested_values_to_schema(schema, suggested),
         )
 
     async def async_step_inputs(

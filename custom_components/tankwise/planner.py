@@ -375,8 +375,10 @@ class Planner:
             if tank.stratified
             else tank.useful_floor_temperature,
             shower_temperature=params.shower_temperature,
+            # The mean of a full tank: the cut-off, less what a probe in the
+            # sheath reads above the water.
             max_temperature=min(
-                tank.cutoff_temperature,
+                tank.full,
                 coordinator.settings[SETTING_MAX_TEMPERATURE],
             ),
             heater_power_w=tank.heater_power_w,
@@ -407,6 +409,7 @@ class Planner:
             ),
             margin_liters=tank.margin_liters,
             mixing_tau_hours=tank.mixing_tau_hours,
+            usable_curve=tank.usable_curve,
         )
         if data is None:
             self.plan = None
@@ -608,6 +611,8 @@ class Planner:
             # Deadline already past: as soon as possible (in an hour).
             moment = start + timedelta(hours=1)
         index = int((moment - start) / SLOT)
+        # The cycle is followed on the probe; the plan works with the water.
+        target -= tank.probe_offset
         return (index, target) if 0 <= index < data.slots else None
 
     def _account_real(

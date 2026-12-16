@@ -270,7 +270,7 @@ def run_bench(
                 ambient_temperature=params.ambient_temperature,
                 comfort_temperature=COMFORT,
                 shower_temperature=SHOWER,
-                max_temperature=tank_state.cutoff_temperature,
+                max_temperature=tank_state.full,
                 heater_power_w=tank_state.heater_power_w,
                 capacity_factor=tank_state.capacity_factor,
                 usable_factor=tank_state.usable_factor,
@@ -293,7 +293,7 @@ def run_bench(
         slot = plan.slots[0] if plan is not None else None
         result = day_result(moment)
         energy = state["energy"]
-        e_max = capacity * (tank_state.cutoff_temperature - params.mains_temperature)
+        e_max = capacity * (tank_state.full - params.mains_temperature)
         room = max(0.0, e_max - energy)
 
         grid = min(room, slot.grid_kwh / 15) if slot else 0.0

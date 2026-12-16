@@ -42,6 +42,19 @@ async def test_diagnostics(hass: HomeAssistant, mock_entry: MockConfigEntry) -> 
     }
     assert diagnostics["appointments"] == []
     assert diagnostics["reconciliations"] == []
+    # 0.23: the guardian and what the immersion outlet probe measures.
+    assert diagnostics["controller"]["guardian"] == {
+        "enabled": True,
+        "active": None,
+        "last": None,
+    }
+    learned = diagnostics["learned"]
+    assert learned["probe_offset"] == 0.0
+    assert learned["full_temperature"] == learned["cutoff_temperature"]
+    assert learned["discarded_shortages"] == []
+    assert learned["accuracy"] is None
+    assert learned["last_draw_reconciliation"] is None
+    assert "tank_probe_offset" not in learned["outlet_calibration"]
 
 
 def _keys(data: dict, prefix: str = "") -> set[str]:

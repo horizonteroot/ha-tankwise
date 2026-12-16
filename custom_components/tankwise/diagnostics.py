@@ -137,7 +137,29 @@ def _controller(coordinator: Any) -> dict[str, Any]:
         "heater_open": controller.heater_open,
         "safety_cut_entity": controller.safety_cut_entity,
         "safety_cut": controller.safety_cut(),
+        # The guardian of the appointments: its switch, the intervention in
+        # progress and the last one.
+        "guardian": {
+            "enabled": controller.guardian_enabled,
+            **controller.guardian.as_dict(),
+        },
     }
+
+
+def _outlet_calibration(coordinator: Any) -> dict[str, Any]:
+    """Report of the outlet probe; its samples against a probe in the sheath.
+
+    With an immersion outlet probe and the tank probe in the thermostat's
+    sheath, the samples do not stray from a gain of 1.0 because the outlet
+    probe reads wrong: they measure how much the tank probe reads above the
+    water delivered (``tank_probe_offset``).
+    """
+    calibration = coordinator.model.outlet_calibration
+    report = calibration.report()
+    if calibration.immersion and not coordinator.tank_params.probe_at_top:
+        report["immersion_mismatch"] = False
+        report["tank_probe_offset"] = round(coordinator.data.tank.probe_offset, 2)
+    return report
 
 
 def _compensation(coordinator: Any) -> dict[str, Any] | None:
@@ -236,7 +258,21 @@ async def async_get_config_entry_diagnostics(
             if tank.top_temperature is None
             else round(tank.top_temperature, 2),
             # Gain of the outlet probe against full tanks after cut-offs.
-            "outlet_calibration": coordinator.model.outlet_calibration.report(),
+            "outlet_calibration": _outlet_calibration(coordinator),
+            # 0.23: the mean of a full tank (the cut-off less the offset of
+            # the tank probe), k_use by temperature of the top, what the
+            # immersion outlet probe measured in the draws (purge of the
+            # pipe, shortages discarded and why, predicted against measured
+            # useful litres) and the last reconciliation with a draw.
+            "full_temperature": round(tank.full, 2),
+            "probe_offset": round(tank.probe_offset, 2),
+            "usable_factor_now": tank.usable_factor_now,
+            "usable_curve": [list(point) for point in tank.usable_curve],
+            "purge_liters": tank.purge_liters,
+            "discarded_shortages": coordinator.model.discarded_shortages,
+            "accuracy": coordinator.model.accuracy(),
+            "accuracy_samples": coordinator.model.accuracy_samples,
+            "last_draw_reconciliation": coordinator.model.last_draw_reconciliation,
         },
         "bootstrap": coordinator.bootstrap.as_dict(),
         "model": model,
