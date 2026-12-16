@@ -104,6 +104,13 @@ CONF_OUTLET_TEMPERATURE_SENSOR: Final = "outlet_temperature_sensor"
 # Cold water temperature sensor (cistern or inlet pipe): replaces the table.
 CONF_MAINS_TEMPERATURE_SENSOR: Final = "mains_temperature_sensor"
 CONF_MAINS_SENSOR_PLACEMENT: Final = "mains_sensor_placement"
+# Sensor on the inlet pipe: litres a draw needs to purge the pipe before its
+# reading counts, and days the last valid draw is kept before the regional
+# table is used again.
+CONF_INLET_MIN_DRAW_VOLUME: Final = "inlet_min_draw_volume"
+DEFAULT_INLET_MIN_DRAW_VOLUME: Final = 5.0  # L
+CONF_INLET_MAX_AGE: Final = "inlet_max_age"
+DEFAULT_INLET_MAX_AGE: Final = 7  # days
 # Maintenance window: while this entity is on (a firmware update script, a
 # helper...) and for the margin after, readings are not learned from.
 CONF_MAINTENANCE_ENTITY: Final = "maintenance_entity"
@@ -133,6 +140,8 @@ OPTIONAL_INPUT_KEYS: Final = (
     CONF_OUTLET_TEMPERATURE_SENSOR,
     CONF_MAINS_TEMPERATURE_SENSOR,
     CONF_MAINS_SENSOR_PLACEMENT,
+    CONF_INLET_MIN_DRAW_VOLUME,
+    CONF_INLET_MAX_AGE,
     CONF_MAINTENANCE_ENTITY,
     CONF_MAINTENANCE_MARGIN,
 )

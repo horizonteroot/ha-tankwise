@@ -23,9 +23,11 @@ from pytest_homeassistant_custom_component.common import (
 from custom_components.tankwise.const import (
     CONF_APPOINTMENTS,
     CONF_ENERGY_SENSOR,
+    CONF_HOT_WATER_FLOW_SENSOR,
     CONF_HOT_WATER_VOLUME_SENSOR,
     CONF_MAINS_SENSOR_PLACEMENT,
     CONF_MAINS_TEMPERATURE_SENSOR,
+    CONF_MAINTENANCE_ENTITY,
     CONF_OCCUPANCY_ENTITY,
     CONF_OUTLET_TEMPERATURE_SENSOR,
     CONF_WORKDAY_ENTITY,
@@ -636,7 +638,126 @@ async def test_cold_water_sensor_replaces_the_table(
     # Kept across a restart.
     await hass.config_entries.async_reload(mock_entry.entry_id)
     await hass.async_block_till_done()
-    assert mock_entry.runtime_data.mains_sensor.temperature == pytest.approx(16.5)
+    assert mock_entry.runtime_data.mains_sensor.temperature_at(
+        dt_util.utcnow()
+    ) == pytest.approx(16.5)
+
+
+INLET = "sensor.cold_water_inlet_temperature"
+FLOW = "sensor.hot_water_meter_flow"
+
+
+async def _tap(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    seconds: int,
+    mains: float,
+    *,
+    meter_from: float,
+) -> float:
+    """Open a hot tap at 9 L/min for ``seconds``; return the meter after it.
+
+    The inlet pipe starts at 21 °C and falls towards the mains water; every
+    5 s the meter, its flow rate and the inlet sensor report.
+    """
+    temperature = {"unit_of_measurement": "°C", "device_class": "temperature"}
+    litres = meter_from
+    for elapsed in range(0, seconds, 5):
+        reading = mains + (21.0 - mains) * 0.5 ** (elapsed / 10)
+        hass.states.async_set(METER, f"{litres:.2f}", {"unit_of_measurement": "L"})
+        hass.states.async_set(FLOW, "9.0", {"unit_of_measurement": "L/min"})
+        hass.states.async_set(INLET, f"{reading:.1f}", temperature)
+        freezer.tick(timedelta(seconds=5))
+        litres += 0.75
+    hass.states.async_set(METER, f"{litres:.2f}", {"unit_of_measurement": "L"})
+    hass.states.async_set(FLOW, "0.0", {"unit_of_measurement": "L/min"})
+    # The pipe warms up again at rest.
+    hass.states.async_set(INLET, "19.5", temperature)
+    await hass.async_block_till_done()
+    return litres
+
+
+async def test_inlet_pipe_sensor_is_read_only_during_long_draws(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """At rest and in short draws the table stays; a long draw gives the mains."""
+    freezer.move_to(NOW)
+    hass.states.async_set(METER, "1000.00", {"unit_of_measurement": "L"})
+    hass.states.async_set(FLOW, "0.0", {"unit_of_measurement": "L/min"})
+    hass.states.async_set(
+        INLET, "21.0", {"unit_of_measurement": "°C", "device_class": "temperature"}
+    )
+    await _setup(
+        hass,
+        mock_entry,
+        options={
+            CONF_HOT_WATER_VOLUME_SENSOR: METER,
+            CONF_HOT_WATER_FLOW_SENSOR: FLOW,
+            CONF_MAINS_TEMPERATURE_SENSOR: INLET,
+            CONF_MAINS_SENSOR_PLACEMENT: "pipe",
+        },
+    )
+    coordinator = mock_entry.runtime_data
+    table = coordinator.tank_params.mains_temperature
+
+    async def _mains() -> tuple[float, str]:
+        freezer.tick(UPDATE_INTERVAL)
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+        state = hass.states.get("sensor.tankwise_mains_water_temperature")
+        return float(state.state), state.attributes["source"]
+
+    # At rest: the pipe is at 21 °C, the table says otherwise and stays.
+    assert await _mains() == (pytest.approx(table, abs=0.05), "table")
+    # 25 s of tap (under 4 L): the pipe is not purged, the draw is discarded.
+    litres = await _tap(hass, freezer, 25, 13.0, meter_from=1000.0)
+    assert coordinator.mains_sensor.draws == ()
+    assert await _mains() == (pytest.approx(table, abs=0.05), "table")
+    # A shower: three minutes, the reading settles at the mains' 13 °C.
+    litres = await _tap(hass, freezer, 180, 13.0, meter_from=litres)
+    [(_end, value)] = coordinator.mains_sensor.draws
+    assert value == pytest.approx(13.0, abs=0.1)
+    assert await _mains() == (pytest.approx(13.0, abs=0.1), "sensor")
+    assert coordinator.tank_params.mains_temperature == pytest.approx(13.0, abs=0.1)
+    # A second one at 15 °C moves it half the way only.
+    await _tap(hass, freezer, 180, 15.0, meter_from=litres)
+    assert await _mains() == (pytest.approx(14.0, abs=0.1), "sensor")
+    # Kept across a restart.
+    await hass.config_entries.async_reload(mock_entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = mock_entry.runtime_data
+    assert len(coordinator.mains_sensor.draws) == 2
+    assert coordinator.tank_params.mains_temperature == pytest.approx(14.0, abs=0.1)
+    # Eight days without a valid draw: back to the table of the region.
+    freezer.tick(timedelta(days=8))
+    mains, source = coordinator.mains_water_temperature_at(dt_util.utcnow())
+    assert source == "table"
+    assert mains != pytest.approx(14.0, abs=0.1)
+
+
+async def test_inlet_pipe_sensor_learns_nothing_during_maintenance(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    freezer.move_to(NOW)
+    maintenance = "input_boolean.heater_maintenance"
+    hass.states.async_set(maintenance, "on")
+    hass.states.async_set(FLOW, "0.0", {"unit_of_measurement": "L/min"})
+    await _setup(
+        hass,
+        mock_entry,
+        options={
+            CONF_HOT_WATER_FLOW_SENSOR: FLOW,
+            CONF_MAINS_TEMPERATURE_SENSOR: INLET,
+            CONF_MAINS_SENSOR_PLACEMENT: "pipe",
+            CONF_MAINTENANCE_ENTITY: maintenance,
+        },
+    )
+    await _tap(hass, freezer, 180, 13.0, meter_from=0.0)
+    assert mock_entry.runtime_data.mains_sensor.draws == ()
 
 
 async def test_shortage_events_and_insufficient_capacity(

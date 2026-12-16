@@ -55,8 +55,10 @@
           "hot_water_volume_sensor": "Caudalímetro de agua caliente (volumen)",
           "hot_water_flow_sensor": "Caudal de agua caliente",
           "outlet_temperature_sensor": "Temperatura de salida del agua caliente",
-          "mains_temperature_sensor": "Temperatura del agua fría",
-          "mains_sensor_placement": "Ubicación de la sonda de agua fría"
+          "mains_temperature_sensor": "Sensor de temperatura de entrada de agua fría",
+          "mains_sensor_placement": "Ubicación de la sonda de agua fría",
+          "inlet_min_draw_volume": "Tubo de entrada: volumen mínimo de la extracción",
+          "inlet_max_age": "Tubo de entrada: días de validez de una extracción"
         },
         "data_description": {
           "energy_sensor": "Recomendada. Energía acumulada del termo (total o total creciente). Sin ella se integra la potencia.",
@@ -77,10 +79,12 @@
           "regulator_uptime_sensor": "Tiempo encendido del regulador (s). Si baja, se ha reiniciado: una caída de potencia cerca de un reinicio no es un corte del termostato.",
           "regulator_restart_reason_sensor": "Motivo del último reinicio del regulador. Si cambia, se ha reiniciado.",
           "hot_water_volume_sensor": "Volumen acumulado de agua caliente que sale del termo (L o m³), de un caudalímetro a su salida. Con él, las extracciones se miden en litros en vez de estimarse con la sonda.",
-          "hot_water_flow_sensor": "Opcional. Caudal del mismo caudalímetro (p. ej. L/min): mientras es mayor que cero, la extracción sigue.",
+          "hot_water_flow_sensor": "Opcional. Caudal del mismo caudalímetro (p. ej. L/min): mientras es mayor que cero, la extracción sigue. Lo necesita una sonda de agua fría en el tubo de entrada.",
           "outlet_temperature_sensor": "Opcional, con el contador de agua caliente. Sonda en el tubo de agua caliente a la salida del termo (p. ej. una DS18B20 leída cada 5 s): la energía de cada litro es litros × (salida − red), sin el agua parada en el tubo al empezar una extracción; k_use se aprende con los litros extraídos hasta que la salida baja de la temperatura de ducha; una falta es la salida por debajo de la temperatura de confort mientras corre el agua.",
-          "mains_temperature_sensor": "Opcional. Temperatura del agua fría (aljibe o tubería de entrada): sustituye a la tabla por zonas. El número de temperatura de red, si se fija a mano, sigue mandando.",
-          "mains_sensor_placement": "En el aljibe: una media lenta de sus lecturas. En la tubería: solo sus lecturas mientras se extrae agua caliente (en reposo la tubería toma la temperatura de la habitación), y una media muy lenta de todas hasta la primera extracción."
+          "mains_temperature_sensor": "Opcional. Temperatura del agua fría, de una sonda en el aljibe o en el tubo de entrada de agua fría del termo: sustituye a la tabla por zonas. En el tubo solo se usa durante las extracciones de agua caliente. El número de temperatura de red, si se fija a mano, sigue mandando.",
+          "mains_sensor_placement": "En el aljibe: una media lenta de sus lecturas. En el tubo de entrada: en reposo el tubo toma la temperatura del cuarto, así que la sonda solo se lee mientras se extrae agua caliente (necesita el caudal de agua caliente). Una extracción vale cuando ha purgado el tubo (el volumen mínimo de abajo) y la lectura es estable (menos de 0,2 °C en 30 s); si el grifo se cierra antes, se descarta. La temperatura de red es la media de las últimas extracciones válidas.",
+          "inlet_min_draw_volume": "Sonda en el tubo de entrada: litros que debe tener una extracción para que su lectura cuente como agua de red. Las más cortas no purgan el tubo y se descartan.",
+          "inlet_max_age": "Sonda en el tubo de entrada: si en estos días no hay ninguna extracción válida, se vuelve a la tabla por zonas."
         }
       },
       "reconfigure": {
@@ -108,7 +112,8 @@
       "invalid_state_class": "El sensor de energía debe tener la clase de estado 'total' o 'total_increasing'.",
       "not_numeric": "El estado de la entidad no es un número.",
       "required_for_regulator": "Un regulador necesita esta entidad.",
-      "required_for_switch": "Selecciona el enchufe o relé."
+      "required_for_switch": "Selecciona el enchufe o relé.",
+      "required_for_pipe": "Una sonda de agua fría en el tubo de entrada necesita el caudal de agua caliente: solo se lee durante las extracciones."
     },
     "abort": {
       "already_configured": "Este termo ya está configurado.",
@@ -206,8 +211,10 @@
           "hot_water_volume_sensor": "Caudalímetro de agua caliente (volumen)",
           "hot_water_flow_sensor": "Caudal de agua caliente",
           "outlet_temperature_sensor": "Temperatura de salida del agua caliente",
-          "mains_temperature_sensor": "Temperatura del agua fría",
+          "mains_temperature_sensor": "Sensor de temperatura de entrada de agua fría",
           "mains_sensor_placement": "Ubicación de la sonda de agua fría",
+          "inlet_min_draw_volume": "Tubo de entrada: volumen mínimo de la extracción",
+          "inlet_max_age": "Tubo de entrada: días de validez de una extracción",
           "maintenance_entity": "Entidad de mantenimiento",
           "maintenance_margin": "Margen tras mantenimiento"
         },
@@ -225,10 +232,12 @@
           "regulator_uptime_sensor": "Tiempo encendido del regulador (s). Si baja, se ha reiniciado: una caída de potencia cerca de un reinicio no es un corte del termostato.",
           "regulator_restart_reason_sensor": "Motivo del último reinicio del regulador. Si cambia, se ha reiniciado.",
           "hot_water_volume_sensor": "Volumen acumulado de agua caliente que sale del termo (L o m³), de un caudalímetro a su salida. Con él, las extracciones se miden en litros en vez de estimarse con la sonda.",
-          "hot_water_flow_sensor": "Opcional. Caudal del mismo caudalímetro (p. ej. L/min): mientras es mayor que cero, la extracción sigue.",
+          "hot_water_flow_sensor": "Opcional. Caudal del mismo caudalímetro (p. ej. L/min): mientras es mayor que cero, la extracción sigue. Lo necesita una sonda de agua fría en el tubo de entrada.",
           "outlet_temperature_sensor": "Opcional, con el contador de agua caliente. Sonda en el tubo de agua caliente a la salida del termo (p. ej. una DS18B20 leída cada 5 s): la energía de cada litro es litros × (salida − red), sin el agua parada en el tubo al empezar una extracción; k_use se aprende con los litros extraídos hasta que la salida baja de la temperatura de ducha; una falta es la salida por debajo de la temperatura de confort mientras corre el agua.",
-          "mains_temperature_sensor": "Opcional. Temperatura del agua fría (aljibe o tubería de entrada): sustituye a la tabla por zonas. El número de temperatura de red, si se fija a mano, sigue mandando.",
-          "mains_sensor_placement": "En el aljibe: una media lenta de sus lecturas. En la tubería: solo sus lecturas mientras se extrae agua caliente (en reposo la tubería toma la temperatura de la habitación), y una media muy lenta de todas hasta la primera extracción.",
+          "mains_temperature_sensor": "Opcional. Temperatura del agua fría, de una sonda en el aljibe o en el tubo de entrada de agua fría del termo: sustituye a la tabla por zonas. En el tubo solo se usa durante las extracciones de agua caliente. El número de temperatura de red, si se fija a mano, sigue mandando.",
+          "mains_sensor_placement": "En el aljibe: una media lenta de sus lecturas. En el tubo de entrada: en reposo el tubo toma la temperatura del cuarto, así que la sonda solo se lee mientras se extrae agua caliente (necesita el caudal de agua caliente). Una extracción vale cuando ha purgado el tubo (el volumen mínimo de abajo) y la lectura es estable (menos de 0,2 °C en 30 s); si el grifo se cierra antes, se descarta. La temperatura de red es la media de las últimas extracciones válidas.",
+          "inlet_min_draw_volume": "Sonda en el tubo de entrada: litros que debe tener una extracción para que su lectura cuente como agua de red. Las más cortas no purgan el tubo y se descartan.",
+          "inlet_max_age": "Sonda en el tubo de entrada: si en estos días no hay ninguna extracción válida, se vuelve a la tabla por zonas.",
           "maintenance_entity": "Script, input boolean, sensor binario o interruptor encendido durante el mantenimiento, por ejemplo el script que actualiza los dispositivos ESPHome (un script está encendido mientras se ejecuta). Mientras está encendida, y durante el margen posterior, TankWise mantiene su plan y sus seguridades pero no aprende nada (potencia, pérdidas, factor de capacidad, estratificación, cortes, demanda) ni cuenta nada contra el plan. Sin ella, un dispositivo de las entradas que se reinicia o deja de estar disponible menos de 15 minutos abre la misma ventana.",
           "maintenance_margin": "Minutos que dura la ventana de mantenimiento después de que la entidad se apague, o de que un dispositivo vuelva o se reinicie: los dispositivos se reinician tras su actualización."
         }
@@ -291,7 +300,8 @@
       "no_days": "Elige al menos un día.",
       "no_name": "Escribe un nombre.",
       "required_for_switch": "Selecciona el enchufe o relé.",
-      "regulator_inputs_missing": "Un regulador necesita su modo manual y el interruptor de alimentación del termo: elige antes Reconfigurar en la entrada de TankWise y selecciónalos."
+      "regulator_inputs_missing": "Un regulador necesita su modo manual y el interruptor de alimentación del termo: elige antes Reconfigurar en la entrada de TankWise y selecciónalos.",
+      "required_for_pipe": "Una sonda de agua fría en el tubo de entrada necesita el caudal de agua caliente: solo se lee durante las extracciones."
     },
     "abort": {
       "too_many_appointments": "Ya hay seis citas, el máximo."
@@ -342,7 +352,7 @@
     "mains_sensor_placement": {
       "options": {
         "cistern": "En el aljibe",
-        "pipe": "En la tubería de entrada"
+        "pipe": "En el tubo de entrada"
       }
     },
     "actuator_type": {

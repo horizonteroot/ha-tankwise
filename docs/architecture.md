@@ -673,6 +673,39 @@ stores the former default (the Balearic Islands table) in entries that never
 stored a region, so no installation changes its mains water temperature. At
 runtime an entry without a region would use the generic mainland table.
 
+## Measured mains water temperature
+
+`model/water.py` (`MainsSensor`). The order is: the number entity when set by
+hand, the cold water sensor when it has a value, the regional table.
+
+- **Cistern**: the sensor is in the water; a slow mean (1 h) of the reading
+  of each sample.
+- **Inlet pipe**: the sensor is on the pipe, which holds mains water only
+  while it flows; at rest it reads the room and the heat rising from the
+  tank, several degrees above the mains. The readings at rest are therefore
+  never used, not even as a slow mean (0.21 and earlier did, and also took
+  the coldest reading of any draw, however short).
+  - The draws are seen with the flow rate of the hot water meter (above
+    `PIPE_FLOW_THRESHOLD`, 1 L/min): what leaves hot enters cold. The
+    coordinator passes every flow rate and every reading to the model as it
+    arrives, on state changes and on states reported again unchanged, not
+    on the 60 s sample: a draw lasts seconds.
+  - A draw is valid once it has purged the pipe: the minimum volume (option,
+    5 L; the meter's litres when there is a volume sensor, else the flow
+    rate integrated) and a steady reading, less than `PIPE_STABLE_BAND`
+    (0.2 °C) over `PIPE_STABLE_WINDOW` (30 s). A sensor that reports only
+    its changes holds its last reading meanwhile; a reading unavailable or
+    outside 2–30 °C opens a gap and the window starts again. Both
+    conditions are needed: 5 L at 9.3 L/min leave the sensor still falling.
+  - The draw gives its lowest steady reading when it ends. A flow rate that
+    becomes unavailable ends the draw; one that is silent for 5 minutes is
+    no longer trusted.
+  - The value is the mean of the last 5 valid draws not older than the
+    maximum age (option, 7 days); with none, there is no value and the
+    table is used. The draws are stored; a pipe value stored by 0.21 is not
+    restored.
+  - Nothing is learned during a maintenance window.
+
 ## Testing
 
 - `tests/model`: unit tests of the pure models, with a tank simulator (noise,

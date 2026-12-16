@@ -86,6 +86,8 @@ from .const import (
     CONF_HOT_WATER_FLOW_SENSOR,
     CONF_HOT_WATER_VOLUME_SENSOR,
     CONF_INJECTION_PRICE_SENSOR,
+    CONF_INLET_MAX_AGE,
+    CONF_INLET_MIN_DRAW_VOLUME,
     CONF_MAINS_SENSOR_PLACEMENT,
     CONF_MAINS_TEMPERATURE_SENSOR,
     CONF_MAINTENANCE_ENTITY,
@@ -123,6 +125,8 @@ from .const import (
     CONFIG_ENTRY_MINOR_VERSION,
     CONFIG_ENTRY_VERSION,
     DEFAULT_ACTUATOR_TYPE,
+    DEFAULT_INLET_MAX_AGE,
+    DEFAULT_INLET_MIN_DRAW_VOLUME,
     DEFAULT_MAINTENANCE_MARGIN,
     DEFAULT_NAME,
     DEFAULT_PARAMETERS,
@@ -142,7 +146,7 @@ from .model.appointments import (
 )
 from .model.demand import WEEKDAY_NAMES, DayTypeMode
 from .model.tank import DEFAULT_REGULATOR_ACTIVE_MODES
-from .model.water import PLACEMENTS, REGIONS
+from .model.water import PLACEMENT_PIPE, PLACEMENTS, REGIONS
 from .solar_forecast import async_forecast_entries
 
 ENERGY_STATE_CLASSES = (SensorStateClass.TOTAL_INCREASING, SensorStateClass.TOTAL)
@@ -178,6 +182,7 @@ ERROR_NOT_NUMERIC = "not_numeric"
 # The actuator type chosen needs this entity.
 ERROR_REQUIRED_FOR_REGULATOR = "required_for_regulator"
 ERROR_REQUIRED_FOR_SWITCH = "required_for_switch"
+ERROR_REQUIRED_FOR_PIPE = "required_for_pipe"
 # A regulator needs the entities of "Reconfigure" first.
 ERROR_REGULATOR_INPUTS_MISSING = "regulator_inputs_missing"
 
@@ -311,6 +316,12 @@ OPTIONAL_INPUTS_SCHEMA = vol.Schema(
                 mode=SelectSelectorMode.LIST,
             )
         ),
+        vol.Optional(
+            CONF_INLET_MIN_DRAW_VOLUME, default=DEFAULT_INLET_MIN_DRAW_VOLUME
+        ): _number_selector(1, 50, 0.5, UnitOfVolume.LITERS),
+        vol.Optional(
+            CONF_INLET_MAX_AGE, default=DEFAULT_INLET_MAX_AGE
+        ): _number_selector(1, 60, 1, UnitOfTime.DAYS),
         vol.Optional(CONF_MAINTENANCE_ENTITY): _entity_selector(MAINTENANCE_DOMAINS),
         vol.Optional(
             CONF_MAINTENANCE_MARGIN, default=DEFAULT_MAINTENANCE_MARGIN
@@ -618,6 +629,14 @@ def _validate_optional_inputs(
             error := _validate_exists(hass, entity_id)
         ):
             errors[key] = error
+    # On the inlet pipe the sensor counts only during the draws, which are
+    # seen with the flow rate of the hot water meter.
+    if (
+        user_input.get(CONF_MAINS_TEMPERATURE_SENSOR)
+        and user_input.get(CONF_MAINS_SENSOR_PLACEMENT) == PLACEMENT_PIPE
+        and not user_input.get(CONF_HOT_WATER_FLOW_SENSOR)
+    ):
+        errors[CONF_HOT_WATER_FLOW_SENSOR] = ERROR_REQUIRED_FOR_PIPE
     return errors
 
 
@@ -632,6 +651,17 @@ def _clean_optional_inputs(user_input: dict[str, Any]) -> dict[str, Any]:
         cleaned.pop(CONF_MAINTENANCE_MARGIN, None)
     else:
         cleaned[CONF_MAINTENANCE_MARGIN] = int(margin)
+    # Likewise for the inlet pipe settings: stored only when changed.
+    volume = user_input.get(CONF_INLET_MIN_DRAW_VOLUME)
+    if volume is None or float(volume) == DEFAULT_INLET_MIN_DRAW_VOLUME:
+        cleaned.pop(CONF_INLET_MIN_DRAW_VOLUME, None)
+    else:
+        cleaned[CONF_INLET_MIN_DRAW_VOLUME] = float(volume)
+    age = user_input.get(CONF_INLET_MAX_AGE)
+    if age is None or int(age) == DEFAULT_INLET_MAX_AGE:
+        cleaned.pop(CONF_INLET_MAX_AGE, None)
+    else:
+        cleaned[CONF_INLET_MAX_AGE] = int(age)
     return cleaned
 
 

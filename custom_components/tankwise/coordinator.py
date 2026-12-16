@@ -24,6 +24,7 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import (
     Event,
     EventStateChangedData,
+    EventStateReportedData,
     HomeAssistant,
     State,
     callback,
@@ -33,7 +34,10 @@ from homeassistant.helpers import (
     entity_registry as er,
     issue_registry as ir,
 )
-from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.event import (
+    async_track_state_change_event,
+    async_track_state_report_event,
+)
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
@@ -64,6 +68,8 @@ from .const import (
     CONF_HOT_WATER_FLOW_SENSOR,
     CONF_HOT_WATER_VOLUME_SENSOR,
     CONF_INJECTION_PRICE_SENSOR,
+    CONF_INLET_MAX_AGE,
+    CONF_INLET_MIN_DRAW_VOLUME,
     CONF_MAINS_SENSOR_PLACEMENT,
     CONF_MAINS_TEMPERATURE_SENSOR,
     CONF_MAINTENANCE_ENTITY,
@@ -92,6 +98,8 @@ from .const import (
     CONF_VOLUME,
     CONF_WATER_REGION,
     CONF_WORKDAY_ENTITY,
+    DEFAULT_INLET_MAX_AGE,
+    DEFAULT_INLET_MIN_DRAW_VOLUME,
     DEFAULT_MAINTENANCE_MARGIN,
     DEFAULT_PARAMETERS,
     DEFAULT_SETTINGS,
@@ -177,7 +185,12 @@ from .model.tank import (
     TankSample,
     TankState,
 )
-from .model.water import PLACEMENT_CISTERN, MainsSensor, mains_water_temperature
+from .model.water import (
+    PLACEMENT_CISTERN,
+    PLACEMENT_PIPE,
+    MainsSensor,
+    mains_water_temperature,
+)
 from .planner import Planner
 from .storage import TankWiseStore
 
@@ -325,7 +338,8 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         # Cold water sensor (cistern or inlet pipe), and the readings of the
         # outlet probe and of the hot water meter since the last sample.
         self.mains_sensor = MainsSensor(
-            entry.options.get(CONF_MAINS_SENSOR_PLACEMENT, PLACEMENT_CISTERN)
+            entry.options.get(CONF_MAINS_SENSOR_PLACEMENT, PLACEMENT_CISTERN),
+            **self._inlet_settings,
         )
         self._outlet_buffer: list[tuple[datetime, float]] = []
         self._meter_buffer: list[tuple[datetime, float]] = []
@@ -402,7 +416,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         if mains := stored.get("mains_sensor"):
             try:
                 self.mains_sensor = MainsSensor.from_dict(
-                    mains, self.mains_sensor.placement
+                    mains, self.mains_sensor.placement, **self._inlet_settings
                 )
             except (TypeError, ValueError) as err:
                 _LOGGER.warning("Discarding the stored mains water sensor: %s", err)
@@ -741,6 +755,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         self.controller.async_start()
         self._async_start_maintenance()
         self._async_start_outlet()
+        self._async_start_inlet()
 
     # ------------------------------------------------------------------
     # Maintenance window
@@ -888,14 +903,16 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         """Return the mains water temperature (°C) and its source.
 
         The number entity, when set by hand; else the cold water sensor, when
-        configured and with a value; else the regional table.
+        configured and with a value; else the regional table. A sensor on
+        the inlet pipe has a value only while its last valid draw is recent.
         """
         manual = self.settings[SETTING_MAINS_WATER_TEMPERATURE]
         if manual != MAINS_AUTOMATIC:
             return manual, MAINS_SOURCE_MANUAL
         if (
             self.config_entry.options.get(CONF_MAINS_TEMPERATURE_SENSOR)
-            and (measured := self.mains_sensor.temperature) is not None
+            and (measured := self.mains_sensor.temperature_at(dt_util.utcnow()))
+            is not None
         ):
             return measured, MAINS_SOURCE_SENSOR
         local = dt_util.as_local(moment).date()
@@ -1008,6 +1025,71 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         self.config_entry.async_on_unload(
             async_track_state_change_event(self.hass, [outlet, meter], _async_changed)
         )
+
+    @property
+    def _inlet_settings(self) -> dict[str, Any]:
+        """Settings of a cold water sensor on the inlet pipe."""
+        options = self.config_entry.options
+        return {
+            "min_volume_l": float(
+                options.get(CONF_INLET_MIN_DRAW_VOLUME, DEFAULT_INLET_MIN_DRAW_VOLUME)
+            ),
+            "max_age": timedelta(
+                days=int(options.get(CONF_INLET_MAX_AGE, DEFAULT_INLET_MAX_AGE))
+            ),
+        }
+
+    def _async_start_inlet(self) -> None:
+        """Follow a cold water sensor on the inlet pipe during the draws.
+
+        At rest the pipe takes the temperature of the room, so the sensor is
+        read only while the hot water flows: every flow rate and every
+        reading goes to the model as it arrives (changed or just reported
+        again), and the model keeps the draws that purged the pipe.
+        """
+        options = self.config_entry.options
+        inlet = options.get(CONF_MAINS_TEMPERATURE_SENSOR)
+        flow = options.get(CONF_HOT_WATER_FLOW_SENSOR)
+        if not inlet or not flow or self.mains_sensor.placement != PLACEMENT_PIPE:
+            return
+        meter = options.get(CONF_HOT_WATER_VOLUME_SENSOR)
+
+        def _measurement(state: State | None, kind: str) -> float | None:
+            if state is None:
+                return None
+            try:
+                return parse_measurement(state.state, state_unit(state), kind)
+            except InputError:
+                return None
+
+        @callback
+        def _async_reported(
+            event: Event[EventStateChangedData] | Event[EventStateReportedData],
+        ) -> None:
+            new_state = event.data["new_state"]
+            now = new_state.last_reported if new_state else dt_util.utcnow()
+            sensor = self.mains_sensor
+            if self.maintenance_status(now).active:
+                sensor.abort()  # nothing is learned during maintenance
+                return
+            litres = (
+                _measurement(self.hass.states.get(meter), "volume") if meter else None
+            )
+            if event.data["entity_id"] == flow:
+                saved = sensor.flow(now, _measurement(new_state, "flow"), litres)
+            elif sensor.drawing:
+                saved = sensor.reading(
+                    now, _measurement(new_state, "temperature"), litres
+                )
+            else:
+                return  # at rest the reading is the room's: ignored
+            if saved:
+                self._store.async_schedule_save(self._stored_data)
+
+        for track in (async_track_state_change_event, async_track_state_report_event):
+            self.config_entry.async_on_unload(
+                track(self.hass, [inlet, flow], _async_reported)
+            )
 
     @property
     def regulator_active_modes(self) -> tuple[str, ...]:
@@ -1215,13 +1297,15 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         readings = self._read_inputs()
         maintenance = self.maintenance_status(readings.timestamp)
         options = self.config_entry.options
-        if options.get(CONF_MAINS_TEMPERATURE_SENSOR):
+        if (
+            options.get(CONF_MAINS_TEMPERATURE_SENSOR)
+            and self.mains_sensor.placement == PLACEMENT_CISTERN
+        ):
             self.mains_sensor.update(
                 readings.timestamp,
                 self._read_measurement(
                     options.get(CONF_MAINS_TEMPERATURE_SENSOR), "temperature"
                 ),
-                bool(self.data and self.data.tank.drawing),
             )
         outlet_readings, self._outlet_buffer = tuple(self._outlet_buffer), []
         meter_readings, self._meter_buffer = tuple(self._meter_buffer), []

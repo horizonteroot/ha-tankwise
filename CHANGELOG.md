@@ -7,6 +7,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-16
+
+### Changed
+
+- **A cold water sensor on the inlet pipe is read only during draws that
+  purge the pipe.** At rest the pipe takes the temperature of the room and of
+  the heat rising from the tank (17–21 °C on a December night, with the mains
+  at 12–13 °C), so with the *Cold water sensor location* set to *On the inlet
+  pipe*:
+  - the sensor is read only while hot water is drawn, seen with the **flow
+    rate of the hot water meter** (above 1 L/min), as each reading arrives
+    and not once a minute. This location now requires the *Hot water flow
+    rate* input: the options ask for it;
+  - a draw counts only with at least the minimum volume (5 L by default) and
+    a steady reading (less than 0.2 °C of change in 30 s). A tap closed
+    before that is discarded: a basin tap at 9.3 L/min for 26 s took the
+    sensor from 21.2 to 17.1 °C, still falling;
+  - each valid draw gives its lowest steady reading, and the mains water
+    temperature is the mean of the last 5 valid draws. It is kept across
+    restarts;
+  - readings outside 2–30 °C, unknown or unavailable are dropped, and nothing
+    is learned during a maintenance window;
+  - without a valid draw in 7 days (by default) the regional table is used
+    again.
+
+  Before, the pipe used a 24 h mean of every reading (the room, not the
+  water) until the first draw, and then the coldest reading after the first
+  minute of any draw the tank model detected.
+- The input is now called **Cold water inlet temperature sensor**, and its
+  help says that on the pipe it is used only during the draws. A sensor in
+  the cistern works as before.
+
+### Added
+
+- Two options in **Options → Inputs** for a sensor on the inlet pipe:
+  **Inlet pipe: minimum draw volume** (5 L, from 1 to 50) and **Inlet pipe:
+  days a draw stays valid** (7, from 1 to 60).
+- The diagnostics list the valid draws kept (`mains_sensor.draws`).
+
+### When updating
+
+- With the sensor **in the cistern**, or without a cold water sensor: nothing
+  to do, and nothing changes.
+- With the sensor **on the inlet pipe**: the value it had is dropped (it was
+  not known to be mains water) and the regional table is used until the
+  first valid draw, usually the first shower. Check that the *Hot water flow
+  rate* input is set: without it the sensor is never read. The source in use
+  is the `source` attribute of the *Mains water temperature* sensor.
+- No migration of the config entry or of the store, and nothing else learned
+  is touched.
+
 ## [0.21.2] - 2026-12-15
 
 ### Changed

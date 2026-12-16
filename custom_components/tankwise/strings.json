@@ -55,8 +55,10 @@
           "hot_water_volume_sensor": "Hot water meter (volume)",
           "hot_water_flow_sensor": "Hot water flow rate",
           "outlet_temperature_sensor": "Hot water outlet temperature",
-          "mains_temperature_sensor": "Cold water temperature",
-          "mains_sensor_placement": "Cold water sensor location"
+          "mains_temperature_sensor": "Cold water inlet temperature sensor",
+          "mains_sensor_placement": "Cold water sensor location",
+          "inlet_min_draw_volume": "Inlet pipe: minimum draw volume",
+          "inlet_max_age": "Inlet pipe: days a draw stays valid"
         },
         "data_description": {
           "energy_sensor": "Recommended. Cumulative energy of the water heater (total or total increasing). Without it, the power is integrated.",
@@ -77,10 +79,12 @@
           "regulator_uptime_sensor": "Uptime of the regulator (s). A lower value means it restarted: a power drop around a restart is not a thermostat cut-off.",
           "regulator_restart_reason_sensor": "Reason of the regulator's last restart. A new reason means it restarted.",
           "hot_water_volume_sensor": "Cumulative volume of hot water leaving the tank (L or m³), from a meter at its outlet. With it, draws are measured in litres instead of estimated from the probe.",
-          "hot_water_flow_sensor": "Optional. Flow rate of the same meter (e.g. L/min): while it is above zero the draw is still running.",
+          "hot_water_flow_sensor": "Optional. Flow rate of the same meter (e.g. L/min): while it is above zero the draw goes on. Required by a cold water sensor on the inlet pipe.",
           "outlet_temperature_sensor": "Optional, with the hot water meter. Probe on the hot water pipe at the tank outlet (e.g. a DS18B20 read every 5 s): the energy of each litre is litres × (outlet − mains), skipping the water standing in the pipe at the start of a draw; k_use is learned from the litres drawn until the outlet falls below the shower temperature; a shortage is the outlet below the comfort temperature while water flows.",
-          "mains_temperature_sensor": "Optional. Temperature of the cold water (cistern or inlet pipe): it replaces the regional table. The mains water number, when set by hand, still wins.",
-          "mains_sensor_placement": "In the cistern: a slow mean of its readings. On the pipe: only its readings while hot water is drawn (the pipe takes the room temperature at rest), and a very slow mean of every reading until the first draw."
+          "mains_temperature_sensor": "Optional. Temperature of the cold water, from a sensor in the cistern or on the cold water inlet pipe of the tank: it replaces the regional table. On the pipe it is used only during hot water draws. The mains water number, when set by hand, still wins.",
+          "mains_sensor_placement": "In the cistern: a slow mean of its readings. On the inlet pipe: at rest the pipe takes the temperature of the room, so the sensor is read only while hot water is drawn (it needs the hot water flow rate). A draw counts once it has purged the pipe (the minimum volume below) and the reading is steady (less than 0.2 °C in 30 s); a tap closed earlier is discarded. The mains temperature is the mean of the last valid draws.",
+          "inlet_min_draw_volume": "Sensor on the inlet pipe: litres a draw needs before its reading counts as mains water. Shorter draws do not purge the pipe and are discarded.",
+          "inlet_max_age": "Sensor on the inlet pipe: without a valid draw in this many days, the regional table is used again."
         }
       },
       "reconfigure": {
@@ -108,7 +112,8 @@
       "invalid_state_class": "The energy sensor must have state class 'total' or 'total_increasing'.",
       "not_numeric": "The entity state is not a number.",
       "required_for_regulator": "A regulator needs this entity.",
-      "required_for_switch": "Select the plug or relay."
+      "required_for_switch": "Select the plug or relay.",
+      "required_for_pipe": "A cold water sensor on the inlet pipe needs the hot water flow rate: it is read only during the draws."
     },
     "abort": {
       "already_configured": "This water heater is already configured.",
@@ -206,8 +211,10 @@
           "hot_water_volume_sensor": "Hot water meter (volume)",
           "hot_water_flow_sensor": "Hot water flow rate",
           "outlet_temperature_sensor": "Hot water outlet temperature",
-          "mains_temperature_sensor": "Cold water temperature",
+          "mains_temperature_sensor": "Cold water inlet temperature sensor",
           "mains_sensor_placement": "Cold water sensor location",
+          "inlet_min_draw_volume": "Inlet pipe: minimum draw volume",
+          "inlet_max_age": "Inlet pipe: days a draw stays valid",
           "maintenance_entity": "Maintenance entity",
           "maintenance_margin": "Margin after maintenance"
         },
@@ -225,10 +232,12 @@
           "regulator_uptime_sensor": "Uptime of the regulator (s). A lower value means it restarted: a power drop around a restart is not a thermostat cut-off.",
           "regulator_restart_reason_sensor": "Reason of the regulator's last restart. A new reason means it restarted.",
           "hot_water_volume_sensor": "Cumulative volume of hot water leaving the tank (L or m³), from a meter at its outlet. With it, draws are measured in litres instead of estimated from the probe.",
-          "hot_water_flow_sensor": "Optional. Flow rate of the same meter (e.g. L/min): while it is above zero the draw is still running.",
+          "hot_water_flow_sensor": "Optional. Flow rate of the same meter (e.g. L/min): while it is above zero the draw goes on. Required by a cold water sensor on the inlet pipe.",
           "outlet_temperature_sensor": "Optional, with the hot water meter. Probe on the hot water pipe at the tank outlet (e.g. a DS18B20 read every 5 s): the energy of each litre is litres × (outlet − mains), skipping the water standing in the pipe at the start of a draw; k_use is learned from the litres drawn until the outlet falls below the shower temperature; a shortage is the outlet below the comfort temperature while water flows.",
-          "mains_temperature_sensor": "Optional. Temperature of the cold water (cistern or inlet pipe): it replaces the regional table. The mains water number, when set by hand, still wins.",
-          "mains_sensor_placement": "In the cistern: a slow mean of its readings. On the pipe: only its readings while hot water is drawn (the pipe takes the room temperature at rest), and a very slow mean of every reading until the first draw.",
+          "mains_temperature_sensor": "Optional. Temperature of the cold water, from a sensor in the cistern or on the cold water inlet pipe of the tank: it replaces the regional table. On the pipe it is used only during hot water draws. The mains water number, when set by hand, still wins.",
+          "mains_sensor_placement": "In the cistern: a slow mean of its readings. On the inlet pipe: at rest the pipe takes the temperature of the room, so the sensor is read only while hot water is drawn (it needs the hot water flow rate). A draw counts once it has purged the pipe (the minimum volume below) and the reading is steady (less than 0.2 °C in 30 s); a tap closed earlier is discarded. The mains temperature is the mean of the last valid draws.",
+          "inlet_min_draw_volume": "Sensor on the inlet pipe: litres a draw needs before its reading counts as mains water. Shorter draws do not purge the pipe and are discarded.",
+          "inlet_max_age": "Sensor on the inlet pipe: without a valid draw in this many days, the regional table is used again.",
           "maintenance_entity": "Script, input boolean, binary sensor or switch that is on during maintenance, for example the script that updates the ESPHome devices (a script is on while it runs). While it is on, and for the margin after, TankWise keeps its plan and its safeties but learns nothing (heater power, losses, capacity factor, stratification, cut-offs, demand) and counts nothing against the plan. Without it, a device of the inputs that restarts or is unavailable for less than 15 minutes opens the same window.",
           "maintenance_margin": "Minutes the maintenance window lasts after the entity goes off, or after a device comes back or restarts: devices reboot after their update."
         }
@@ -291,7 +300,8 @@
       "no_days": "Choose at least one day.",
       "no_name": "Enter a name.",
       "required_for_switch": "Select the plug or relay.",
-      "regulator_inputs_missing": "A regulator needs its manual mode and the power switch of the water heater: choose Reconfigure on the TankWise entry and select them first."
+      "regulator_inputs_missing": "A regulator needs its manual mode and the power switch of the water heater: choose Reconfigure on the TankWise entry and select them first.",
+      "required_for_pipe": "A cold water sensor on the inlet pipe needs the hot water flow rate: it is read only during the draws."
     },
     "abort": {
       "too_many_appointments": "There are already six appointments, the maximum."

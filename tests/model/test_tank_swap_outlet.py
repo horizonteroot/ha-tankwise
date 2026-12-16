@@ -28,7 +28,7 @@ from tankwise_model.tank import (
     TankParams,
     TankSample,
 )
-from tankwise_model.water import PLACEMENT_CISTERN, PLACEMENT_PIPE, MainsSensor
+from tankwise_model.water import PLACEMENT_CISTERN, MainsSensor
 
 from .simulator import PARAMS as SIM_PARAMS, TankSimulator, calibrate_outlet
 
@@ -451,39 +451,13 @@ def test_history_import_learns_the_tank_only_after_the_swap() -> None:
 
 def test_cistern_sensor_is_a_slow_mean() -> None:
     sensor = MainsSensor(PLACEMENT_CISTERN)
-    assert sensor.temperature is None
-    sensor.update(START, 14.0, drawing=False)
-    assert sensor.temperature == 14.0
-    sensor.update(START + timedelta(minutes=1), 20.0, drawing=False)
-    assert 14.0 < sensor.temperature < 14.2  # one minute of a one-hour mean
-    sensor.update(START + timedelta(minutes=2), 80.0, drawing=False)  # error
-    assert sensor.temperature < 14.2
-
-
-def test_pipe_sensor_uses_the_flowing_water() -> None:
-    """At rest the pipe takes the room temperature; while drawing, the mains."""
-    sensor = MainsSensor(PLACEMENT_PIPE)
-    moment = START
-    for _ in range(30):
-        sensor.update(moment, 21.0, drawing=False)
-        moment += timedelta(minutes=1)
-    assert sensor.temperature == pytest.approx(21.0)  # slow mean until a draw
-    assert not sensor.from_draw
-    for value in (21.0, 18.0, 15.5, 14.8, 14.6):
-        sensor.update(moment, value, drawing=True)
-        moment += timedelta(minutes=1)
-    sensor.update(moment, 15.0, drawing=False)
-    assert sensor.from_draw
-    assert sensor.temperature == 14.6
-    for _ in range(60):
-        moment += timedelta(minutes=1)
-        sensor.update(moment, 21.0, drawing=False)
-    assert sensor.temperature == 14.6  # kept until the next draw
-    copy = MainsSensor.from_dict(sensor.as_dict(), PLACEMENT_PIPE)
-    assert copy.temperature == 14.6
-    assert (
-        MainsSensor.from_dict(sensor.as_dict(), PLACEMENT_CISTERN).temperature is None
-    )
+    assert sensor.temperature_at(START) is None
+    sensor.update(START, 14.0)
+    assert sensor.temperature_at(START) == 14.0
+    sensor.update(START + timedelta(minutes=1), 20.0)
+    assert 14.0 < sensor.temperature_at(START) < 14.2  # one minute of a one-hour mean
+    sensor.update(START + timedelta(minutes=2), 80.0)  # error
+    assert sensor.temperature_at(START) < 14.2
 
 
 # ---------------------------------------------------------------------------

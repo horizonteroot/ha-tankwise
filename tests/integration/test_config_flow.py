@@ -28,6 +28,10 @@ from custom_components.tankwise.const import (
     CONF_HOT_WATER_FLOW_SENSOR,
     CONF_HOT_WATER_VOLUME_SENSOR,
     CONF_INJECTION_PRICE_SENSOR,
+    CONF_INLET_MAX_AGE,
+    CONF_INLET_MIN_DRAW_VOLUME,
+    CONF_MAINS_SENSOR_PLACEMENT,
+    CONF_MAINS_TEMPERATURE_SENSOR,
     CONF_MANUAL_MODE_SWITCH,
     CONF_MASTER_ENTITY,
     CONF_OCCUPANCY_ENTITY,
@@ -489,6 +493,49 @@ async def test_options_regulator_health_inputs(
 
 METER = "sensor.hot_water_meter_total"
 FLOW = "sensor.hot_water_meter_flow"
+
+
+async def test_options_inlet_pipe_sensor(
+    hass: HomeAssistant, mock_setup_entry: AsyncMock, mock_entry: MockConfigEntry
+) -> None:
+    """A cold water sensor on the inlet pipe needs the flow rate; its settings
+    are stored only when they are not the defaults."""
+    mock_entry.add_to_hass(hass)
+    set_input_states(hass)
+    inlet = "sensor.cold_water_inlet_temperature"
+    hass.states.async_set(inlet, "19.5", {"unit_of_measurement": "°C"})
+    hass.states.async_set(FLOW, "0.0", {"unit_of_measurement": "L/min"})
+    pipe = {CONF_MAINS_TEMPERATURE_SENSOR: inlet, CONF_MAINS_SENSOR_PLACEMENT: "pipe"}
+    result = await _options_menu(hass, mock_entry, "inputs")
+    result = await hass.config_entries.options.async_configure(result["flow_id"], pipe)
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_HOT_WATER_FLOW_SENSOR: "required_for_pipe"}
+    # In the cistern it does not.
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {**pipe, CONF_MAINS_SENSOR_PLACEMENT: "cistern"}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    # With the flow rate, and the defaults (5 L, 7 days): nothing else stored.
+    pipe[CONF_HOT_WATER_FLOW_SENSOR] = FLOW
+    result = await _options_menu(hass, mock_entry, "inputs")
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {**pipe, CONF_INLET_MIN_DRAW_VOLUME: 5, CONF_INLET_MAX_AGE: 7},
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert mock_entry.options == {**DEFAULT_PARAMETERS, **pipe}
+    result = await _options_menu(hass, mock_entry, "inputs")
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {**pipe, CONF_INLET_MIN_DRAW_VOLUME: 8.5, CONF_INLET_MAX_AGE: 14},
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert mock_entry.options == {
+        **DEFAULT_PARAMETERS,
+        **pipe,
+        CONF_INLET_MIN_DRAW_VOLUME: 8.5,
+        CONF_INLET_MAX_AGE: 14,
+    }
 
 
 @pytest.mark.parametrize(

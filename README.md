@@ -116,12 +116,39 @@ and no entity ID is fixed in the code.
   - the outlet temperature published is the measured one during draws, and
     the hot layer of the model takes the measured value instead of assuming
     the last full charge.
-- Cold water temperature: a sensor in the cistern or on the inlet pipe. It
-  replaces the regional table (the mains water number, set by hand, still
-  wins). In the cistern its readings are averaged slowly (1 h); on the pipe
-  only the readings taken while hot water is drawn count (the coldest one
-  after the first minute of each draw), and a very slow mean (24 h) of every
-  reading until the first draw.
+- Cold water inlet temperature sensor: a sensor in the cistern or on the cold
+  water inlet pipe of the tank (for example a DS18B20 strapped to the pipe
+  just before the connection). It replaces the regional table (the mains
+  water number, set by hand, still wins). Say where it is in *Cold water
+  sensor location*:
+  - **In the cistern**: its readings are averaged slowly (1 h).
+  - **On the inlet pipe**: at rest the pipe does not read the mains water,
+    it takes the temperature of the room and of the heat rising from the
+    tank (17–21 °C on a December night with the mains at 12–13 °C). So the
+    sensor is read **only during hot water draws**, seen with the flow rate
+    of the hot water meter (above 1 L/min), which this location requires.
+    Outside the draws its value is ignored.
+    - A draw counts only once it has purged the pipe: at least the *minimum
+      draw volume* (5 L by default; the meter's litres, or the flow rate
+      integrated when there is no volume sensor) and a steady reading (less
+      than 0.2 °C of change in 30 s). A tap closed before that is discarded:
+      a basin tap at 9.3 L/min for 26 s took the sensor from 21.2 to
+      17.1 °C, still falling.
+    - Each valid draw gives its lowest steady reading, and the mains
+      temperature is the mean of the last 5 valid draws, so a single odd
+      draw does not move it at once. It is kept across restarts.
+    - Readings outside 2–30 °C, unknown or unavailable are dropped, and
+      nothing is learned during a maintenance window.
+    - Without a valid draw in the last *days a draw stays valid* (7 by
+      default) the regional table is used again. The source is in the
+      `source` attribute of the *Mains water temperature* sensor (`sensor`
+      or `table`), and the draws kept are in the diagnostics.
+
+  | Input option | Default |
+  |--------------|---------|
+  | Cold water sensor location | In the cistern |
+  | Inlet pipe: minimum draw volume | 5 L |
+  | Inlet pipe: days a draw stays valid | 7 |
 
 **Mains water region**
 
@@ -164,7 +191,7 @@ water region; everything TankWise learns by itself is folded under
 |--------|---------|
 | Shower temperature | 40 °C |
 | Minimum comfort temperature | 38 °C |
-| Mains water temperature | 0 = automatic (the cold water sensor if there is one, otherwise the monthly table of the region, interpolated day by day) |
+| Mains water temperature | 0 = automatic (the cold water sensor if there is one and it has a value, otherwise the monthly table of the region, interpolated day by day) |
 
 Entities that come from a 0.2 installation are migrated automatically and
 keep what was learned. A repair issue asks you to complete the new required
