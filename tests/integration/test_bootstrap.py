@@ -21,9 +21,13 @@ from homeassistant.core import (
 )
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.update_coordinator import REQUEST_REFRESH_DEFAULT_COOLDOWN
 from homeassistant.util import dt as dt_util
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
 from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
@@ -399,6 +403,14 @@ async def test_import_waits_for_home_assistant_to_start(
     await hass.async_block_till_done(wait_background_tasks=True)
     assert coordinator.bootstrap.status is BootstrapStatus.DONE
     assert coordinator.bootstrap.version == BOOTSTRAP_VERSION
+    # The 45 minutes made a poll due, so a refresh may be running, with the
+    # models from before the import, when the import ends: the refresh the
+    # import asks for then waits for the cooldown of the coordinator. Which
+    # of the two ends first depends on the machine (the optimiser and the
+    # history are read in other threads), so the cooldown is let pass.
+    freezer.tick(timedelta(seconds=REQUEST_REFRESH_DEFAULT_COOLDOWN))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
     _assert_learning_kept(coordinator)
 
 
