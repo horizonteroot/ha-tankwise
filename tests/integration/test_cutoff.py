@@ -73,7 +73,16 @@ class Heater:
         )
 
     async def wait(self, seconds: float) -> None:
-        """Advance time; the coordinator polls when its interval is due."""
+        """Advance time; the coordinator polls when its interval is due.
+
+        The poll must be over before the clock moves again. The scheduled
+        refresh is a background task, and when it replans (every 15-minute
+        slot) it waits for the optimiser in the executor: a plain
+        ``async_block_till_done`` does not wait for either, so whether the
+        poll had finished depended on how soon the optimiser thread got the
+        CPU. On a busy machine the next steps of the test then ran inside the
+        same poll, which never saw them.
+        """
         self.freezer.tick(timedelta(seconds=seconds))
         self.energy += self.power / 1000 * seconds / 3600
         self.hass.states.async_set(
@@ -82,7 +91,7 @@ class Heater:
             {"unit_of_measurement": "kWh", "state_class": "total_increasing"},
         )
         async_fire_time_changed(self.hass)
-        await self.hass.async_block_till_done()
+        await self.hass.async_block_till_done(wait_background_tasks=True)
 
 
 async def _heating(
