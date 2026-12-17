@@ -247,7 +247,7 @@ are translated.
 | Plan at risk (binary) | On when hot water cannot be guaranteed: an appointment needs more than a full tank gives, the usual demand is not covered, or the regulator or the probe is unavailable before an appointment; also while the plan counts on SolarSplit's priority (`solar_priority`, see [Coordination with other loads](#solar-surplus-and-anti-legionella)). `reasons` attribute |
 | Modelled temperature | Equivalent (mixed) tank temperature tracked by the model: the stored energy as a temperature. Its attributes give the **temperature profile in layers** the model counts the useful litres on (not recorded): `layers` (from the bottom up, each with `volume_l` and `temperature`; one layer per 10 L of the tank, so 5 for 50 L and 15 for 150 L), `tank_volume_l`, `uniform` (true for a mixed tank: every layer at the mean), `comfort_temperature`, `liters_above_comfort`, `comfort_boundary_height` (height of the comfort boundary from the bottom, 0 to 1: 0 when everything is above it, 1 when everything is below), `outlet_temperature` and `inlet_temperature`. The energy of the layers is the stored energy |
 | Target temperature | What the tank is being heated to, or will be next. Attributes: `source` (`boost`: the boost target; `plan`: the temperature the plan reaches with the heating in progress or its next grid heating; `anti_legionella`: the target of the cycle when that heating is the cycle's; `idle`: nothing scheduled from the grid, so the surplus the plan expects next, or the thermostat cut-off when none is expected), `start` (expected start, empty once started), `end`, `heating` (the element draws power now), `origin` (`grid`, `solar`, `rescue` or `boost`), `energy_kwh`, `minimum` and `maximum` (the safety maximum) |
-| Actuator | What switches the element and what it is doing: `automatic` or `manual` (regulator), `on` or `off` (plug), `none`. Attributes: `type` (`regulator`, `switch`, `none`), `mode`, `regulator_mode` (the regulator's own mode entity), `percent` (regulator output, 0 to 100; a sensor in W is compared with the learned power), `on`, `heating`, `power_w` and `entity_id` (the entity TankWise switches) |
+| Actuator | What switches the element and what it is doing: `automatic` or `manual` (regulator), `on` or `off` (plug), `none`. Attributes: `type` (`regulator`, `switch`, `none`), `mode`, `regulator_mode` (the regulator's own mode entity), `percent` (regulator output, 0 to 100; a sensor in W is compared with the learned power), `on`, `heating`, `power_w`, `entity_id` (the entity TankWise switches) and `pending_mode` (the state TankWise has just ordered and the actuator has not confirmed yet, for a few seconds at most; empty otherwise). It follows the entities of the actuator as they change, without waiting for the next sample |
 | Estimated outlet temperature | Temperature of the hot layer at the outlet. With the probe at the top, what it sees: the modelled temperature plus the expected stratification. With the probe in the thermostat's sheath, the temperature of the last full charge less the losses (draws do not lower it while hot water remains) |
 | Model status | `calibrated`, `learning` or `uncertain`; attributes `reason`, `missing` (what is needed to calibrate), the `samples` of each learned parameter, the rest windows not used for the heat losses by reason (`loss_rejections`, `last_loss_rejection`), the intervals between cut-offs not used for the energy balance (`loss_balance_rejections`), and the time constant of the mixing of the hot layer at rest (`mixing_tau_hours`, 6 h until learned) |
 | Last draw | Start of the last hot water draw, with its energy, litres (with a hot water meter), minimum temperature and whether there was a shortage. With an immersion outlet probe also what was measured: `energy_measured_kwh` (energy delivered after the purge of the pipe), `outlet_stable_temperature`, `purge_liters` and `inlet_temperature` (the inlet during this draw, when the inlet probe found it steady) |
@@ -516,8 +516,17 @@ the price, in every mode except off (also shadow and holiday). It ends at the
 optional **maximum duration** (number, 90 minutes, 0 for no limit), when a
 safety stops the heating, or when it is cancelled. The safeties are never
 skipped. Afterwards the plan is computed again with the energy already
-stored. If the water is already above the target, nothing happens and the
-logbook says so.
+stored.
+
+**A boost that is not needed does not start.** If the tank is already at the
+boost target, or within 0.5 °C of it (the probe, or the mean temperature the
+entities show, whichever is hotter), nothing is switched: the boost switch
+stays off with `end_reason: skipped_already_hot`, the
+`tankwise_boost_skipped` event fires with the `temperature` and the `target`,
+the logbook says so, and a persistent notification explains it ("The water
+heater is already at 60.9 °C, above the boost target (60 °C). The boost was
+not started."), also sent to the notification targets of the options when
+there are any.
 
 While a boost runs, changing the **boost target** number moves the target of
 that boost (its start, maximum end and energy stay): the dial of the
@@ -526,16 +535,25 @@ that boost (its start, maximum end and energy stay): the dial of the
 
 | Entity / service | Description |
 |------------------|-------------|
-| Boost (button) | Starts a boost; pressed while it runs, cancels it (one push button does both) |
+| Boost (switch, `switch.tankwise_boost`) | **The control for a dashboard.** On starts a boost, off cancels it, and its state is the boost's own: on exactly while a boost runs, off the moment it ends, whatever the reason. Same attributes as *Boost active* |
+| Boost active (binary) | On while a boost runs. Attributes: `target_temperature`, `start`, `expected_end`, `deadline` (the maximum end), `minutes_left`, `energy_kwh`, `cost` and, once it has ended, `end`, `end_temperature` and `end_reason` (`reached_target`, `thermostat_cutoff`, `deadline`, `safety`, `cancelled` or `skipped_already_hot`). The last boost stays in the attributes until the next one starts |
+| Boost (button) | Starts a boost; pressed while it runs, cancels it (one push button does both). Kept for automations and push buttons |
 | Cancel boost (button) | Cancels the boost |
-| Boost active (binary) | With the start, target, expected end, maximum end, energy and cost |
-| Boost target, boost maximum duration (numbers) | Defaults of the button |
+| Boost target, boost maximum duration (numbers) | Defaults of the switch and the button |
 | `tankwise.boost` | Optional `temperature` or `liters` (litres at the shower temperature that must be available) and `duration` (minutes) |
 | `tankwise.cancel_boost` | Cancels the boost |
 
-Events `tankwise_boost_started` and `tankwise_boost_finished` (with `reason`:
+Events `tankwise_boost_started`, `tankwise_boost_finished` (with `reason`:
 `target`, `thermostat`, `duration`, `safety` or `cancelled`, energy and cost)
-can drive notifications or dashboards.
+and `tankwise_boost_skipped` (`temperature`, `target`) can drive
+notifications or dashboards.
+
+**On a dashboard, use the switch** (a tile or an entity row of
+`switch.tankwise_boost`), or the Boost button of the
+[card](#lovelace-card), rather than the two buttons. A button entity has no
+state of its own: Home Assistant shows when it was last pressed, which says
+nothing about whether a boost is running. The switch is on while the boost
+runs and shows how the last one ended.
 
 By default a boost does not change the usage profile, because its reason can
 be anything; the draws after it are learned as usual. The option **Count a
@@ -590,11 +608,12 @@ entry, also after renaming them.
 | `show_dial` | `true` | The target temperature dial |
 | `show_appointment` | `true` | The next appointment row |
 | `show_heating` | `true` | The heating row |
+| `show_boost_button` | `true` | The **Boost** / **Cancel boost** button of the heating row (never shown with `dial_readonly`) |
 | `show_actuator` | `true` | The actuator row (never shown without an actuator) |
 | `show_footer` | `true` | Cost of today and hot water shortages of the last 7 days |
 | `dial_readonly` | `false` | The dial only shows the target: no boost from the card |
 | `animations` | `true` | Sheen on the water, bubbles and glow; always off when the browser asks for reduced motion |
-| `entities` | none | Replaces any entity the card found, by key: `tank_temperature`, `available_liters`, `charge`, `target_temperature`, `actuator`, `mode`, `plan`, `plan_at_risk`, `boost_active`, `boost_target`, `boost_duration`, `max_temperature`, `boost`, `cancel_boost`, `cost_today`, `water_shortages_7d` |
+| `entities` | none | Replaces any entity the card found, by key: `tank_temperature`, `available_liters`, `charge`, `target_temperature`, `actuator`, `mode`, `plan`, `plan_at_risk`, `boost_active`, `boost_switch`, `boost_target`, `boost_duration`, `max_temperature`, `boost`, `cancel_boost`, `cost_today`, `water_shortages_7d` |
 
 The card works in sections and masonry dashboards, in English and Spanish
 (the language of the user), and tapping a block opens the details of its
@@ -615,16 +634,30 @@ glows while it heats. The shape follows the volume: a 50 L tank is squatter than
 **The dial and the boost.** The dial shows the *Target temperature* sensor,
 from 30 °C to the safety maximum: the arc is filled up to the temperature of
 the tank now, and the stretch from there to the target is red while the
-element heats. Under the target it says who decides: *TankWise · idle*,
-*TankWise · at 04:10* (the next heating of the plan), *TankWise · heating*,
-or *Manual boost*. Drag the knob, press **−** / **+** or use the arrow keys
-to ask for a boost to that temperature: after a 3 second countdown, which
-can be cancelled, the card writes the *Boost target* number and presses the
-*Boost* button, so the boost is the same as from that button: it ends at the
-target, at the thermostat cut-off, after the *Boost maximum duration*, on a
-safety or when cancelled, and never goes above the safety maximum. While a
-boost runs, moving the dial changes its target, and tapping the centre
-offers **Cancel boost**. With `dial_readonly: true` the dial only shows.
+element heats. Above the figure it says whose target it is, *Plan*, *Boost*
+or plain *Target*, and under the dial who decides and when: *TankWise ·
+idle*, *Plan target · 04:10–04:55* (the slot of the plan the target applies
+to), *TankWise · heating*, or *Manual boost*. Drag the knob, press **−** /
+**+** or use the arrow keys to ask for a boost to that temperature: after a
+3 second countdown, which can be cancelled, the card writes the *Boost
+target* number and turns the *Boost* switch on, so the boost is the same as
+from that switch: it ends at the target, at the thermostat cut-off, after
+the *Boost maximum duration*, on a safety or when cancelled, and never goes
+above the safety maximum. While a boost runs, moving the dial changes its
+target, and tapping the centre offers **Cancel boost**. With
+`dial_readonly: true` the dial only shows.
+
+**While a boost runs** the dial says *Boost* with the target of the boost
+itself, not the plan's, and the heating row reads *Boost until 60 °C* with
+the time left and the real power under it (*~12 min left · 1,500 W*; all on
+one line in the compact card).
+
+**The Boost button.** The heating row has one button for the boost, on the
+*Boost* switch: outlined **Boost** when there is none, filled **Cancel
+boost** while one runs. After a press it is disabled until TankWise answers
+(5 seconds at most), so pressing again does nothing. If the tank was already
+at the boost target, the card says so for a few seconds (*Already at
+60.9 °C · boost not started*).
 
 ## Solar surplus and anti-legionella
 
@@ -678,12 +711,18 @@ later costs (by at least 0.03 €/kWh, for the uncertainty of the forecast)
 the plan lets the surplus go to the grid: the output is switched off, and
 switched on again afterwards and before any heating. Logged in the logbook.
 
-**Coordination with other loads (SolarSplit).** The **Requested surplus
-power** sensor (W) says how much surplus TankWise wants now, with a
+**Coordination with other loads (SolarSplit).** The **Requested power**
+sensor (W) says what TankWise asks for now. While TankWise holds the
+actuator on (a boost, the guardian, a heating of the plan) it is the power
+of the element, from the grid; otherwise it is the surplus the plan wants.
+Attributes: `source` (`boost`, `guardian`, `grid`, `surplus` or `none`),
+`surplus_w` (the surplus wanted, 0 during a grid heating) and its
 `priority`: `high` when the plan needs that surplus for hot water (without
 it, it would heat more from the grid before the next appointment), `low`
-when it only fills the tank. The `tankwise_power_request` event fires when
-either changes, so a surplus manager can share the surplus between loads.
+when it only fills the tank. The `tankwise_power_request` event carries the
+surplus wanted and its priority, and fires when either changes, so a
+surplus manager can share the surplus between loads; a boost does not
+change it.
 
 With SolarSplit, choose its **Reserved surplus** sensor as the *Reserved
 surplus* input: SolarSplit reserves part of the surplus for loads ahead of the

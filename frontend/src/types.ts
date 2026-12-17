@@ -57,6 +57,8 @@ export interface CardConfig {
   show_heating?: boolean;
   show_actuator?: boolean;
   show_footer?: boolean;
+  /** The Boost / Cancel boost button of the heating row. */
+  show_boost_button?: boolean;
   dial_readonly?: boolean;
   animations?: boolean;
   /** Entities that replace the ones found from the config entry, by key. */

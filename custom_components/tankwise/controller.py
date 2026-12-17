@@ -18,6 +18,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import datetime, timedelta
 import logging
+import math
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.const import (
@@ -36,28 +37,36 @@ from homeassistant.const import (
     SERVICE_TURN_ON,
 )
 from homeassistant.core import (
+    CALLBACK_TYPE,
     Context,
     Event,
     EventStateChangedData,
+    HassJob,
     HomeAssistant,
     callback,
 )
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import issue_registry as ir
-from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.event import (
+    async_call_later,
+    async_track_state_change_event,
+)
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    ACTUATOR_SWITCH,
     CONF_BOOST_AS_SHORTAGE,
     CONF_CUTOFF_CALIBRATION_DAYS,
     CONF_CUTOFF_POWER_THRESHOLD,
     CONF_GUARDIAN_MINUTES,
+    CONF_RATED_POWER,
     CONF_REGULATOR_MARGIN,
     CONF_REGULATOR_OUTPUT_SWITCH,
     CONF_SAFETY_AUTOMATIONS,
     CONF_SAFETY_CUT_ENTITY,
     DOMAIN,
     EVENT_BOOST_FINISHED,
+    EVENT_BOOST_SKIPPED,
     EVENT_BOOST_STARTED,
     EVENT_GUARDIAN,
     ISSUE_CONFLICTING_AUTOMATIONS,
@@ -71,8 +80,16 @@ from .const import (
 )
 from .inputs import InputError, parse_bool
 from .messages import log, message
+from .model.actuator import ActuatorStatus
 from .model.appointments import required_temperature
-from .model.boost import Boost, BoostEnd
+from .model.boost import (
+    Boost,
+    BoostEnd,
+    BoostOutcome,
+    BoostRecord,
+    already_hot,
+    hottest,
+)
 from .model.control import (
     DEGRADED_LOOKAHEAD,
     PROBE_TIMEOUT,
@@ -126,6 +143,14 @@ MAINTENANCE_RISK_HORIZON = timedelta(hours=1)
 # this long at most.
 CALIBRATION_FULL_MARGIN = 0.5  # °C
 CALIBRATION_MAX = timedelta(hours=2)
+# An order for the actuator is shown as pending until its entity confirms
+# it, for this long at most.
+PENDING_TIMEOUT = timedelta(seconds=10)
+
+# Who asks for the power of the power request sensor.
+REQUEST_BOOST = "boost"
+REQUEST_GUARDIAN = "guardian"
+REQUEST_GRID = "grid"
 
 
 def _on_off(value: str) -> bool | None:
@@ -155,6 +180,11 @@ class TankWiseController:
         # so a restart does not announce them again).
         self.announced_risks: list[str] = []
         self.boost: Boost | None = None
+        # The last boost that ended or was not started, kept until the next.
+        self.last_boost: BoostRecord | None = None
+        # The state ordered to the actuator and not confirmed by it yet.
+        self._pending: bool | None = None
+        self._pending_cancel: CALLBACK_TYPE | None = None
         # Guardian of the appointments, and its switch.
         self.guardian = Guardian()
         self.guardian_enabled = True
@@ -183,6 +213,7 @@ class TankWiseController:
         entry = self.coordinator.config_entry
         switch = self.coordinator.heater_switch
         safety = self.safety_cut_entity
+        entry.async_on_unload(self._async_clear_pending)
         if not switch:
             return
         domains = {switch.split(".", 1)[0], "homeassistant"}
@@ -269,6 +300,11 @@ class TankWiseController:
                 self.boost = Boost.from_dict(boost)
             except ValueError as err:
                 _LOGGER.warning("Discarding stored boost: %s", err)
+        if last_boost := data.get("last_boost"):
+            try:
+                self.last_boost = BoostRecord.from_dict(last_boost)
+            except ValueError as err:
+                _LOGGER.warning("Discarding stored boost record: %s", err)
         self.guardian_enabled = bool(data.get("guardian_enabled", True))
         if guardian := data.get("guardian"):
             try:
@@ -282,6 +318,7 @@ class TankWiseController:
             **self.state.as_dict(),
             "announced_risks": list(self.announced_risks),
             "boost": self.boost.as_dict() if self.boost else None,
+            "last_boost": self.last_boost.as_dict() if self.last_boost else None,
             "guardian_enabled": self.guardian_enabled,
             "guardian": self.guardian.as_dict(),
             "calibrating_since": self.calibrating_since.isoformat()
@@ -319,6 +356,91 @@ class TankWiseController:
     def on_manual_change(self, now: datetime, value: bool) -> bool:
         """Record a manual mode change; return True if TankWise caused it."""
         return self.state.on_manual_change(now, value)
+
+    # ------------------------------------------------------------------
+    # Orders waiting for the actuator, and the power asked for
+    # ------------------------------------------------------------------
+
+    @property
+    def pending_mode(self) -> str | None:
+        """Return the state ordered to the actuator that it has not confirmed.
+
+        ``manual`` or ``automatic`` for a regulator, ``on`` or ``off`` for an
+        on/off actuator; None when nothing is waiting.
+        """
+        if self._pending is None:
+            return None
+        if self.coordinator.actuator_type == ACTUATOR_SWITCH:
+            status = ActuatorStatus.ON if self._pending else ActuatorStatus.OFF
+        else:
+            status = (
+                ActuatorStatus.MANUAL if self._pending else ActuatorStatus.AUTOMATIC
+            )
+        return status.value
+
+    @callback
+    def _async_clear_pending(self) -> None:
+        self._pending = None
+        if self._pending_cancel is not None:
+            self._pending_cancel()
+            self._pending_cancel = None
+
+    @callback
+    def _async_order_sent(self, entity_id: str, on: bool) -> None:
+        """An order went out: it is pending until the entity reports it.
+
+        The service call returns when the order is sent, not when the device
+        has obeyed: the state of the entity follows a moment later.
+        """
+        self._async_clear_pending()
+        state = self.hass.states.get(entity_id)
+        if state is not None and _on_off(state.state) is on:
+            return
+
+        @callback
+        def _expired(_now: datetime) -> None:
+            self._pending_cancel = None
+            if self._pending is None:
+                return
+            self._pending = None
+            _LOGGER.debug(
+                "%s did not confirm the order within %s", entity_id, PENDING_TIMEOUT
+            )
+            self.coordinator.async_update_live()
+
+        self._pending = on
+        self._pending_cancel = async_call_later(
+            self.hass, PENDING_TIMEOUT, HassJob(_expired, cancel_on_shutdown=True)
+        )
+
+    @callback
+    def async_control_state(self, value: bool | None) -> bool:
+        """The actuator reported its state; True if it confirms the order."""
+        if self._pending is None or value is not self._pending:
+            return False
+        self._async_clear_pending()
+        return True
+
+    def grid_request(self, tank: TankState) -> tuple[float, str] | None:
+        """Return the power TankWise asks from the grid now (W) and for what.
+
+        While TankWise holds the actuator on (manual mode at full power): a
+        boost, the guardian, or a heating of the plan or of the degraded
+        rule. None: it asks for nothing from the grid.
+        """
+        if not self.state.desired or self.coordinator.control_switch is None:
+            return None
+        power = tank.heater_power_w or float(
+            self.coordinator.parameters[CONF_RATED_POWER]
+        )
+        source = (
+            REQUEST_BOOST
+            if self.boost is not None
+            else REQUEST_GUARDIAN
+            if self.guardian.heating
+            else REQUEST_GRID
+        )
+        return float(round(power)), source
 
     # ------------------------------------------------------------------
     # Update
@@ -762,14 +884,13 @@ class TankWiseController:
         data = coordinator.data
         current = self._fresh_temperature(now, data.readings) if data else None
         title = coordinator.config_entry.title
-        if current is not None and current >= target:
-            log(
-                self.hass,
-                title,
-                "boost_not_needed",
-                temperature=f"{current:.1f}",
-                target=f"{target:.1f}",
-            )
+        # The probe, or the mean of the tank that the entities show: the
+        # boost is not started when either is already at the target.
+        tank = data.tank if data and data.tank.available else None
+        mean = tank.equivalent_temperature if tank else None
+        if already_hot(reached := hottest(current, mean), target):
+            assert reached is not None
+            await self._async_skip_boost(now, reached, target)
             return False
         previous = self.boost
         self.boost = Boost(
@@ -808,6 +929,90 @@ class TankWiseController:
             )
         await coordinator.async_refresh()
         return True
+
+    async def _async_skip_boost(
+        self, now: datetime, temperature: float, target: float
+    ) -> None:
+        """The tank is already at the boost target: say so and switch nothing."""
+        coordinator = self.coordinator
+        entry = coordinator.config_entry
+        log(
+            self.hass,
+            entry.title,
+            "boost_not_needed",
+            temperature=f"{temperature:.1f}",
+            target=f"{target:.1f}",
+        )
+        if self.boost is None:
+            self.last_boost = BoostRecord(
+                start=now,
+                end=now,
+                target=target,
+                outcome=BoostOutcome.SKIPPED_ALREADY_HOT,
+                temperature=temperature,
+            )
+        self.hass.bus.async_fire(
+            EVENT_BOOST_SKIPPED,
+            {
+                "entry_id": entry.entry_id,
+                "name": entry.title,
+                "temperature": round(temperature, 1),
+                "target": round(target, 1),
+            },
+        )
+        # The switch and the boost sensor show the reason at once.
+        if coordinator.data is not None:
+            coordinator.async_update_listeners()
+        await coordinator.notifier.async_boost_skipped(temperature, target)
+        await coordinator.async_save_now()
+
+    def boost_attributes(self, now: datetime) -> dict[str, Any]:
+        """Return the attributes of the boost switch and the boost sensor.
+
+        The boost in progress; without one, the last boost (how it ended,
+        or why it was not started), kept until the next one.
+        """
+        attributes: dict[str, Any] = dict.fromkeys(
+            (
+                "target_temperature",
+                "start",
+                "expected_end",
+                "deadline",
+                "minutes_left",
+                "energy_kwh",
+                "cost",
+                "end",
+                "end_reason",
+                "end_temperature",
+            )
+        )
+        if (boost := self.boost) is not None:
+            end = self.expected_boost_end(now)
+            return attributes | {
+                "target_temperature": round(boost.target, 1),
+                "start": boost.start.isoformat(),
+                "expected_end": end.isoformat() if end else None,
+                "deadline": boost.deadline.isoformat() if boost.deadline else None,
+                "minutes_left": max(0, math.ceil((end - now).total_seconds() / 60))
+                if end
+                else None,
+                "energy_kwh": round(boost.energy_kwh, 3),
+                "cost": round(boost.cost, 3),
+            }
+        if (last := self.last_boost) is not None:
+            return attributes | {
+                "target_temperature": round(last.target, 1),
+                "start": last.start.isoformat(),
+                "deadline": last.deadline.isoformat() if last.deadline else None,
+                "energy_kwh": round(last.energy_kwh, 3),
+                "cost": round(last.cost, 3),
+                "end": last.end.isoformat(),
+                "end_reason": last.outcome.value,
+                "end_temperature": round(last.temperature, 1)
+                if last.temperature is not None
+                else None,
+            }
+        return attributes
 
     async def async_retarget_boost(self) -> bool:
         """Give the boost in progress the target of the boost target number.
@@ -857,6 +1062,7 @@ class TankWiseController:
         if boost is None:
             return
         self.boost = None
+        self.last_boost = boost.finished(now, end, temperature)
         coordinator = self.coordinator
         title = coordinator.config_entry.title
         log(
@@ -915,6 +1121,9 @@ class TankWiseController:
             )
         except (HomeAssistantError, ValueError) as err:
             _LOGGER.warning("Could not switch %s: %s", entity_id, err)
+            return
+        if order.action in (Action.MANUAL_ON, Action.MANUAL_OFF):
+            self._async_order_sent(entity_id, on)
 
     def _log_order(
         self,

@@ -24,7 +24,7 @@ from .const import (
     NOTICE_PLAN_AT_RISK,
     NOTICE_SHORTAGE,
 )
-from .messages import MESSAGES, message
+from .messages import MESSAGES, message, number
 
 if TYPE_CHECKING:
     from .coordinator import TankWiseCoordinator
@@ -35,6 +35,8 @@ _LOGGER = logging.getLogger(__name__)
 
 NOTIFY_DOMAIN = "notify"
 SERVICE_SEND_MESSAGE = "send_message"
+# Not a notice to choose in the options: the answer to a boost asked for.
+NOTICE_BOOST_SKIPPED = "boost_skipped"
 
 
 class Notifier:
@@ -140,6 +142,34 @@ class Notifier:
                 needed=f"{intervention.needed_liters:.0f}",
             ),
         )
+
+    async def async_boost_skipped(self, temperature: float, target: float) -> None:
+        """A boost was asked for with the tank already at its target.
+
+        Whoever asked must know why nothing happens: always a persistent
+        notification, and also the notification targets when there are any.
+        """
+        entry = self.coordinator.config_entry
+        key = (
+            "notify_boost_skipped_above"
+            if temperature > target
+            else "notify_boost_skipped_close"
+        )
+        text = message(
+            self.hass,
+            key,
+            temperature=number(self.hass, temperature),
+            target=number(self.hass, target),
+        )
+        title = message(self.hass, "notify_title", name=entry.title)
+        persistent_notification.async_create(
+            self.hass,
+            text,
+            title=title,
+            notification_id=f"{DOMAIN}_{entry.entry_id}_{NOTICE_BOOST_SKIPPED}",
+        )
+        for target_id in self.coordinator.parameters.get(CONF_NOTIFY_TARGETS) or []:
+            await self._async_send_to(str(target_id), title, text)
 
     async def async_send(self, kind: str, text: str) -> None:
         """Send a notice to every target, or as a persistent notification."""

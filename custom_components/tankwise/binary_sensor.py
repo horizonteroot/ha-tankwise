@@ -143,6 +143,7 @@ class BoostActiveSensor(TankWiseEntity, BinarySensorEntity):
     _platform = "binary_sensor"
     _attr_device_class = BinarySensorDeviceClass.HEAT
     _attr_translation_key = "boost_active"
+    _unrecorded_attributes = frozenset({"expected_end", "minutes_left"})
 
     @property
     def is_on(self) -> bool:
@@ -151,20 +152,8 @@ class BoostActiveSensor(TankWiseEntity, BinarySensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Return the start, target, expected end, energy and cost."""
-        controller = self.coordinator.controller
-        boost = controller.boost
-        if boost is None:
-            return {}
-        end = controller.expected_boost_end(dt_util.utcnow())
-        return {
-            "start": boost.start.isoformat(),
-            "target_temperature": round(boost.target, 1),
-            "expected_end": end.isoformat() if end else None,
-            "deadline": boost.deadline.isoformat() if boost.deadline else None,
-            "energy_kwh": round(boost.energy_kwh, 3),
-            "cost": round(boost.cost, 3),
-        }
+        """The boost in progress, or how the last one ended."""
+        return self.coordinator.controller.boost_attributes(dt_util.utcnow())
 
 
 class GuardianActiveSensor(TankWiseEntity, BinarySensorEntity):

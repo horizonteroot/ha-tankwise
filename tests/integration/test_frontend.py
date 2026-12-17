@@ -50,6 +50,7 @@ CARD_KEYS = {
     "max_temperature",
     "boost",
     "cancel_boost",
+    "boost_switch",
 }
 
 
@@ -243,6 +244,7 @@ async def test_websocket_entries_and_config(
     assert entities["mode"] == "select.tankwise_mode"
     assert entities["boost_target"] == "number.tankwise_boost_target"
     assert entities["boost"] == "button.tankwise_boost"
+    assert entities["boost_switch"] == "switch.tankwise_boost"
     assert entities["cancel_boost"] == "button.tankwise_cancel_boost"
     assert entities["boost_active"] == "binary_sensor.tankwise_boost_active"
     for key in CARD_KEYS:

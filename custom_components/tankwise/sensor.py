@@ -41,7 +41,7 @@ from .const import (
 from .coordination import STATES as COORDINATION_STATES
 from .coordinator import TankWiseConfigEntry, TankWiseCoordinator, TankWiseData
 from .diagnostics import risk_report
-from .entity import AppointmentEntity, TankWiseEntity
+from .entity import AppointmentEntity, LiveEntity, TankWiseEntity
 from .inputs import state_unit
 from .model.actuator import ActuatorState, ActuatorStatus, actuator_state
 from .model.demand import MIN_READY_DAYS, day_type
@@ -676,18 +676,6 @@ SENSORS: tuple[TankWiseSensorDescription, ...] = (
         requires_tank=False,
     ),
     TankWiseSensorDescription(
-        key="power_request",
-        translation_key="power_request",
-        device_class=SensorDeviceClass.POWER,
-        native_unit_of_measurement=UnitOfPower.WATT,
-        state_class=SensorStateClass.MEASUREMENT,
-        value_fn=lambda data: data.power_request[0],
-        attributes_fn=lambda coordinator: {
-            "priority": coordinator.data.power_request[1]
-        },
-        requires_tank=False,
-    ),
-    TankWiseSensorDescription(
         key="last_anti_legionella",
         translation_key="last_anti_legionella",
         device_class=SensorDeviceClass.TIMESTAMP,
@@ -829,6 +817,7 @@ async def async_setup_entry(
             ),
             TargetTemperatureSensor(coordinator, "target_temperature"),
             ActuatorSensor(coordinator, "actuator"),
+            PowerRequestSensor(coordinator, "power_request"),
             HistoryImportSensor(coordinator, "history_import"),
             CoordinationSensor(coordinator, "coordination"),
             *(
@@ -914,7 +903,7 @@ class TankTemperatureSensor(TankWiseSensor):
     )
 
 
-class TargetTemperatureSensor(TankWiseEntity, SensorEntity):
+class TargetTemperatureSensor(LiveEntity, SensorEntity):
     """The temperature the tank is being heated to, or will be next."""
 
     _platform = "sensor"
@@ -966,13 +955,45 @@ class TargetTemperatureSensor(TankWiseEntity, SensorEntity):
         }
 
 
-class ActuatorSensor(TankWiseEntity, SensorEntity):
+class PowerRequestSensor(LiveEntity, SensorEntity):
+    """The power TankWise asks for now, from the grid or from the surplus.
+
+    The rated power of the element while TankWise holds the actuator on (a
+    boost, the guardian, a heating of the plan); else the surplus the plan
+    wants. ``surplus_w`` and ``priority`` are what SolarSplit is asked for.
+    """
+
+    _platform = "sensor"
+    _attr_translation_key = "power_request"
+    _attr_device_class = SensorDeviceClass.POWER
+    _attr_native_unit_of_measurement = UnitOfPower.WATT
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    @property
+    def native_value(self) -> float:
+        """Return the power asked for."""
+        return self.coordinator.requested_power()[0]
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Where the power is asked from, and the surplus wanted."""
+        surplus, priority = self.coordinator.data.power_request
+        return {
+            "source": self.coordinator.requested_power()[1],
+            "surplus_w": surplus,
+            "priority": priority,
+        }
+
+
+class ActuatorSensor(LiveEntity, SensorEntity):
     """What switches the heating element, and what it is doing."""
 
     _platform = "sensor"
     _attr_translation_key = "actuator"
     _attr_device_class = SensorDeviceClass.ENUM
-    _unrecorded_attributes = frozenset({"percent", "power_w", "heating"})
+    _unrecorded_attributes = frozenset(
+        {"percent", "power_w", "heating", "pending_mode"}
+    )
 
     def __init__(self, coordinator: TankWiseCoordinator, key: str) -> None:
         """Initialise the sensor."""
@@ -1017,6 +1038,8 @@ class ActuatorSensor(TankWiseEntity, SensorEntity):
         return {
             "type": state.type,
             "mode": state.mode,
+            # The state TankWise ordered and the actuator has not confirmed.
+            "pending_mode": coordinator.controller.pending_mode,
             # The regulator's own mode, as its entity gives it.
             "regulator_mode": mode_state.state
             if mode_state is not None

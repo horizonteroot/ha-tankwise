@@ -531,6 +531,15 @@
               "manual": "Manual"
             }
           },
+          "pending_mode": {
+            "name": "Waiting for",
+            "state": {
+              "automatic": "Automatic",
+              "manual": "Manual",
+              "on": "On",
+              "off": "Off"
+            }
+          },
           "regulator_mode": {
             "name": "Regulator mode"
           },
@@ -1105,8 +1114,21 @@
         }
       },
       "power_request": {
-        "name": "Requested surplus power",
+        "name": "Requested power",
         "state_attributes": {
+          "source": {
+            "name": "Asked from",
+            "state": {
+              "boost": "Grid (boost)",
+              "guardian": "Grid (guardian)",
+              "grid": "Grid (plan)",
+              "surplus": "Solar surplus",
+              "none": "Nothing"
+            }
+          },
+          "surplus_w": {
+            "name": "Surplus wanted"
+          },
           "priority": {
             "name": "Priority",
             "state": {
@@ -1214,6 +1236,49 @@
       }
     },
     "switch": {
+      "boost": {
+        "name": "Boost",
+        "state_attributes": {
+          "target_temperature": {
+            "name": "Target temperature"
+          },
+          "start": {
+            "name": "Start"
+          },
+          "expected_end": {
+            "name": "Expected end"
+          },
+          "deadline": {
+            "name": "Latest end"
+          },
+          "minutes_left": {
+            "name": "Minutes left"
+          },
+          "energy_kwh": {
+            "name": "Energy"
+          },
+          "cost": {
+            "name": "Cost"
+          },
+          "end": {
+            "name": "End"
+          },
+          "end_reason": {
+            "name": "How it ended",
+            "state": {
+              "reached_target": "Target reached",
+              "thermostat_cutoff": "Thermostat cut-off",
+              "deadline": "Maximum duration",
+              "safety": "Safety",
+              "cancelled": "Cancelled",
+              "skipped_already_hot": "Not started: already hot"
+            }
+          },
+          "end_temperature": {
+            "name": "Temperature at the end"
+          }
+        }
+      },
       "appointment_enabled": {
         "name": "{appointment} active"
       },
@@ -1283,23 +1348,43 @@
       "boost_active": {
         "name": "Boost active",
         "state_attributes": {
-          "start": {
-            "name": "Start"
-          },
           "target_temperature": {
             "name": "Target temperature"
+          },
+          "start": {
+            "name": "Start"
           },
           "expected_end": {
             "name": "Expected end"
           },
           "deadline": {
-            "name": "Maximum end"
+            "name": "Latest end"
+          },
+          "minutes_left": {
+            "name": "Minutes left"
           },
           "energy_kwh": {
             "name": "Energy"
           },
           "cost": {
             "name": "Cost"
+          },
+          "end": {
+            "name": "End"
+          },
+          "end_reason": {
+            "name": "How it ended",
+            "state": {
+              "reached_target": "Target reached",
+              "thermostat_cutoff": "Thermostat cut-off",
+              "deadline": "Maximum duration",
+              "safety": "Safety",
+              "cancelled": "Cancelled",
+              "skipped_already_hot": "Not started: already hot"
+            }
+          },
+          "end_temperature": {
+            "name": "Temperature at the end"
           }
         }
       },

@@ -67,10 +67,18 @@ NEW_IN_0_23 = (
     "model_accuracy",
     "reset_cutoff_calibration",
 )
-NEW_ENTITIES = ("insufficient_capacity", "coordination", *NEW_IN_0_21, *NEW_IN_0_23)
+# 0.24.0: the boost switch.
+NEW_IN_0_24 = ("boost_switch",)
+NEW_ENTITIES = (
+    "insufficient_capacity",
+    "coordination",
+    *NEW_IN_0_21,
+    *NEW_IN_0_23,
+    *NEW_IN_0_24,
+)
 NEW_ENTITIES_OF = {
-    "compat_0_20_2": (*NEW_IN_0_21, *NEW_IN_0_23),
-    **dict.fromkeys(RELEASES_0_22, NEW_IN_0_23),
+    "compat_0_20_2": (*NEW_IN_0_21, *NEW_IN_0_23, *NEW_IN_0_24),
+    **dict.fromkeys(RELEASES_0_22, (*NEW_IN_0_23, *NEW_IN_0_24)),
 }
 NEW_SERVICES = ["reset_cutoff_calibration"]
 # Config entry minor version each release saved.

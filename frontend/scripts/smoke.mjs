@@ -242,7 +242,7 @@ async function main() {
     const height = 1 - (line - water[0]) / water[1];
     check("the line is at the height of the frontier", Math.abs(height - 0.733) < 0.01, height);
     check("37 litres, 27 % useful", /^37 ?L$/.test(await tab.evaluate("T.text('.liters .figure')")) && (await tab.evaluate("T.text('.tile.useful .v')")) === "27 %");
-    check("target scheduled at 04:10", (await tab.evaluate("T.text('.dial-centre .big')")) === "42°" && (await tab.evaluate("T.text('.owner')")) === "TankWise · at 04:10", await tab.evaluate("T.text('.owner')"));
+    check("target scheduled at 04:10", (await tab.evaluate("T.text('.dial-centre .big')")) === "42°" && (await tab.evaluate("T.text('.owner')")) === "Plan target · 04:10–04:55", await tab.evaluate("T.text('.owner')"));
     check("morning appointment", (await tab.evaluate("T.text('.row.appointment .first')")) === "Morning · 05:00 · 55 L");
     check("grid heating: time, duration, energy and origin", (await tab.evaluate("T.text('.row.heating .first')")) === "04:10 · 45 min · 1.2 kWh" && (await tab.evaluate("T.text('.row.heating .second')")) === "Next heating · Off-peak grid" && (await tab.evaluate("T.count('.row.heating .icon.blue')")) === 1, await tab.evaluate("T.texts('.row.heating span')"));
     check("switch row: off", (await tab.evaluate("T.text('.row.actuator.switch .first')")) === "Water heater switch" && (await tab.evaluate("T.text('.row.actuator.switch .pill')")) === "Off" && (await tab.evaluate("T.count('.row.actuator.regulator')")) === 0);
@@ -285,10 +285,10 @@ async function main() {
 
   await run("Languages", "case=boost&lang=es", async (tab) => {
     await tab.checkPorts("boost");
-    check("Spanish from the profile", (await tab.evaluate("T.text('.title')")) === "Termo" && (await tab.evaluate("T.text('.owner')")) === "Boost manual" && (await tab.evaluate("T.text('.row.heating .first')")) === "Boost manual · 1540 W" && (await tab.evaluate("T.text('.row.heating .second')")) === "hasta 60 °C o 90 min" && (await tab.evaluate("T.text('.row.actuator .first')")) === "Derivador · Manual" && (await tab.evaluate("T.text('.liters .caption')")) === "de ducha a 40 °C" && (await tab.evaluate("T.text('.tile.mean .v')")) === "44,8 °C", await tab.evaluate("T.texts('.row .first, .row .second, .owner')"));
+    check("Spanish from the profile", (await tab.evaluate("T.text('.title')")) === "Termo" && (await tab.evaluate("T.text('.owner')")) === "Boost manual" && (await tab.evaluate("T.text('.row.heating .first')")) === "Boost hasta 60 °C" && (await tab.evaluate("T.text('.row.heating .second')")) === "quedan ~55 min · 1.540 W" && (await tab.evaluate("T.text('.dial-centre .cap')")) === "Boost" && (await tab.evaluate("T.text('.boost-toggle')")) === "Cancelar boost" && (await tab.evaluate("T.text('.row.actuator .first')")) === "Derivador · Manual" && (await tab.evaluate("T.text('.liters .caption')")) === "de ducha a 40 °C" && (await tab.evaluate("T.text('.tile.mean .v')")) === "44,8 °C", await tab.evaluate("T.texts('.row .first, .row .second, .owner')"));
     let other = await open("case=tepid&lang=fr&server=es");
     try {
-      check("falls back to the server", (await other.evaluate("T.text('.row.actuator .pill')")) === "Apagado" && (await other.evaluate("T.text('.owner')")) === "TankWise · a las 04:10");
+      check("falls back to the server", (await other.evaluate("T.text('.row.actuator .pill')")) === "Apagado" && (await other.evaluate("T.text('.owner')")) === "Objetivo del plan · 04:10–04:55");
     } finally {
       await other.close();
     }
@@ -334,7 +334,7 @@ async function main() {
 
   await run("Editor", "case=hot&view=editor", async (tab) => {
     const labels = await tab.evaluate("T.texts('.field > span, legend, .check span, summary')");
-    check("offers every option", ["TankWise entry", "Title", "Style", "Size", "Language", "Target temperature dial", "Next appointment", "Heating", "Actuator", "Cost and shortages", "Read-only dial (no boost)", "Animations", "Entities (optional)"].every((label) => labels.includes(label)), labels);
+    check("offers every option", ["TankWise entry", "Title", "Style", "Size", "Language", "Target temperature dial", "Next appointment", "Heating", "Boost button", "Actuator", "Cost and shortages", "Read-only dial (no boost)", "Animations", "Entities (optional)"].every((label) => labels.includes(label)), labels);
     const change = (selector, assignment) =>
       tab.evaluate(`(function () { var node = T.one(${JSON.stringify(selector)}); ${assignment}; node.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
     const last = () => tab.evaluate("(function () { var events = window.__events.filter(function (event) { return event.type === 'config-changed'; }); return events.length ? events[events.length - 1].config : null; })()");
@@ -371,7 +371,7 @@ async function main() {
     await until(async () => (await tab.evaluate("T.calls()")).length >= 2, "the boost calls", 5000).catch(() => undefined);
     await sleep(150);
     const calls = await tab.evaluate("T.calls()");
-    check("then the boost target and the boost button", calls.join() === "number.set_value:number.tankwise_boost_target=67,button.press:button.tankwise_boost", calls);
+    check("then the boost target and the boost switch", calls.join() === "number.set_value:number.tankwise_boost_target=67,switch.turn_on:switch.tankwise_boost", calls);
     check("the dial follows the boost", (await tab.evaluate("T.text('.owner')")) === "Manual boost" && (await tab.now()) === 67 && (await tab.evaluate("T.count('.owner .countdown')")) === 0, await tab.evaluate("T.text('.owner')"));
   });
 
@@ -407,7 +407,7 @@ async function main() {
     check("released at 50°: the countdown starts", (await tab.now()) === 50 && (await tab.evaluate("T.count('.owner .countdown')")) === 1, await tab.now());
     await until(async () => (await tab.evaluate("T.calls()")).length >= 2, "the boost calls", 5000).catch(() => undefined);
     const calls = await tab.evaluate("T.calls()");
-    check("boost at the target set", calls.join() === "number.set_value:number.tankwise_boost_target=50,button.press:button.tankwise_boost", calls);
+    check("boost at the target set", calls.join() === "number.set_value:number.tankwise_boost_target=50,switch.turn_on:switch.tankwise_boost", calls);
   });
 
   await run("Dial: the opening, the ends and the buttons", `case=hot&${dial}&react=0`, async (tab) => {
@@ -432,7 +432,7 @@ async function main() {
     await tab.key("Enter", "Enter", 13);
     await sleep(150);
     const calls = await tab.evaluate("T.calls()");
-    check("Enter starts it at once", calls.join() === "number.set_value:number.tankwise_boost_target=64,button.press:button.tankwise_boost", calls);
+    check("Enter starts it at once", calls.join() === "number.set_value:number.tankwise_boost_target=64,switch.turn_on:switch.tankwise_boost", calls);
     check("waiting for TankWise", (await tab.evaluate("T.text('.owner')")) === "Starting boost…", await tab.evaluate("T.text('.owner')"));
   });
 
@@ -445,7 +445,7 @@ async function main() {
     await sleep(300);
     let calls = await tab.evaluate("T.calls()");
     check("moving the dial only changes the target (no button)", calls.join() === "number.set_value:number.tankwise_boost_target=62", calls);
-    check("the boost goes on at the new target", (await tab.now()) === 62 && (await tab.evaluate("T.text('.owner')")) === "Manual boost" && (await tab.evaluate("T.text('.row.heating .second')")) === "until 62 °C or 90 min", await tab.evaluate("T.texts('.owner, .row.heating .second')"));
+    check("the boost goes on at the new target", (await tab.now()) === 62 && (await tab.evaluate("T.text('.owner')")) === "Manual boost" && (await tab.evaluate("T.text('.row.heating .first')")) === "Boost until 62 °C" && (await tab.evaluate("T.text('.row.heating .second')")) === "~55 min left · 1,540 W", await tab.evaluate("T.texts('.owner, .row.heating .first, .row.heating .second')"));
     const [cx, cy] = await tab.centreOf(".dial-centre");
     await tab.click(cx, cy);
     await sleep(100);
@@ -453,8 +453,57 @@ async function main() {
     await tab.clickOn(".owner .cancel-boost");
     await sleep(150);
     calls = await tab.evaluate("T.calls()");
-    check("and cancels it with its button", calls.length === 2 && calls[1] === "button.press:button.tankwise_cancel_boost", calls);
+    check("and cancels it with the switch", calls.length === 2 && calls[1] === "switch.turn_off:switch.tankwise_boost", calls);
     check("back to TankWise", (await tab.evaluate("T.text('.owner')")) === "TankWise · idle" && (await tab.evaluate("T.count('.owner .cancel-boost')")) === 0, await tab.evaluate("T.text('.owner')"));
+  });
+
+  await run("Boost button: one control with the state of the boost", "case=hot&answer=500", async (tab) => {
+    check("off: it offers a boost", (await tab.evaluate("T.text('.boost-toggle')")) === "Boost" && (await tab.evaluate("T.attr('.boost-toggle', 'aria-pressed')")) === "false" && (await tab.evaluate("T.count('.boost-toggle.on')")) === 0 && (await tab.evaluate("T.one('.boost-toggle').disabled")) === false);
+    check("the target of the dial is the plan's or TankWise's own", (await tab.evaluate("T.text('.dial-centre .cap')")) === "Target", await tab.evaluate("T.text('.dial-centre .cap')"));
+    await tab.clickOn(".boost-toggle");
+    check("pressed: disabled while TankWise answers", (await tab.evaluate("T.one('.boost-toggle').disabled")) === true && (await tab.evaluate("T.attr('.boost-toggle', 'aria-busy')")) === "true");
+    // The centre of a disabled button takes no click; neither does the row behind it.
+    await tab.clickOn(".boost-toggle");
+    await tab.clickOn(".boost-toggle");
+    let calls = await tab.evaluate("T.calls()");
+    check("pressing again sends nothing more", calls.join() === "switch.turn_on:switch.tankwise_boost", calls);
+    check("and the row behind the button does not open", (await tab.evaluate("window.__events.length")) === 0, await tab.evaluate("window.__events"));
+    await until(() => tab.evaluate("T.text('.boost-toggle') === 'Cancel boost'"), "the boost", 3000).catch(() => undefined);
+    check("on: it offers to cancel, free again", (await tab.evaluate("T.text('.boost-toggle')")) === "Cancel boost" && (await tab.evaluate("T.attr('.boost-toggle', 'aria-pressed')")) === "true" && (await tab.evaluate("T.count('.boost-toggle.on')")) === 1 && (await tab.evaluate("T.one('.boost-toggle').disabled")) === false);
+    check("the dial says BOOST with the boost target", (await tab.evaluate("T.text('.dial-centre .cap.boost')")) === "Boost" && (await tab.evaluate("T.text('.dial-centre .big')")) === "60°" && (await tab.evaluate("T.text('.owner.amber')")) === "Manual boost", await tab.evaluate("T.texts('.dial-centre span, .owner')"));
+    check("the status line: target, time left and power", (await tab.evaluate("T.text('.row.heating .first')")) === "Boost until 60 °C" && (await tab.evaluate("T.text('.row.heating .second')")) === "~55 min left · 1,540 W" && (await tab.evaluate("T.text('.row.actuator .first')")) === "Diverter · Manual", await tab.evaluate("T.texts('.row .first, .row .second')"));
+    await tab.clickOn(".boost-toggle");
+    await until(() => tab.evaluate("T.text('.boost-toggle') === 'Boost'"), "the cancellation", 3000).catch(() => undefined);
+    calls = await tab.evaluate("T.calls()");
+    check("cancelled with the same switch", calls.join() === "switch.turn_on:switch.tankwise_boost,switch.turn_off:switch.tankwise_boost" && (await tab.evaluate("T.text('.boost-toggle')")) === "Boost" && (await tab.evaluate("T.text('.owner')")) === "TankWise · idle", calls);
+    check("no errors", (await tab.clean()).length === 0, await tab.clean());
+  });
+
+  await run("Boost button: the tank is already hot", "case=hot&hot=1&lang=es", async (tab) => {
+    await tab.clickOn(".boost-toggle");
+    await sleep(200);
+    const calls = await tab.evaluate("T.calls()");
+    check("the boost is asked for once", calls.join() === "switch.turn_on:switch.tankwise_boost", calls);
+    check("and the card says why it did not start", (await tab.evaluate("T.text('.owner.amber .notice')")) === "Ya está a 60,9 °C · boost no iniciado" && (await tab.evaluate("T.text('.boost-toggle')")) === "Boost" && (await tab.evaluate("T.one('.boost-toggle').disabled")) === false, await tab.evaluate("T.texts('.owner, .boost-toggle')"));
+    check("no errors", (await tab.clean()).length === 0, await tab.clean());
+  });
+
+  await run("Boost button: the target of the plan and its slot", "case=tepid&lang=es", async (tab) => {
+    check("labelled as the plan's, with the slot it applies to", (await tab.evaluate("T.text('.dial-centre .cap')")) === "Plan" && (await tab.evaluate("T.text('.owner')")) === "Objetivo del plan · 04:10–04:55", await tab.evaluate("T.texts('.dial-centre .cap, .owner')"));
+  });
+
+  await run("Boost button: one line in the compact card", "case=boost&size=compact", async (tab) => {
+    check("target, time left and power together", (await tab.evaluate("T.text('.row.heating .first')")) === "Boost until 60 °C · ~55 min left · 1,540 W", await tab.evaluate("T.text('.row.heating .first')"));
+  });
+
+  await run("Boost button: hidden when asked, and with a read-only dial", "case=hot&boost_button=0", async (tab) => {
+    check("no button with the option off", (await tab.evaluate("T.count('.boost-toggle')")) === 0 && (await tab.evaluate("T.count('.row.heating')")) === 1);
+    const other = await open("case=hot&readonly=1");
+    try {
+      check("nor with a read-only dial", (await other.evaluate("T.count('.boost-toggle')")) === 0);
+    } finally {
+      await other.close();
+    }
   });
 
   await run("Dial: read only", `case=hot&${dial}&readonly=1`, async (tab) => {

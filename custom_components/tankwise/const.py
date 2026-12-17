@@ -384,6 +384,7 @@ EVENT_PLAN_AT_RISK: Final = "tankwise_plan_at_risk"
 EVENT_POWER_REQUEST: Final = "tankwise_power_request"
 EVENT_BOOST_STARTED: Final = "tankwise_boost_started"
 EVENT_BOOST_FINISHED: Final = "tankwise_boost_finished"
+EVENT_BOOST_SKIPPED: Final = "tankwise_boost_skipped"
 EVENT_GUARDIAN: Final = "tankwise_guardian"
 
 # Services

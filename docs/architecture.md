@@ -513,6 +513,29 @@ The safeties are those of the manual mode in every case. The *Actuator*
 sensor (`model/actuator.py`) publishes the kind, the mode and the output or
 state for the card.
 
+**The actuator between two samples (0.24).** An order is sent inside the
+sample of the minute, after the inputs were read, and the device obeys a
+moment later (some 110 ms for an ESPHome diverter): the published readings
+would show the state before the order until the next sample. So the
+coordinator follows the entities of the actuator (the control switch, the
+regulator mode entity, the output switch, the regulator sensor and the
+power sensor) and, when one changes, replaces the mode, the output and the
+power of the published readings and writes only the entities that follow
+the actuator (`LiveEntity`: *Actuator*, *Target temperature*, *Requested
+power*). Power changes below 50 W that do not cross the heating threshold
+are left for the next sample. The tank model is not touched: it keeps its
+own samples. The state published is always one that was read from the
+entity; an order that is not confirmed yet is published apart, as
+`pending_mode`, until the entity reports it or 10 seconds pass
+(`TankWiseController.pending_mode`).
+
+**Requested power.** `TankWiseCoordinator.requested_power` is what TankWise
+asks for now: the power of the element while the controller holds the
+actuator on (`grid_request`: boost, guardian or a grid heating), else the
+surplus the plan wants. The coordination messages and the
+`tankwise_power_request` event still carry the surplus alone
+(`TankWiseData.power_request`): a boost is not a request for surplus.
+
 ### Target temperature
 
 `model/target.py` gives one value for a dial: the target of the boost in
@@ -525,6 +548,13 @@ rule is used. It only reads the plan: it decides nothing.
 
 Changing the boost target number while a boost runs retargets that boost
 (`TankWiseController.async_retarget_boost`): same start, deadline and energy.
+
+A boost is not started with the tank within `SKIP_MARGIN` (0.5 °C) of its
+target (`model/boost.already_hot`), taking the hotter of the probe and the
+mean of the tank that the entities show: the boost ends on the probe, and
+the user asks with the mean in front of them. The last boost that ended, or
+that was not started, is kept as a `BoostRecord` (in the store, optional
+key `last_boost`) for the attributes of the boost switch and sensor.
 
 ## Layer profile
 
@@ -550,7 +580,9 @@ it. The URL carries the version and a hash of the bundle
 entities by key (from the unique IDs), the volume and the kind of actuator:
 the card is configured with the entry alone. The card computes nothing about
 the tank: layers, target and actuator come from the sensors above. A boost
-from the dial uses the boost target number and the boost button.
+from the dial or from the Boost button uses the boost target number and the
+boost switch (the two buttons without it); while one runs, the target and
+the time left come from the attributes of the switch.
 
 The sources are in `frontend/` (TypeScript, Lit, Rollup; one ES2019 module
 with no external resources).

@@ -1,4 +1,4 @@
-"""Switch entities: enable or suspend each appointment."""
+"""Switch entities: the boost, the settings and each appointment."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from .coordinator import TankWiseConfigEntry
 from .entity import AppointmentEntity, TankWiseEntity
@@ -20,10 +21,11 @@ async def async_setup_entry(
     entry: TankWiseConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up one switch per appointment."""
+    """Set up the boost switch, the settings and one switch per appointment."""
     coordinator = entry.runtime_data
     async_add_entities(
         [
+            BoostSwitch(coordinator, "boost_switch", "boost"),
             CompensationCapSwitch(coordinator, "compensation_cap"),
             AntiLegionellaSwitch(coordinator, "anti_legionella"),
             GuardianSwitch(coordinator, "guardian"),
@@ -33,6 +35,42 @@ async def async_setup_entry(
             ),
         ]
     )
+
+
+class BoostSwitch(TankWiseEntity, SwitchEntity):
+    """The boost: on starts it, off cancels it, and its state is the boost's.
+
+    One control for a dashboard: it is on exactly while a boost is in
+    progress, and goes off the moment the boost ends, whatever the reason.
+    Its attributes are those of the boost sensor.
+    """
+
+    _platform = "switch"
+    _attr_translation_key = "boost"
+    _unrecorded_attributes = frozenset({"expected_end", "minutes_left"})
+
+    @property
+    def is_on(self) -> bool:
+        """Return True while boosting."""
+        return self.coordinator.controller.boost is not None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """The boost in progress, or how the last one ended."""
+        return self.coordinator.controller.boost_attributes(dt_util.utcnow())
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Start a boost with the boost target and duration numbers."""
+        controller = self.coordinator.controller
+        if controller.boost is None:
+            await controller.async_start_boost()
+        # Not started (the tank is already hot): back to off at once.
+        self.async_write_ha_state()
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Cancel the boost in progress."""
+        await self.coordinator.controller.async_cancel_boost()
+        self.async_write_ha_state()
 
 
 class AppointmentSwitch(AppointmentEntity, SwitchEntity):

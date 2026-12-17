@@ -7,6 +7,95 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-17
+
+### Added
+
+- **Boost switch** (`switch.tankwise_boost`): one control for the boost with
+  a state of its own. On starts a boost, off cancels it, and it is on exactly
+  while a boost runs: it goes off the moment the boost ends, whatever the
+  reason. Icon `mdi:rocket-launch` on and `mdi:rocket-launch-outline` off.
+  The *Boost* and *Cancel boost* buttons are kept.
+- **How the last boost ended.** The boost switch and the *Boost active*
+  sensor share their attributes: `target_temperature`, `start`,
+  `expected_end`, `deadline`, `minutes_left`, `energy_kwh`, `cost` and, once
+  the boost has ended, `end`, `end_temperature` and `end_reason`
+  (`reached_target`, `thermostat_cutoff`, `deadline`, `safety`, `cancelled`
+  or `skipped_already_hot`). They stay until the next boost, also over a
+  restart.
+- **A boost that is not needed does not start.** With the tank already at
+  the boost target or within 0.5 °C of it (the probe, or the mean
+  temperature the entities show, whichever is hotter) nothing is switched.
+  The `tankwise_boost_skipped` event fires with the `temperature` and the
+  `target`, and a persistent notification says why, in the language of Home
+  Assistant; it also goes to the notification targets of the options when
+  there are any.
+- **Card: a Boost / Cancel boost button** in the heating row, on the new
+  switch, outlined when there is no boost and filled while one runs. After a
+  press it is disabled until TankWise answers (5 seconds at most). New card
+  option `show_boost_button` (on by default), in the visual editor.
+- **Card: the boost on the dial.** While a boost runs the dial says *Boost*
+  with the target of the boost, and the heating row reads *Boost until
+  60 °C* with the time left and the real power. A boost that was not started
+  because the tank was hot is told for a few seconds.
+- *Actuator* sensor: attribute `pending_mode`, the state TankWise has just
+  ordered and the actuator has not confirmed yet.
+- *Requested power* sensor: attributes `source` (`boost`, `guardian`,
+  `grid`, `surplus` or `none`) and `surplus_w`.
+
+### Changed
+
+- The sensor *Requested surplus power* is now **Requested power**: while
+  TankWise holds the actuator on (a boost, the guardian, a heating of the
+  plan) it shows the power of the element, and otherwise the surplus the
+  plan wants, as before. Its entity ID and unique ID do not change. The
+  `tankwise_power_request` event and what SolarSplit is told are unchanged:
+  the surplus wanted and its priority.
+- Card: the target of the dial is labelled *Plan* when it is the plan's, and
+  the line under the dial gives the slot it applies to (*Plan target ·
+  14:30–15:00*). The dial and the Boost button use the boost switch instead
+  of the two buttons.
+- A boost was already refused with the probe at its target; it is now also
+  refused within 0.5 °C of it, and when the mean of the tank is there.
+
+### Fixed
+
+- **The actuator sensor showed the state before each order for up to a
+  minute.** The state was written right after the order was sent, before the
+  regulator obeyed (some 110 ms later), and not again until the next sample:
+  after starting a boost it said `automatic`, after cancelling it said
+  `manual`, and pressing again before the next sample kept it wrong.
+  TankWise now follows the entities of the actuator (the mode switch, the
+  regulator mode entity, the output switch, the regulator sensor and the
+  real power) and writes the *Actuator* sensor, the *Requested power* sensor
+  and the `heating` and `origin` attributes of the *Target temperature*
+  sensor as they change. An order that is not confirmed yet is shown as
+  `pending_mode`, never as the state.
+- **The requested power stayed at 0 W during a boost**, with the element at
+  full power.
+- **A boost started with the tank above its target** (60.9 °C for a target
+  of 60 °C): the boost looked at the probe alone, which read lower than the
+  mean of the tank, switched the regulator and heated for a few minutes.
+- Card: with the element heating and the next heating of the plan still to
+  come, the heating row gave the origin and the end of that future heating
+  (*Heating now · Off-peak grid · until 15:00*) as if it were the one in
+  progress.
+
+### When updating
+
+- Nothing is lost and nothing has to be configured: no migration, no new
+  option in the integration. One entity is new, `switch.tankwise_boost`.
+- **Replace the tile cards of the Boost and Cancel boost buttons with the
+  new switch** (a tile of `switch.tankwise_boost`), or remove them and use
+  the Boost button of the TankWise card. The switch shows whether a boost is
+  running; the buttons only showed when they were last pressed. Conditional
+  cards on `binary_sensor.tankwise_boost_active` are no longer needed for
+  this.
+- The buttons, the services and the blueprint keep working: automations
+  need no change.
+- Reload the dashboard once (or clear the cache of the companion app) so
+  the browser takes the new card.
+
 ## [0.23.0] - 2026-12-16
 
 ### Added

@@ -60,6 +60,21 @@ class TankWiseEntity(CoordinatorEntity[TankWiseCoordinator]):
         return self._object_id
 
 
+class LiveEntity(TankWiseEntity):
+    """Entity that follows the actuator between two samples.
+
+    Written again as soon as the mode, the output or the power of the
+    actuator changes, without waiting for the next sample.
+    """
+
+    async def async_added_to_hass(self) -> None:
+        """Follow the actuator."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            self.coordinator.async_add_live_listener(self.async_write_ha_state)
+        )
+
+
 def appointment_unique_key(appointment_id: str, kind: str) -> str:
     """Return the unique ID suffix of an appointment entity."""
     return f"appointment_{appointment_id}_{kind}"

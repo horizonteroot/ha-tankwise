@@ -208,6 +208,13 @@ RISK_DEMAND = "demand"
 # for the loads ahead of the water heater it would be at risk, and SolarSplit
 # gives the water heater priority while this sensor is on.
 RISK_SOLAR_PRIORITY = "solar_priority"
+# Between two samples the entities that follow the actuator are written
+# again when the power moves this much (W), or the output this much (% or W).
+LIVE_POWER_STEP = 50.0
+LIVE_REGULATOR_STEP = 1.0
+# Where the power of the power request sensor comes from, besides the grid.
+REQUEST_SURPLUS = "surplus"
+REQUEST_NONE = "none"
 
 
 @dataclass(frozen=True, slots=True)
@@ -317,6 +324,8 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         self.settings: dict[str, float] = dict(DEFAULT_SETTINGS)
         self.bootstrap = BootstrapInfo(BootstrapStatus.PENDING)
         self._last_sample: TankSample | None = None
+        # Entities that follow the actuator between two samples.
+        self._live_listeners: list[Callable[[], None]] = []
         # The thermostat as last observed, for SolarSplit: open after a cut-off
         # until the element is seen drawing power again. Not saved: after a
         # start it is taken as closed until a cut-off is observed.
@@ -748,7 +757,21 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
                 update(new_state.last_updated, new_state)
             else:
                 detector.update_power(new_state.last_changed, _power_watts(new_state))
+            if entity_id in live:
+                self._async_actuator_changed(force=entity_id == mode_entity)
 
+        mode_entity = options.get(CONF_REGULATOR_MODE_ENTITY)
+        live = {
+            item
+            for item in (
+                power,
+                regulator,
+                manual,
+                mode_entity,
+                options.get(CONF_REGULATOR_OUTPUT_SWITCH),
+            )
+            if item
+        }
         tracked = [
             entity_id
             for entity_id in (power, regulator, manual, occupancy, *health)
@@ -832,6 +855,81 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
                     self.hass, sorted(tracked), _async_changed
                 )
             )
+
+    # ------------------------------------------------------------------
+    # The actuator between two samples
+    # ------------------------------------------------------------------
+
+    @callback
+    def async_add_live_listener(self, update: Callable[[], None]) -> Callable[[], None]:
+        """Call ``update`` when the actuator changes; return how to stop."""
+        self._live_listeners.append(update)
+
+        @callback
+        def _remove() -> None:
+            if update in self._live_listeners:
+                self._live_listeners.remove(update)
+
+        return _remove
+
+    @callback
+    def async_update_live(self) -> None:
+        """Write the entities that follow the actuator."""
+        if self.data is None:
+            return
+        for update in list(self._live_listeners):
+            update()
+
+    @callback
+    def _async_actuator_changed(self, *, force: bool = False) -> None:
+        """Take the actuator as its entities give it now, without the model.
+
+        The orders of TankWise reach the device a moment after they are
+        sent, and the sample of the minute was read before them: the mode,
+        the output and the power of the published data follow the entities,
+        so the actuator sensor never waits for the next sample. Only what
+        describes the actuator changes; the tank model keeps its samples.
+        """
+        data = self.data
+        if data is None:
+            return
+        options = self.config_entry.options
+        old = data.readings
+        new = replace(
+            old,
+            power=self._read_measurement(
+                self.config_entry.data.get(CONF_POWER_SENSOR), "power"
+            ),
+            regulator=self._read_float(options.get(CONF_REGULATOR_SENSOR)),
+            manual_mode=self._read_bool(self.control_switch),
+            regulator_output=self._read_bool(options.get(CONF_REGULATOR_OUTPUT_SWITCH)),
+        )
+        confirmed = self.controller.async_control_state(new.manual_mode)
+        threshold = float(self.parameters[CONF_CUTOFF_POWER_THRESHOLD])
+        if not (
+            force
+            or confirmed
+            or new.manual_mode != old.manual_mode
+            or new.regulator_output != old.regulator_output
+            or _moved(old.power, new.power, LIVE_POWER_STEP)
+            or _above(old.power, threshold) != _above(new.power, threshold)
+            or _moved(old.regulator, new.regulator, LIVE_REGULATOR_STEP)
+        ):
+            return
+        self.data = replace(data, readings=new)
+        self.async_update_live()
+
+    def requested_power(self) -> tuple[float, str]:
+        """Return the power TankWise asks for now (W) and where from.
+
+        From the grid while TankWise holds the actuator on (``boost``,
+        ``guardian`` or ``grid``); else the surplus the plan wants
+        (``surplus``), or nothing (``none``).
+        """
+        if (grid := self.controller.grid_request(self.data.tank)) is not None:
+            return grid
+        surplus = self.data.power_request[0]
+        return surplus, REQUEST_SURPLUS if surplus > 0 else REQUEST_NONE
 
     def _regulator_entities(self) -> list[str]:
         """Regulator entities, announced to SolarSplit to tell the same heater."""
@@ -1870,6 +1968,17 @@ def _is_on(state: State | None) -> bool | None:
     if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
         return None
     return state.state == "on"
+
+
+def _moved(old: float | None, new: float | None, step: float) -> bool:
+    """Return True if a reading appeared, vanished or moved by ``step``."""
+    if old is None or new is None:
+        return old is not new
+    return abs(new - old) >= step
+
+
+def _above(value: float | None, threshold: float) -> bool:
+    return value is not None and value > threshold
 
 
 def _numeric(state: State | None) -> float | None:

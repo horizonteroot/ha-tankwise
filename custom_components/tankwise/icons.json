@@ -117,7 +117,7 @@
         "default": "mdi:thermometer-check"
       },
       "power_request": {
-        "default": "mdi:solar-power-variant"
+        "default": "mdi:flash-outline"
       },
       "last_anti_legionella": {
         "default": "mdi:bacteria-outline"
@@ -161,6 +161,12 @@
       }
     },
     "switch": {
+      "boost": {
+        "default": "mdi:rocket-launch-outline",
+        "state": {
+          "on": "mdi:rocket-launch"
+        }
+      },
       "appointment_enabled": {
         "default": "mdi:calendar-check",
         "state": {

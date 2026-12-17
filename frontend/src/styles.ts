@@ -588,6 +588,12 @@ export const cardStyles = css`
     background: var(--tw-amber-soft);
     border: 1px solid rgba(245, 158, 11, 0.35);
   }
+  .owner .notice {
+    line-height: 1.25;
+  }
+  .dial-centre .cap.boost {
+    color: var(--tw-amber);
+  }
   .owner button.danger {
     color: var(--tw-red);
     background: var(--tw-red-soft);
@@ -664,6 +670,42 @@ export const cardStyles = css`
     font-size: 12px;
     color: var(--tw-muted);
     line-height: 1.3;
+  }
+  .boost-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 7px 12px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 650;
+    line-height: 1.2;
+    white-space: nowrap;
+    cursor: pointer;
+    color: var(--tw-amber);
+    background: transparent;
+    border: 1px solid rgba(245, 158, 11, 0.55);
+    transition:
+      background 0.15s,
+      color 0.15s,
+      opacity 0.15s;
+  }
+  .boost-toggle svg {
+    width: 14px;
+    height: 14px;
+    flex: none;
+  }
+  .boost-toggle.on {
+    color: #1b1300;
+    background: var(--tw-amber);
+    border-color: var(--tw-amber);
+  }
+  .boost-toggle:disabled {
+    opacity: 0.5;
+    cursor: progress;
+  }
+  :host(.tw-narrow) .boost-toggle {
+    padding: 6px 9px;
   }
   .row .bar {
     margin-top: 7px;

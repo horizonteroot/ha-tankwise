@@ -8,7 +8,7 @@
       /* Query: ?case=hot|tepid|solar|boost &view=card|editor|all
          &theme=glass|auto &mode=dark|light &lang=en|es &server=en|es
          &language=auto|es|en &volume=50|100|150 &actuator=regulator|switch|none
-         &size=full|compact &width=440 &now=13:40 &readonly=1 &animations=0
+         &size=full|compact &width=440 &now=13:40 &readonly=1 &animations=0 &boost_button=0 &hot=1 &answer=500
          &countdown=3000 &uniform=1 &profile=none &risk=1 &shortages=2
          &tankmode=shadow &react=0 &fail=1 &pad=24 */
       html,
@@ -97,6 +97,7 @@
         }
         if (params.get("readonly") === "1") config.dial_readonly = true;
         if (params.get("animations") === "0") config.animations = false;
+        if (params.get("boost_button") === "0") config.show_boost_button = false;
         for (const key of ["dial", "appointment", "heating", "actuator", "footer"]) {
           if (params.get(key) === "0") config[`show_${key}`] = false;
         }

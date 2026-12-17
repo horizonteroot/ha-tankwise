@@ -8,7 +8,14 @@ import type { EntryInfo, HomeAssistant } from "./types";
 
 type AnyConfig = Record<string, any>;
 
-const SECTIONS = ["show_dial", "show_appointment", "show_heating", "show_actuator", "show_footer"];
+const SECTIONS = [
+  "show_dial",
+  "show_appointment",
+  "show_heating",
+  "show_boost_button",
+  "show_actuator",
+  "show_footer",
+];
 const LANGUAGES = ["auto", "es", "en"];
 /** Options and the value they have when they are left out of the YAML. */
 const DEFAULTS: AnyConfig = {
@@ -18,6 +25,7 @@ const DEFAULTS: AnyConfig = {
   show_dial: true,
   show_appointment: true,
   show_heating: true,
+  show_boost_button: true,
   show_actuator: true,
   show_footer: true,
   dial_readonly: false,
@@ -36,6 +44,7 @@ const OVERRIDES: Array<[key: string, domain: string]> = [
   ["water_shortages_7d", "sensor"],
   ["plan_at_risk", "binary_sensor"],
   ["boost_active", "binary_sensor"],
+  ["boost_switch", "switch"],
   ["mode", "select"],
   ["boost_target", "number"],
   ["boost_duration", "number"],

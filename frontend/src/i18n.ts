@@ -18,9 +18,12 @@ const EN = {
   layer: "{temperature} °C · {liters} L",
   no_profile: "No data",
   target: "Target",
+  target_plan_short: "Plan",
+  target_boost: "Boost",
   now_at: "now {temperature}°",
   owner_idle: "TankWise · idle",
-  owner_at: "TankWise · at {time}",
+  owner_at: "Plan target · at {time}",
+  owner_slot: "Plan target · {start}–{end}",
   owner_heating: "TankWise · heating",
   owner_boost: "Manual boost",
   owner_you: "Your target",
@@ -30,7 +33,9 @@ const EN = {
   increase: "Raise the target by 1 °C",
   countdown: "Boost in {seconds} s",
   cancel: "Cancel",
+  boost: "Boost",
   cancel_boost: "Cancel boost",
+  boost_skipped: "Already at {temperature} °C · boost not started",
   starting: "Starting boost…",
   appointment: "Next appointment",
   appointment_line: "{name} · {time} · {liters} L",
@@ -44,10 +49,10 @@ const EN = {
   next_heating: "Next heating",
   heating_now: "Heating now · {power} W",
   heating_now_plain: "Heating now",
-  boost_now: "Manual boost · {power} W",
-  boost_now_plain: "Manual boost",
-  boost_until: "until {temperature} °C",
-  boost_or: "or {minutes} min",
+  boost_until: "Boost until {temperature}\u00a0°C",
+  boost_plain: "Boost",
+  boost_left: "~{minutes} min left",
+  boost_waiting: "waiting for the confirmation…",
   until_time: "until {time}",
   nothing_planned: "Nothing planned",
   origin_solar: "Solar surplus",
@@ -90,6 +95,7 @@ const EN = {
   ed_show_dial: "Target temperature dial",
   ed_show_appointment: "Next appointment",
   ed_show_heating: "Heating",
+  ed_show_boost_button: "Boost button",
   ed_show_actuator: "Actuator",
   ed_show_footer: "Cost and shortages",
   ed_behaviour: "Behaviour",
@@ -118,9 +124,12 @@ const ES: Record<Key, string> = {
   layer: "{temperature} °C · {liters} L",
   no_profile: "Sin datos",
   target: "Objetivo",
+  target_plan_short: "Plan",
+  target_boost: "Boost",
   now_at: "ahora {temperature}°",
   owner_idle: "TankWise · en reposo",
-  owner_at: "TankWise · a las {time}",
+  owner_at: "Objetivo del plan · a las {time}",
+  owner_slot: "Objetivo del plan · {start}–{end}",
   owner_heating: "TankWise · calentando",
   owner_boost: "Boost manual",
   owner_you: "Tu objetivo",
@@ -130,7 +139,9 @@ const ES: Record<Key, string> = {
   increase: "Subir el objetivo 1 °C",
   countdown: "Boost en {seconds} s",
   cancel: "Cancelar",
+  boost: "Boost",
   cancel_boost: "Cancelar boost",
+  boost_skipped: "Ya está a {temperature} °C · boost no iniciado",
   starting: "Lanzando el boost…",
   appointment: "Próxima cita",
   appointment_line: "{name} · {time} · {liters} L",
@@ -144,10 +155,10 @@ const ES: Record<Key, string> = {
   next_heating: "Próximo calentamiento",
   heating_now: "Calentando ahora · {power} W",
   heating_now_plain: "Calentando ahora",
-  boost_now: "Boost manual · {power} W",
-  boost_now_plain: "Boost manual",
-  boost_until: "hasta {temperature} °C",
-  boost_or: "o {minutes} min",
+  boost_until: "Boost hasta {temperature}\u00a0°C",
+  boost_plain: "Boost",
+  boost_left: "quedan ~{minutes} min",
+  boost_waiting: "esperando la confirmación…",
   until_time: "hasta las {time}",
   nothing_planned: "Nada programado",
   origin_solar: "Excedente solar",
@@ -190,6 +201,7 @@ const ES: Record<Key, string> = {
   ed_show_dial: "Dial de temperatura objetivo",
   ed_show_appointment: "Próxima cita",
   ed_show_heating: "Calentamiento",
+  ed_show_boost_button: "Botón de boost",
   ed_show_actuator: "Actuador",
   ed_show_footer: "Coste y faltas de agua",
   ed_behaviour: "Comportamiento",
@@ -263,6 +275,15 @@ export function num(
   }
   const text = value.toFixed(decimals);
   return isSpanish(language) ? text.replace(".", ",") : text;
+}
+
+/** A whole number with the thousands separator of the language (1,500 or 1.500). */
+export function grouped(language: string, value: number): string {
+  const text = String(Math.round(Math.abs(value))).replace(
+    /\B(?=(\d{3})+(?!\d))/g,
+    isSpanish(language) ? "." : ",",
+  );
+  return value < 0 ? `-${text}` : text;
 }
 
 /** Local time of day, `HH:MM`. */

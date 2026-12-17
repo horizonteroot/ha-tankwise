@@ -8,6 +8,7 @@ import { DIAL_HEIGHT, DIAL_WIDTH, renderDial, valueAt } from "./dial";
 import {
   clock,
   duration,
+  grouped,
   known,
   num,
   profileLanguage,
@@ -27,6 +28,10 @@ const TIP_MS = 4000;
 /** How long the dial keeps the user's target after sending it. */
 const HOLD_MS = 8000;
 const CANCEL_OFFER_MS = 6000;
+/** How long the boost button stays disabled while TankWise confirms, at most. */
+const LOCK_MS = 5000;
+/** How long the notice of a boost that was not started stays on screen. */
+const NOTICE_MS = 8000;
 
 /** Enter and space press an element that stands in for a button. */
 function activate(event: KeyboardEvent): void {
@@ -56,6 +61,9 @@ const ICONS = {
   plug: html`<svg viewBox="0 0 24 24" fill="currentColor">
     <path d="M9 2v5H7v4a5 5 0 0 0 4 4.900V20h2v-4.100A5 5 0 0 0 17 11V7h-2V2h-2v5h-2V2z"></path>
   </svg>`,
+  rocket: html`<svg viewBox="0 0 24 24" fill="currentColor">
+    <path d="M13.1 2.6c3.3-.9 6.2-.7 8 .3.9 1.800 1.2 4.700.3 8-.700 2.500-2.600 4.800-5.400 6.600l.2 3.300-3.700 1.700-1.100-3.300-3-3-3.300-1.100 1.700-3.700 3.300.2c1.800-2.800 4.100-4.700 6.600-5.400zm2.400 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM5.600 15.800c1.200.1 2.500 1.400 2.600 2.600-.900 1.700-2.800 2.500-5.200 2.600.100-2.400.900-4.300 2.600-5.200z"></path>
+  </svg>`,
   tune: html`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
     <path d="M4 7h8M17 7h3M4 17h3M12 17h8"></path>
     <circle cx="14.5" cy="7" r="2.3"></circle>
@@ -76,6 +84,8 @@ export class TankWiseCard extends LitElement {
     _sent: { state: true },
     _offerCancel: { state: true },
     _tick: { state: true },
+    _lockedUntil: { state: true },
+    _notice: { state: true },
   };
 
   static styles = cardStyles;
@@ -97,6 +107,10 @@ export class TankWiseCard extends LitElement {
   protected _sent: number | null = null;
   protected _offerCancel = false;
   protected _tick = 0;
+  /** Until when the boost button waits for TankWise, in ms; null: free. */
+  protected _lockedUntil: number | null = null;
+  /** Temperature of the boost that was just not started; null: no notice. */
+  protected _notice: number | null = null;
 
   private _loading = false;
   private _loadedEntry?: string | null;
@@ -106,6 +120,12 @@ export class TankWiseCard extends LitElement {
   private _timer?: number;
   private _tipTimer?: number;
   private _offerTimer?: number;
+  private _lockTimer?: number;
+  private _noticeTimer?: number;
+  /** The boost when the button was pressed: a change of it ends the wait. */
+  private _lockedFrom: string | null = null;
+  /** End of the last boost the card has seen (undefined: none seen yet). */
+  private _seenEnd: string | null | undefined;
 
   static getConfigElement(): HTMLElement {
     return document.createElement("tankwise-card-editor");
@@ -154,6 +174,10 @@ export class TankWiseCard extends LitElement {
     this._stopTimer();
     window.clearTimeout(this._tipTimer);
     window.clearTimeout(this._offerTimer);
+    window.clearTimeout(this._lockTimer);
+    window.clearTimeout(this._noticeTimer);
+    this._lockedUntil = null;
+    this._notice = null;
     // Nothing is sent from a card that is no longer on screen.
     this._deadline = null;
     this._pending = null;
@@ -170,16 +194,11 @@ export class TankWiseCard extends LitElement {
       this.classList.toggle("tw-still", config?.animations === false);
     }
     this._maybeLoad();
+    this._followBoost();
     // The boost asked for is running: the dial follows TankWise again.
     if (this._sent !== null && this._pending !== null) {
-      const target = this._entity("target_temperature");
-      const reported = target ? finite(target.state) : null;
-      if (
-        target &&
-        target.attributes.source === "boost" &&
-        reported !== null &&
-        Math.abs(reported - this._pending) < 0.5
-      ) {
+      const reported = this._boostActive ? this._boostTarget() : null;
+      if (reported !== null && Math.abs(reported - this._pending) < 0.5) {
         this._pending = null;
         this._sent = null;
       }
@@ -283,16 +302,111 @@ export class TankWiseCard extends LitElement {
     return { minimum, maximum: Math.max(maximum, minimum + 1) };
   }
 
+  /** The boost switch, or the boost sensor without it: same state, same attributes. */
+  private _boostEntity(): HassEntity | undefined {
+    return this._entity("boost_switch") || this._entity("boost_active");
+  }
+
   private get _boostActive(): boolean {
+    const boost = this._boostEntity();
+    if (boost && (boost.state === "on" || boost.state === "off")) return boost.state === "on";
     const active = isOn(this.hass, this._eid("boost_active"));
     if (active !== null) return active;
     return this._entity("target_temperature")?.attributes.source === "boost";
   }
 
+  /** Target of the boost in progress, as the boost itself gives it. */
+  private _boostTarget(): number | null {
+    const own = finite(this._boostEntity()?.attributes.target_temperature);
+    if (own !== null) return own;
+    const target = this._entity("target_temperature");
+    return target && target.attributes.source === "boost" ? finite(target.state) : null;
+  }
+
   private _shownTarget(): number | null {
     if (this._pending !== null) return this._pending;
+    if (this._boostActive) {
+      const boost = this._boostTarget();
+      if (boost !== null) return boost;
+    }
     return this._value("target_temperature");
   }
+
+  /** Whether the card can start and cancel a boost, with the switch or the buttons. */
+  private get _canBoost(): boolean {
+    return Boolean(this._eid("boost_switch") || (this._eid("boost") && this._eid("cancel_boost")));
+  }
+
+  private get _locked(): boolean {
+    return this._lockedUntil !== null && Date.now() < this._lockedUntil;
+  }
+
+  /**
+   * Follow the boost between two states: the button is free again as soon
+   * as TankWise answers, and a boost that was not started is told.
+   */
+  private _followBoost(): void {
+    const boost = this._boostEntity();
+    if (!boost) return;
+    const end: string | null = boost.attributes.end ?? null;
+    const first = this._seenEnd === undefined;
+    const answered = !first && end !== this._seenEnd;
+    this._seenEnd = end;
+    if (this._lockedUntil !== null && (boost.state !== this._lockedFrom || answered)) {
+      this._unlock();
+    }
+    if (!answered || boost.attributes.end_reason !== "skipped_already_hot") return;
+    // Not started: the dial goes back to TankWise and says why.
+    this._stopTimer();
+    this._deadline = null;
+    this._pending = null;
+    this._sent = null;
+    this._notice = finite(boost.attributes.end_temperature) ?? this._value("tank_temperature");
+    window.clearTimeout(this._noticeTimer);
+    this._noticeTimer = window.setTimeout(() => (this._notice = null), NOTICE_MS);
+  }
+
+  private _lock(): void {
+    this._lockedFrom = this._boostEntity()?.state ?? null;
+    this._lockedUntil = Date.now() + LOCK_MS;
+    window.clearTimeout(this._lockTimer);
+    this._lockTimer = window.setTimeout(() => this._unlock(), LOCK_MS);
+  }
+
+  private _unlock(): void {
+    window.clearTimeout(this._lockTimer);
+    this._lockedUntil = null;
+  }
+
+  /** Start a boost: the switch when there is one, else the button. */
+  private _startBoost(hass: HomeAssistant): Promise<unknown> {
+    const boostSwitch = this._eid("boost_switch");
+    if (boostSwitch) return hass.callService("switch", "turn_on", { entity_id: boostSwitch });
+    const button = this._eid("boost");
+    return button ? hass.callService("button", "press", { entity_id: button }) : Promise.resolve();
+  }
+
+  private _stopBoost(hass: HomeAssistant): Promise<unknown> {
+    const boostSwitch = this._eid("boost_switch");
+    if (boostSwitch) return hass.callService("switch", "turn_off", { entity_id: boostSwitch });
+    const button = this._eid("cancel_boost");
+    return button ? hass.callService("button", "press", { entity_id: button }) : Promise.resolve();
+  }
+
+  /** The boost button: one press, then it waits for TankWise to answer. */
+  private _toggleBoost = (event: Event): void => {
+    event.stopPropagation();
+    const hass = this.hass;
+    if (!hass || this._locked || !this._canBoost) return;
+    const running = this._boostActive;
+    this._offerCancel = false;
+    this._notice = null;
+    this._lock();
+    Promise.resolve(running ? this._stopBoost(hass) : this._startBoost(hass)).catch((error) => {
+      console.error("TankWise: the boost could not be switched", error);
+      this._unlock();
+    });
+  };
 
   private _dialPoint(event: PointerEvent): [number, number] | null {
     const ring = this.renderRoot.querySelector(".dial-ring svg");
@@ -443,15 +557,12 @@ export class TankWiseCard extends LitElement {
       return;
     }
     const running = this._boostActive;
-    const button = this._eid("boost");
     this._sent = Date.now() + HOLD_MS;
+    this._notice = null;
     Promise.resolve(hass.callService("number", "set_value", { entity_id: number, value }))
       .then(() =>
-        // Pressing the button again would cancel a running boost: TankWise
-        // retargets it from the number alone.
-        running || !button
-          ? undefined
-          : hass.callService("button", "press", { entity_id: button }),
+        // A running boost is retargeted by TankWise from the number alone.
+        running ? undefined : this._startBoost(hass),
       )
       .catch((error) => {
         console.error("TankWise: the boost could not be started", error);
@@ -460,17 +571,18 @@ export class TankWiseCard extends LitElement {
   }
 
   private _cancelBoost = (): void => {
-    const button = this._eid("cancel_boost");
     this._offerCancel = false;
     window.clearTimeout(this._offerTimer);
-    if (!this.hass || !button) return;
-    Promise.resolve(this.hass.callService("button", "press", { entity_id: button })).catch(
-      (error) => console.error("TankWise: the boost could not be cancelled", error),
-    );
+    if (!this.hass || !this._canBoost || this._locked) return;
+    this._lock();
+    Promise.resolve(this._stopBoost(this.hass)).catch((error) => {
+      console.error("TankWise: the boost could not be cancelled", error);
+      this._unlock();
+    });
   };
 
   private _centre = (): void => {
-    if (this._boostActive && !this._readonly && this._eid("cancel_boost")) {
+    if (this._boostActive && !this._readonly && this._canBoost) {
       this._offerCancel = !this._offerCancel;
       window.clearTimeout(this._offerTimer);
       if (this._offerCancel) {
@@ -654,6 +766,13 @@ export class TankWiseCard extends LitElement {
     const setting = this._pending !== null;
     const source = target?.attributes.source;
     const start = instant(target?.attributes.start);
+    const end = instant(target?.attributes.end);
+    const planned = source === "plan" || source === "anti_legionella";
+    // Whose target the dial shows: the boost's, the plan's, or the user's.
+    const cap =
+      setting || (!boost && !planned)
+        ? t(lang, "target")
+        : t(lang, boost ? "target_boost" : "target_plan_short");
 
     let owner: TemplateResult | string;
     let ownerClass = "";
@@ -668,6 +787,11 @@ export class TankWiseCard extends LitElement {
     } else if (setting) {
       owner = t(lang, "starting");
       ownerClass = "amber";
+    } else if (this._notice !== null && !boost) {
+      owner = html`<span class="notice"
+        >${t(lang, "boost_skipped", { temperature: num(lang, this._notice, 1) })}</span
+      >`;
+      ownerClass = "amber";
     } else if (this._offerCancel && boost) {
       owner = html`<button class="danger cancel-boost" @click=${this._cancelBoost}>
         ${t(lang, "cancel_boost")}
@@ -678,8 +802,12 @@ export class TankWiseCard extends LitElement {
     } else if (heating) {
       owner = t(lang, "owner_heating");
       ownerClass = "hot";
-    } else if ((source === "plan" || source === "anti_legionella") && start !== null) {
-      owner = t(lang, "owner_at", { time: clock(start) });
+    } else if (planned && start !== null) {
+      // Whose target it is, and the slot it applies to.
+      owner =
+        end !== null && end > start
+          ? t(lang, "owner_slot", { start: clock(start), end: clock(end) })
+          : t(lang, "owner_at", { time: clock(start) });
     } else {
       owner = t(lang, "owner_idle");
     }
@@ -720,7 +848,7 @@ export class TankWiseCard extends LitElement {
           </svg>
         </div>
         <div class="dial-centre" role="button" tabindex="0" @keydown=${activate} @click=${this._centre}>
-          <span class="cap">${t(lang, "target")}</span>
+          <span class="cap ${boost && !setting ? "boost" : ""}">${cap}</span>
           <span class="big">${text}</span>
           <span class="now">${t(lang, "now_at", { temperature: num(lang, mean, 1) })}</span>
         </div>
@@ -803,37 +931,53 @@ export class TankWiseCard extends LitElement {
     const end = instant(attributes.end);
     const originKey = `origin_${origin}`;
     const originText = origin && known(originKey) ? t(lang, originKey) : "";
-    const boost = this._boostActive || attributes.source === "boost";
+    const boost = this._boostActive;
+    const pending = typeof actuator?.attributes.pending_mode === "string";
     let icon = ICONS.bolt;
     let tone = "";
     let first: string;
     let second = "";
 
     if (boost) {
+      // Boost until 60 °C · ~12 min left · 1,500 W
       icon = ICONS.flame;
       tone = "amber";
-      first = watts === null ? t(lang, "boost_now_plain") : t(lang, "boost_now", { power: watts });
-      const goal = target ? finite(target.state) : this._value("boost_target");
-      const parts: string[] = [];
-      if (goal !== null) {
-        parts.push(t(lang, "boost_until", { temperature: num(lang, goal, goal % 1 ? 1 : 0) }));
+      const details = this._boostEntity()?.attributes || {};
+      const goal = this._boostTarget() ?? this._value("boost_target");
+      const parts = [
+        goal === null
+          ? t(lang, "boost_plain")
+          : t(lang, "boost_until", { temperature: num(lang, goal, goal % 1 ? 1 : 0) }),
+      ];
+      const expected = instant(details.expected_end);
+      const left =
+        expected !== null ? (expected - Date.now()) / 60000 : finite(details.minutes_left);
+      if (left !== null) {
+        parts.push(t(lang, "boost_left", { minutes: Math.max(1, Math.ceil(left)) }));
       }
-      const deadline = instant(this._entity("boost_active")?.attributes.deadline);
-      const minutes =
-        deadline !== null ? (deadline - Date.now()) / 60000 : this._value("boost_duration");
-      if (minutes !== null && minutes > 0) {
-        parts.push(t(lang, "boost_or", { minutes: Math.max(1, Math.round(minutes)) }));
-      }
-      second = parts.join(" ");
+      if (watts !== null) parts.push(`${grouped(lang, watts)} W`);
+      if (pending) parts.push(t(lang, "boost_waiting"));
+      // One line where the second is not shown; else the target on its own.
+      const single = this._config?.size === "compact";
+      first = single ? parts.join(" · ") : parts[0];
+      second = single ? "" : parts.slice(1).join(" · ");
     } else if (attributes.heating === true) {
-      const solar = origin === "solar";
+      // A heating of the plan that has not started is not what heats now:
+      // only the surplus may arrive before its slot.
+      const running = start === null;
+      const solar = origin === "solar" && (running || actuator?.attributes.mode !== "manual");
+      const own = running || solar;
       icon = solar ? ICONS.sun : ICONS.bolt;
       tone = solar ? "yellow" : "blue";
       first =
         watts === null ? t(lang, "heating_now_plain") : t(lang, "heating_now", { power: watts });
-      second = [originText, end === null ? "" : t(lang, "until_time", { time: clock(end) })]
+      second = [
+        own ? originText : "",
+        !running || end === null ? "" : t(lang, "until_time", { time: clock(end) }),
+      ]
         .filter(Boolean)
         .join(" · ");
+      if (pending && !second) second = t(lang, "boost_waiting");
     } else if (start !== null) {
       const solar = origin === "solar";
       icon = solar ? ICONS.sun : ICONS.bolt;
@@ -864,8 +1008,26 @@ export class TankWiseCard extends LitElement {
         <span class="first">${first}</span>
         ${second ? html`<span class="second">${second}</span>` : nothing}
       </span>
-      <span></span>
+      ${this._renderBoostButton(lang, boost)}
     </div>`;
+  }
+
+  /** Boost / Cancel boost: one button with the state of the boost. */
+  private _renderBoostButton(lang: string, boost: boolean): TemplateResult {
+    if (this._config?.show_boost_button === false || this._readonly || !this._canBoost) {
+      return html`<span></span>`;
+    }
+    const locked = this._locked;
+    return html`<button
+      class="boost-toggle ${boost ? "on" : ""} ${locked ? "waiting" : ""}"
+      aria-pressed=${boost ? "true" : "false"}
+      aria-busy=${locked ? "true" : "false"}
+      ?disabled=${locked}
+      @click=${this._toggleBoost}
+      @keydown=${(event: KeyboardEvent) => event.stopPropagation()}
+    >
+      ${ICONS.rocket}<span>${t(lang, boost ? "cancel_boost" : "boost")}</span>
+    </button>`;
   }
 
   private _renderActuator(lang: string): TemplateResult | typeof nothing {

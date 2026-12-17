@@ -67,11 +67,13 @@ const KEYS = {
   select: ["mode"],
   number: ["boost_target", "boost_duration", "max_temperature"],
   button: ["boost", "cancel_boost"],
+  switch: ["boost_switch"],
 };
 const entities = {};
 for (const [domain, keys] of Object.entries(KEYS)) {
   for (const key of keys) entities[key] = `${domain}.tankwise_${key}`;
 }
+entities.boost_switch = "switch.tankwise_boost";
 
 /**
  * Layers of a linear profile from `bottom` to `top` (°C), bottom first: one
@@ -252,7 +254,23 @@ put("next_heating", data.target.origin === "grid" ? data.target.start : "unknown
 put("cost_today", data.cost, { unit_of_measurement: "€" });
 put("water_shortages_7d", params.get("shortages") || data.shortages, {});
 put("plan_at_risk", params.get("risk") === "1" ? "on" : "off", {});
-put("boost_active", data.boost ? "on" : "off", data.boost ? { target: 60 } : {});
+/** Attributes of the boost switch and the boost sensor: a boost in progress, or none yet. */
+function boostAttributes(target, running) {
+  return {
+    target_temperature: running ? target : null,
+    start: running ? new Date(Date.now() - 20 * 60000).toISOString() : null,
+    expected_end: running ? new Date(Date.now() + 55 * 60000).toISOString() : null,
+    deadline: running ? new Date(Date.now() + 70 * 60000).toISOString() : null,
+    minutes_left: running ? 55 : null,
+    energy_kwh: running ? 0.5 : null,
+    cost: running ? 0.06 : null,
+    end: null,
+    end_reason: null,
+    end_temperature: null,
+  };
+}
+put("boost_active", data.boost ? "on" : "off", boostAttributes(60, Boolean(data.boost)));
+put("boost_switch", data.boost ? "on" : "off", boostAttributes(60, Boolean(data.boost)));
 put("mode", params.get("tankmode") || data.mode, { options: ["auto", "eco", "comfort", "holiday", "shadow", "off"] });
 put("boost_target", 60, { min: 30, max: 75, step: 1, unit_of_measurement: "°C" });
 put("boost_duration", 90, { min: 0, max: 240, step: 5, unit_of_measurement: "min" });
@@ -309,14 +327,48 @@ function push() {
 // What the integration does with the calls of the card; ?react=0 leaves the
 // states alone.
 const react = params.get("react") !== "0";
+// ?answer=ms: how long TankWise takes to answer a call (0: at once).
+const answer = Number(params.get("answer")) || 0;
+// ?hot=1: the tank is already at the boost target, so a boost is not started.
+const alreadyHot = params.get("hot") === "1";
 const before = { ...data.target };
+function boostState(state, attributes) {
+  replace("boost_active", state, attributes);
+  replace("boost_switch", state, attributes);
+}
 function startBoost() {
   const target = Number(states[entities.boost_target].state);
-  replace("boost_active", "on", { target });
+  if (alreadyHot && states[entities.boost_switch].state !== "on") {
+    const now = new Date().toISOString();
+    boostState("off", {
+      ...boostAttributes(target, false),
+      target_temperature: target, start: now, end: now,
+      end_reason: "skipped_already_hot", end_temperature: 60.9,
+    });
+    return;
+  }
+  boostState("on", boostAttributes(target, true));
   replace("target_temperature", target, {
     source: "boost", start: null, end: new Date(Date.now() + 1.5 * HOUR).toISOString(),
     heating: true, origin: "boost",
   });
+  replace("actuator", "manual", { mode: "manual", percent: 100, power_w: POWER, heating: true });
+}
+function cancelBoost() {
+  if (states[entities.boost_switch].state !== "on") return;
+  const running = states[entities.boost_switch].attributes;
+  boostState("off", {
+    ...running, expected_end: null, minutes_left: null,
+    end: new Date().toISOString(), end_reason: "cancelled", end_temperature: data.mean,
+  });
+  replace("target_temperature", before.source === "boost" ? 65 : before.state, {
+    source: before.source === "boost" ? "idle" : before.source,
+    start: before.source === "boost" ? null : before.start,
+    end: before.source === "boost" ? null : before.end,
+    heating: before.source === "boost" ? false : before.heating,
+    origin: before.source === "boost" ? null : before.origin,
+  });
+  replace("actuator", "automatic", { mode: "automatic", percent: 0, power_w: 0, heating: false });
 }
 
 export let hass = {
@@ -341,22 +393,22 @@ export let hass = {
   async callService(domain, service, serviceData) {
     calls.push({ domain, service, data: serviceData });
     if (!react) return;
+    if (answer) await new Promise((resolve) => setTimeout(resolve, answer));
     const id = serviceData && serviceData.entity_id;
     if (domain === "number" && service === "set_value" && id === entities.boost_target) {
       replace("boost_target", serviceData.value);
       // A running boost follows its number.
       if (states[entities.boost_active].state === "on") startBoost();
-    } else if (domain === "button" && service === "press" && id === entities.boost) {
+    } else if (
+      (domain === "button" && service === "press" && id === entities.boost) ||
+      (domain === "switch" && service === "turn_on" && id === entities.boost_switch)
+    ) {
       startBoost();
-    } else if (domain === "button" && service === "press" && id === entities.cancel_boost) {
-      replace("boost_active", "off");
-      replace("target_temperature", before.source === "boost" ? 65 : before.state, {
-        source: before.source === "boost" ? "idle" : before.source,
-        start: before.source === "boost" ? null : before.start,
-        end: before.source === "boost" ? null : before.end,
-        heating: before.source === "boost" ? false : before.heating,
-        origin: before.source === "boost" ? null : before.origin,
-      });
+    } else if (
+      (domain === "button" && service === "press" && id === entities.cancel_boost) ||
+      (domain === "switch" && service === "turn_off" && id === entities.boost_switch)
+    ) {
+      cancelBoost();
     }
     push();
   },

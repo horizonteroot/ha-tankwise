@@ -99,6 +99,14 @@ MESSAGES: dict[str, dict[str, str]] = {
         "boost_reason_duration": "maximum duration",
         "boost_reason_safety": "safety",
         "boost_reason_cancelled": "cancelled",
+        "notify_boost_skipped_above": (
+            "The water heater is already at {temperature} °C, above the boost "
+            "target ({target} °C). The boost was not started."
+        ),
+        "notify_boost_skipped_close": (
+            "The water heater is already at {temperature} °C, as good as at the "
+            "boost target ({target} °C). The boost was not started."
+        ),
         "guardian_started": (
             "Guardian: heating for {name} ({time}): {available} useful L "
             "available, {needed} L needed"
@@ -227,6 +235,14 @@ MESSAGES: dict[str, dict[str, str]] = {
         "boost_reason_duration": "duración máxima",
         "boost_reason_safety": "seguridad",
         "boost_reason_cancelled": "cancelado",
+        "notify_boost_skipped_above": (
+            "El termo ya está a {temperature} °C, por encima del objetivo del "
+            "boost ({target} °C). No se ha iniciado."
+        ),
+        "notify_boost_skipped_close": (
+            "El termo ya está a {temperature} °C, prácticamente en el objetivo "
+            "del boost ({target} °C). No se ha iniciado."
+        ),
         "guardian_started": (
             "Guardián: calentando para {name} ({time}): hay {available} L útiles "
             "y hacen falta {needed} L"
@@ -269,6 +285,18 @@ def message(hass: HomeAssistant, key: str, /, **values: Any) -> str:
     """Return a message in the language of Home Assistant."""
     language = "es" if (hass.config.language or "").startswith("es") else "en"
     return MESSAGES[language][key].format(**values)
+
+
+def number(hass: HomeAssistant, value: float, decimals: int = 1) -> str:
+    """Return a number for a notice, with the decimal mark of the language.
+
+    A whole number is written without decimals (60, not 60.0).
+    """
+    text = f"{value:.{decimals}f}"
+    if decimals and float(text) == round(value):
+        text = f"{value:.0f}"
+    spanish = (hass.config.language or "").startswith("es")
+    return text.replace(".", ",") if spanish else text
 
 
 def log(hass: HomeAssistant, title: str, key: str, /, **values: Any) -> None:
