@@ -694,7 +694,7 @@ var t,e,i,o,n,s;const a=globalThis,r=a.ShadowRoot&&(void 0===a.ShadyCSS||a.Shady
     background: var(--tw-amber);
     border-color: var(--tw-amber);
   }
-  .boost-toggle:disabled {
+  .boost-toggle.waiting {
     opacity: 0.5;
     cursor: progress;
   }
@@ -1183,7 +1183,7 @@ var t,e,i,o,n,s;const a=globalThis,r=a.ShadowRoot&&(void 0===a.ShadyCSS||a.Shady
       class="boost-toggle ${e?"on":""} ${o?"waiting":""}"
       aria-pressed=${e?"true":"false"}
       aria-busy=${o?"true":"false"}
-      ?disabled=${o}
+      aria-disabled=${o?"true":"false"}
       @click=${this._toggleBoost}
       @keydown=${t=>t.stopPropagation()}
     >

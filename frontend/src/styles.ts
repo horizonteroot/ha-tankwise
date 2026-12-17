@@ -700,7 +700,7 @@ export const cardStyles = css`
     background: var(--tw-amber);
     border-color: var(--tw-amber);
   }
-  .boost-toggle:disabled {
+  .boost-toggle.waiting {
     opacity: 0.5;
     cursor: progress;
   }

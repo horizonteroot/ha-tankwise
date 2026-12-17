@@ -1017,12 +1017,14 @@ export class TankWiseCard extends LitElement {
     if (this._config?.show_boost_button === false || this._readonly || !this._canBoost) {
       return html`<span></span>`;
     }
+    // Not the disabled attribute: old browsers hand the click on a disabled
+    // button to the row behind it. The button takes the click and drops it.
     const locked = this._locked;
     return html`<button
       class="boost-toggle ${boost ? "on" : ""} ${locked ? "waiting" : ""}"
       aria-pressed=${boost ? "true" : "false"}
       aria-busy=${locked ? "true" : "false"}
-      ?disabled=${locked}
+      aria-disabled=${locked ? "true" : "false"}
       @click=${this._toggleBoost}
       @keydown=${(event: KeyboardEvent) => event.stopPropagation()}
     >
