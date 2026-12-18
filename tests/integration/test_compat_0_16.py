@@ -106,6 +106,11 @@ NEW_TANK_KEYS = {
     "discarded_shortages": [],
     "accuracy": [],
     "last_draw_reconciliation": None,
+    # 0.25.0: the two layers of a tank with a probe in the sheath and a meter.
+    "accuracy_basis": 2,
+    "cold_liters": None,
+    "hot_source": None,
+    "hot_anchored": None,
 }
 # Added inside the stored meter check by 0.23.0 (the full charge under way).
 NEW_METER_CHECK_KEYS = {"full", "full_checked", "liters_since_full", "volume"}

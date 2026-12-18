@@ -662,7 +662,51 @@ each metered draw (`_MeterDraw`) on its own path when
 - *Accuracy* (`_track_accuracy`): the litres available when the draw started
   against the litres served (exact when the outlet fell below comfort) or
   served plus those left. The mean of the last 10 is the *Model accuracy*
-  sensor.
+  sensor. A sample that is not exact leans on the model's own litres after
+  the draw, so it is taken only while a probe can vouch for them: not with
+  the thermocline above a probe in the sheath (0.25; `ACCURACY_BASIS` 2
+  drops the stored samples of the older basis when the store is read).
+
+**Two layers** (0.25; probe in the sheath and a hot water meter). A draw
+does not leave a slope but a step: the cold water lies at the bottom and the
+water above it is as hot as before. On 17/12 a 32 L shower whose outlet gave
+51.1 °C left the model at a mean of 39.9 °C, which is exactly 68 L at 51.1 °C
+over 32 L at 16 °C; the linear profile turned that into 52 L above the
+useful threshold, the tepid share of `k_use` halved them, and 25 L were
+published and planned with.
+
+- State: `_cold_liters` (None: not followed), `_hot`, and what last set the
+  hot layer (`_hot_source`, `_hot_anchored`). `TankModel.layers` gives (hot
+  temperature, cold litres, cold temperature) through `profile.cold_layer`:
+  the cold temperature is what the energy leaves for the litres counted; if
+  it would be below the mains water there are more litres than counted and
+  the energy gives them.
+- `_take_litres` adds every metered litre to the cold layer.
+  `_settle_layers` (each sample, not during a draw) keeps it in step: heating
+  warms the cold layer from below and the mixing at rest brings the hot one
+  down, and when they are within `LAYER_MERGE_MARGIN` the tank is one layer
+  again. A thermostat cut-off also makes it one layer.
+- The outlet sets the hot layer in every purged draw (`SOURCE_OUTLET`).
+- `_sheath_layers`: the probe in the sheath is used only at rest
+  (`SHEATH_REST`) and steady (`SHEATH_STEADY_SPAN` over
+  `SHEATH_STEADY_WINDOW`). With the thermocline below it
+  (`_cold_liters <= probe_volume_below · V − THERMOCLINE_MARGIN_L`) a hot
+  layer above the probe (less its offset, beyond the deadband) is brought
+  down with `SLOW_CORRECTION_TAU`, and the mean by the share of the hot
+  layer (`SOURCE_SHEATH`). With the probe in the cold water (below half the
+  way from the mains to the hot layer) the cold layer is at least the volume
+  below the probe; the hot layer is not touched.
+- `raw_useful_liters` and `profile` use the two layers
+  (`layered_useful_liters`, `layered_profile`) when they are followed and the
+  linear profile otherwise. `usable_factor_now` skips the tepid share while
+  the top was measured less than `HOT_ANCHOR_FRESH` ago and is at least
+  `USABLE_TEPID_EXCESS` above the shower temperature.
+- The optimiser still turns energy into litres with the linear profile and
+  the `k_use` curve (`optimizer.useful_liters`): it has no cold layer in its
+  state. After a large draw it therefore sees fewer litres than the model
+  publishes, and its rescue recharge can still start early.
+- Stored keys (additive): `cold_liters`, `hot_source`, `hot_anchored`,
+  `accuracy_basis`.
 
 **Why the outlet calibration has few samples.** A sample is the first long
 draw after a thermostat cut-off: the cut-off less than 12 h before, at most

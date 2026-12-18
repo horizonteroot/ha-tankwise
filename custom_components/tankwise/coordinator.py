@@ -407,6 +407,15 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
                         "old criteria; the history import learns them again",
                         self.model.discarded_outlet_usable,
                     )
+                if self.model.accuracy_discarded:
+                    # Said once: the store is saved with the new basis.
+                    _LOGGER.warning(
+                        "Model accuracy: %d sample(s) taken before 0.25.0 were "
+                        "discarded (they compared the model with its own "
+                        "estimate after a large draw); the sensor is unknown "
+                        "until the next measured draw. Nothing to do",
+                        self.model.accuracy_discarded,
+                    )
                 if removed := self.model.purge_cutoffs(self.tank_params):
                     _LOGGER.info(
                         "Forgot %d learned cut-offs below the plausible range", removed

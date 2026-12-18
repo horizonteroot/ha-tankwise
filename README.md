@@ -245,7 +245,7 @@ are translated.
 | Hot water available | Useful litres **at the shower temperature** (hot water mixed with cold at the tap) before the water runs below the comfort temperature; in a stratified tank, `k_use` times the layers of its profile at least 2 °C above the shower temperature. The litres of hot water as they are stored, before mixing, are the `hot_liters` attribute (never more than the volume of the tank). Other attributes: theoretical litres, `usable_factor`, `usable_factor_now` (the factor in force, which depends on how hot the top is), `stratified`, `useful_floor_temperature`, `top_temperature`, `shortage_margin_liters`, `shortage_margin_temperature` |
 | Maintenance in progress (binary) | On during a maintenance window (see [Maintenance window](#maintenance-window)); attributes `source`, `until` and `devices` |
 | Plan at risk (binary) | On when hot water cannot be guaranteed: an appointment needs more than a full tank gives, the usual demand is not covered, or the regulator or the probe is unavailable before an appointment; also while the plan counts on SolarSplit's priority (`solar_priority`, see [Coordination with other loads](#solar-surplus-and-anti-legionella)). `reasons` attribute |
-| Modelled temperature | Equivalent (mixed) tank temperature tracked by the model: the stored energy as a temperature. Its attributes give the **temperature profile in layers** the model counts the useful litres on (not recorded): `layers` (from the bottom up, each with `volume_l` and `temperature`; one layer per 10 L of the tank, so 5 for 50 L and 15 for 150 L), `tank_volume_l`, `uniform` (true for a mixed tank: every layer at the mean), `comfort_temperature`, `liters_above_comfort`, `comfort_boundary_height` (height of the comfort boundary from the bottom, 0 to 1: 0 when everything is above it, 1 when everything is below), `outlet_temperature` and `inlet_temperature`. The energy of the layers is the stored energy |
+| Modelled temperature | Equivalent (mixed) tank temperature tracked by the model: the stored energy as a temperature. Its attributes give the **temperature profile in layers** the model counts the useful litres on (not recorded): `layers` (from the bottom up, each with `volume_l` and `temperature`; one layer per 10 L of the tank, so 5 for 50 L and 15 for 150 L), `tank_volume_l`, `uniform` (true for a mixed tank: every layer at the mean), `comfort_temperature`, `liters_above_comfort`, `comfort_boundary_height` (height of the comfort boundary from the bottom, 0 to 1: 0 when everything is above it, 1 when everything is below), `outlet_temperature` and `inlet_temperature`. The energy of the layers is the stored energy. With the probe in the sheath and a hot water meter the tank is kept in [two layers](#how-the-tank-model-works): `thermocline_liters` (litres of cold water below the hot layer), `hot_layer_temperature` and `reconcile_source` (what last set the hot layer: `outlet`, `sheath`, or `none` when it is the model alone); they are empty otherwise |
 | Target temperature | What the tank is being heated to, or will be next. Attributes: `source` (`boost`: the boost target; `plan`: the temperature the plan reaches with the heating in progress or its next grid heating; `anti_legionella`: the target of the cycle when that heating is the cycle's; `idle`: nothing scheduled from the grid, so the surplus the plan expects next, or the thermostat cut-off when none is expected), `start` (expected start, empty once started), `end`, `heating` (the element draws power now), `origin` (`grid`, `solar`, `rescue` or `boost`), `energy_kwh`, `minimum` and `maximum` (the safety maximum) |
 | Actuator | What switches the element and what it is doing: `automatic` or `manual` (regulator), `on` or `off` (plug), `none`. Attributes: `type` (`regulator`, `switch`, `none`), `mode`, `regulator_mode` (the regulator's own mode entity), `percent` (regulator output, 0 to 100; a sensor in W is compared with the learned power), `on`, `heating`, `power_w`, `entity_id` (the entity TankWise switches) and `pending_mode` (the state TankWise has just ordered and the actuator has not confirmed yet, for a few seconds at most; empty otherwise). It follows the entities of the actuator as they change, without waiting for the next sample |
 | Estimated outlet temperature | Temperature of the hot layer at the outlet. With the probe at the top, what it sees: the modelled temperature plus the expected stratification. With the probe in the thermostat's sheath, the temperature of the last full charge less the losses (draws do not lower it while hot water remains) |
@@ -253,7 +253,7 @@ are translated.
 | Last draw | Start of the last hot water draw, with its energy, litres (with a hot water meter), minimum temperature and whether there was a shortage. With an immersion outlet probe also what was measured: `energy_measured_kwh` (energy delivered after the purge of the pipe), `outlet_stable_temperature`, `purge_liters` and `inlet_temperature` (the inlet during this draw, when the inlet probe found it steady) |
 | Hot water shortages (7 days) | Draws that took the water at least 1.5 °C below the minimum comfort temperature (with the outlet probe: below comfort while it flowed). Attribute `events`: each shortage of the last 7 days with its `start`, `end`, `liters` drawn, `short_liters` (litres that came out below comfort, with the outlet probe), `missing_kwh` (what they lacked to reach the shower temperature), `min_temperature`, and the appointment `block` it fell in or the `near_block` within 2 hours |
 | Insufficient capacity | Shower litres the most demanding appointment block of the plan cannot fit in a full tank (0: every block fits). Attribute `blocks`: each block with `required_liters`, `full_tank_liters`, `short_liters` and the `rescue_kwh` planned inside it. Explains the reheating between showers |
-| Model accuracy (diagnostic) | Mean error, in litres, between the useful litres the model promised when each of the last 10 draws started and what the immersion outlet probe then measured. Attributes: `error_percent`, `bias_liters` (positive: the model promised more), `samples`, `probe_offset` (how much the tank probe reads above the water delivered), `purge_liters` and `discarded_shortages`. Unknown without an immersion outlet probe and a hot water meter |
+| Model accuracy (diagnostic) | Mean error, in litres, between the useful litres the model promised when each of the last 10 draws started and what the immersion outlet probe then measured. Attributes: `error_percent`, `bias_liters` (positive: the model promised more), `samples`, `probe_offset` (how much the tank probe reads above the water delivered), `purge_liters` and `discarded_shortages`. A draw that did not run out is compared with the litres served plus those the model holds afterwards, so it is only a sample while a probe can still vouch for what is left: not once the cold water has reached a probe in the sheath. Unknown without an immersion outlet probe and a hot water meter |
 | Guardian active (binary) | On while the [guardian](#guardian) heats for an appointment that was not covered. Attributes: `enabled` and the last intervention (`appointment`, `due`, `started`, `available_liters`, `needed_liters`, `ended`, `end_reason`, `end_liters`) |
 | Guardian (switch) | Enables or disables the guardian. On by default |
 | Hot water demand today | What was drawn today plus what a strong rest of the day needs (P90); attributes: the usual day (P50), what was drawn (`observed`, `observed_liters`), the rest of today and the whole day of the profile (`profile_p50`/`profile_p90`, and in litres with a meter) |
@@ -998,6 +998,44 @@ itself within the days set).
   30 L). The mean of the model never exceeds the learned cut-off (less the
   probe offset) by more than 0.5 °C. A full 100 L tank at 60 °C with the mains at 16 °C
   gives about `100 · (60 − 16) / (40 − 16) · 0.85 ≈ 156` shower litres.
+- **Two layers after a draw** (probe in the sheath and a hot water meter).
+  The cold water that comes in stays at the bottom and the water above it
+  stays as hot as it was, so the tank is kept as a cold layer under a hot
+  one, not as a slope:
+  - the *cold layer* is the litres drawn since the tank was last mixed (a
+    heating that brings the bottom up to the top, a thermostat cut-off, or
+    the mixing of some hours at rest). Its temperature is what the energy
+    leaves for it; with less energy than those litres explain, the
+    thermocline is higher than counted;
+  - the *hot layer* is set by the outlet: the last steady reading of each
+    draw long enough to purge the pipe (a draw of a litre or two is the
+    pipe's water and sets nothing);
+  - the probe in the sheath is slow, so it is only heard at rest and once it
+    has moved less than 0.5 °C in 10 minutes. With the thermocline below it
+    (fewer litres drawn than the tank holds below the probe, less 5 L) it is
+    inside the hot layer: a hot layer the model holds hotter than the probe
+    reads (less its offset) is brought down to it, and the energy with it.
+    Once the cold water has reached it, it only says where the thermocline
+    is and never touches the temperature of the hot layer;
+  - the litres available are those of the hot layer above the useful
+    temperature, times `k_use`. While a probe has measured the top in the
+    last 3 hours, and it is at least 8 °C above the shower temperature, the
+    share for a tepid tank is not applied: that share stands for a top the
+    model only assumes.
+
+  A real case: a 32 L shower from a tank whose outlet gave 51 °C leaves 68 L
+  at 51 °C over 32 L of cold water, a mean of 40 °C. As a slope that is
+  25 L of hot water available; as two layers,
+  `68 · (51 − 16) / (40 − 16) · 0.85 ≈ 84` litres. *Modelled temperature*
+  shows the layers in `thermocline_liters`, `hot_layer_temperature` and
+  `reconcile_source`.
+- **The energy of a draw.** *Last draw* gives two figures: `energy_kwh` is
+  what left the tank (every litre, the purge included, at the steady
+  temperature) and `energy_measured_kwh` what reached the outlet probe
+  after the purge (against the inlet of the same draw). The second is
+  smaller by the litres of the purge: 3 L of 32 is 9 %. That heat left the
+  tank and stayed in the pipe, so the model keeps the first one; there is
+  no factor to learn between them.
 - **History import.** On the first start the last 10 days of the recorder are
   replayed through the models, so losses, cut-offs, draws and the usage
   profile are known from day one. Adding a hot water meter imports them again:

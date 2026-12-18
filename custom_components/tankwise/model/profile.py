@@ -22,6 +22,13 @@ evening showers) gave 38-39 °C the next morning, 7.4 hours later: about 6 to
 8 hours; the shorter one is the initial value (the safer side), then it is
 learned from the outlet across quiet stretches (``TankModel.mixing_tau_hours``).
 
+Right after a draw the tank is not a slope but a step: the cold water that
+came in lies at the bottom and the hot water above it is as hot as before
+(plug flow). When the litres drawn are counted (a hot water meter) the model
+keeps that cold layer, and the functions ``layered_*`` work on the two
+layers: a cold one of so many litres at its own temperature, and the hot one
+above it. The linear profile stays for a tank whose cold layer is not known.
+
 This module is pure Python and must not import Home Assistant.
 """
 
@@ -186,6 +193,95 @@ def tank_profile(
         comfort_temperature=comfort,
         liters_above_comfort=volume_l * share,
         comfort_boundary_height=1.0 - share,
+    )
+
+
+def cold_layer(
+    volume_l: float,
+    mean: float,
+    top: float,
+    mains: float,
+    cold_liters: float,
+) -> tuple[float, float]:
+    """Litres and temperature of the cold layer under a hot layer at ``top``.
+
+    ``cold_liters`` are the litres counted into the bottom since the tank was
+    last mixed. The energy (``mean``) gives their temperature; if it would be
+    below the mains water there is more cold water than was counted, and the
+    energy gives the litres instead, at the mains temperature. A tank whose
+    top is at its mean has no cold layer.
+    """
+    if volume_l <= 0 or top - mean < 1e-6:
+        return 0.0, mean
+    liters = min(max(cold_liters, 0.0), volume_l)
+    if liters > 0:
+        cold = top - (top - mean) * volume_l / liters
+        if cold >= mains:
+            return liters, cold
+    if top <= mains:
+        return 0.0, mean
+    return min(volume_l, volume_l * (top - mean) / (top - mains)), mains
+
+
+def layered_useful_liters(
+    volume_l: float,
+    top: float,
+    cold_liters: float,
+    cold: float,
+    mains: float,
+    threshold: float,
+    shower: float,
+) -> float:
+    """Litres at the shower temperature held by two layers above ``threshold``.
+
+    The hot layer (``volume_l`` less ``cold_liters``, at ``top``) and the cold
+    one (at ``cold``): each counts whole or not at all. No mixing loss is
+    applied here (that is ``k_use``).
+    """
+    span = shower - mains
+    if span <= 0 or volume_l <= 0:
+        return 0.0
+    liters = 0.0
+    if top > threshold:
+        liters += (volume_l - cold_liters) * (top - mains) / span
+    if cold > threshold:
+        liters += cold_liters * (cold - mains) / span
+    return max(0.0, liters)
+
+
+def layered_profile(
+    volume_l: float,
+    top: float,
+    cold_liters: float,
+    cold: float,
+    comfort: float,
+) -> TankProfile:
+    """Return the profile of a tank in two layers, in published layers."""
+    count = layer_count(volume_l)
+    size = volume_l / count
+    layers = []
+    for index in range(count):
+        low, high = index * size, (index + 1) * size
+        in_cold = min(max(cold_liters - low, 0.0), size)
+        layers.append(
+            Layer(size, (in_cold * cold + (high - low - in_cold) * top) / size)
+        )
+    above = (volume_l - cold_liters if top >= comfort else 0.0) + (
+        cold_liters if cold >= comfort else 0.0
+    )
+    if top < comfort:
+        boundary = 1.0
+    elif cold >= comfort:
+        boundary = 0.0
+    else:
+        boundary = cold_liters / volume_l
+    return TankProfile(
+        layers=tuple(layers),
+        volume_l=volume_l,
+        uniform=cold_liters <= 0 or top - cold < 1e-6,
+        comfort_temperature=comfort,
+        liters_above_comfort=above,
+        comfort_boundary_height=boundary,
     )
 
 

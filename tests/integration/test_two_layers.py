@@ -1,0 +1,103 @@
+"""0.25: the two layers of the tank in the entities, and the upgrade."""
+
+from __future__ import annotations
+
+import copy
+from typing import Any
+
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant
+import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.tankwise.const import DOMAIN
+from custom_components.tankwise.model.tank import ACCURACY_BASIS, SOURCE_OUTLET
+
+from .test_compat_0_16 import NOW, NOW_OF, _read, _start
+
+RELEASE = "compat_0_22_0_immersion"  # probe in the sheath, meter, outlet probe
+TANK = "sensor.tankwise_tank_temperature"
+ACCURACY = "sensor.tankwise_model_accuracy"
+# The one sample of the real installation (17/12), as 0.24 saved it.
+SAMPLE = {
+    "time": "2026-12-17T19:54:05+00:00",
+    "predicted_l": 157.4,
+    "measured_l": 66.9,
+    "error_l": 90.5,
+    "exact": False,
+    "top": 60.6,
+}
+
+
+async def _upgrade(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+    tank: dict[str, Any],
+) -> MockConfigEntry:
+    config, saved = _read("config_entry.json", RELEASE), _read("store.json", RELEASE)
+    saved = copy.deepcopy(saved)
+    saved["data"]["tank"].update(tank)
+    hass_storage[saved["key"]] = saved
+    freezer.move_to(NOW_OF.get(RELEASE, NOW))
+    entry = MockConfigEntry(**config)
+    await _start(hass, entry)
+    assert entry.state is ConfigEntryState.LOADED
+    return entry
+
+
+async def test_old_accuracy_samples_are_discarded_with_a_note(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+    entity_registry_enabled_by_default: None,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    entry = await _upgrade(hass, hass_storage, freezer, {"accuracy": [SAMPLE]})
+    coordinator = entry.runtime_data
+    assert coordinator.model.accuracy_samples == []
+    assert hass.states.get(ACCURACY).state == "unknown"
+    assert hass.states.get(ACCURACY).attributes["samples"] == 0
+    assert "1 sample(s) taken before 0.25.0 were discarded" in caplog.text
+
+    # Saved with the new basis: said once, and what is learned next stays.
+    await coordinator.async_save_now()
+    stored = hass_storage[f"{DOMAIN}.{entry.entry_id}"]["data"]["tank"]
+    assert stored["accuracy_basis"] == ACCURACY_BASIS
+    assert stored["accuracy"] == []
+
+
+async def test_the_layers_are_published(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+    entity_registry_enabled_by_default: None,
+) -> None:
+    entry = await _upgrade(hass, hass_storage, freezer, {})
+    coordinator = entry.runtime_data
+    # Followed from the next reading on, from the stored energy.
+    freezer.tick(60)
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    attributes = hass.states.get(TANK).attributes
+    assert attributes["thermocline_liters"] is not None
+    assert attributes["reconcile_source"] in ("none", "outlet", "sheath")
+
+    # 68 L at 51 °C over 32 L of cold water, the top measured at the outlet.
+    model = coordinator.model
+    volume = coordinator.tank_params.volume_l
+    mains = coordinator.tank_params.mains_temperature
+    cold = 0.32 * volume
+    model._outlet_margins = [11.0, 11.2, 11.4]
+    model._outlet_configured = True
+    model._hot = 51.0
+    model._equivalent = (cold * mains + (volume - cold) * 51.0) / volume
+    model._cold_liters = cold
+    model._hot_source, model._hot_anchored = SOURCE_OUTLET, model._last_valid_time
+    params = coordinator.tank_params
+    state = model._state(model._last_valid_time, params, available=True)
+    assert state.thermocline_liters == pytest.approx(cold, abs=0.1)
+    assert state.hot_layer_temperature == pytest.approx(51.0)
+    assert state.reconcile_source == SOURCE_OUTLET
+    assert state.profile.liters_above_comfort == pytest.approx(volume - cold, abs=0.1)

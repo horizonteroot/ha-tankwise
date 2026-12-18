@@ -273,6 +273,8 @@ async def async_get_config_entry_diagnostics(
             "accuracy": coordinator.model.accuracy(),
             "accuracy_samples": coordinator.model.accuracy_samples,
             "last_draw_reconciliation": coordinator.model.last_draw_reconciliation,
+            "layers": coordinator.model.layers(coordinator.tank_params),
+            "reconcile_source": coordinator.model.reconcile_source,
         },
         "bootstrap": coordinator.bootstrap.as_dict(),
         "model": model,

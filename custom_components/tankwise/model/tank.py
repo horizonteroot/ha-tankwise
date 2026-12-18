@@ -45,6 +45,9 @@ from .outlet_calibration import OutletCalibration
 from .profile import (
     TOP_MIXING_TAU,
     TankProfile,
+    cold_layer,
+    layered_profile,
+    layered_useful_liters,
     tank_profile,
     useful_liters as profile_useful_liters,
 )
@@ -290,6 +293,33 @@ SHEATH_MIXING_MIN_DEFICIT = 3.0  # °C
 SHEATH_MIXING_MIN_END = 0.75  # °C
 SHEATH_MIXING_MIN_DECAY = 1.0  # °C (MAX6675: 0.25 °C steps)
 # Shortages not counted, and the predictions of the useful litres kept.
+# Probe in the sheath with a hot water meter (0.25): the tank is kept as two
+# layers, the cold water that came in below and the hot water above it. Once
+# about as many litres as the tank holds below the probe have been drawn, the
+# cold water reaches the probe: from then on it says where the thermocline
+# is, not how hot the water above it is (17/12: it fell from 55 to 30.5 °C in
+# a 32 L shower while the outlet stayed at 51 °C). This margin (litres)
+# before the volume below the probe.
+THERMOCLINE_MARGIN_L = 5.0
+# The probe in the sheath is slow (minutes): it is only compared with the hot
+# layer once it has moved less than this over this long, at rest.
+SHEATH_STEADY_WINDOW = timedelta(minutes=10)
+SHEATH_STEADY_SPAN = 0.5  # °C
+# A probe below this share of the way from the mains water to the hot layer
+# is in the cold water: the thermocline is at the probe or above it.
+SHEATH_COLD_SHARE = 0.5
+# The two layers are one again when the cold one is this close to the hot one.
+LAYER_MERGE_MARGIN = 0.5  # °C
+# The hot layer counts as measured (outlet, or the probe inside it) for this
+# long after the reading; later it is the model's again.
+HOT_ANCHOR_FRESH = timedelta(hours=3)
+SOURCE_OUTLET = "outlet"
+SOURCE_SHEATH = "sheath"
+SOURCE_NONE = "none"
+# Version of the accuracy samples: stored ones of an older basis are dropped.
+# 2 (0.25): no sample from a draw whose remaining litres no probe confirms
+# (the thermocline above the probe in the sheath).
+ACCURACY_BASIS = 2
 MAX_DISCARDED_SHORTAGES = 20
 MAX_ACCURACY_SAMPLES = 20
 ACCURACY_WINDOW = 10  # draws behind the published accuracy
@@ -1070,6 +1100,13 @@ class TankState:
     # Immersion outlet probe: litres of the pipe's purge (median measured).
     purge_liters: float | None = None
     discarded_shortages: int = 0
+    # 0.25. Probe in the sheath with a hot water meter: the tank in two
+    # layers. Litres of the cold one (the height of the thermocline), the
+    # temperature of the hot one, and what last set it: ``outlet``, ``sheath``
+    # or ``none`` (the model alone). None: the layers are not followed.
+    thermocline_liters: float | None = None
+    hot_layer_temperature: float | None = None
+    reconcile_source: str | None = None
 
     @property
     def full(self) -> float:
@@ -1343,6 +1380,14 @@ class TankModel:
         # the top (the last full charge, less the losses; draws do not lower
         # it while hot water remains).
         self._hot: float | None = None
+        # ... and, with a hot water meter too, the litres of the cold layer
+        # below it: those drawn since the tank was last mixed (None: not
+        # followed). What last set the hot layer (outlet or sheath) and when.
+        self._cold_liters: float | None = None
+        self._hot_source: str | None = None
+        self._hot_anchored: datetime | None = None
+        # Accuracy samples of an older basis dropped when the store was read.
+        self.accuracy_discarded = 0
         # When the water heater was replaced (``reset_tank``): a history
         # import learns the tank only from then on.
         self._tank_since: datetime | None = None
@@ -1606,13 +1651,19 @@ class TankModel:
             return self.usable_factor
         return default
 
-    def usable_factor_at(self, params: TankParams, top: float | None) -> float:
+    def usable_factor_at(
+        self, params: TankParams, top: float | None, *, measured: bool = False
+    ) -> float:
         """Return k_use with the top of the tank at ``top`` (°C).
 
         The median of the exact samples taken near that temperature, from
         :data:`MIN_USABLE_NEAR` on. Without them, :meth:`usable_factor_for`;
         with the probe in the sheath, lowered for a tepid tank
-        (:data:`USABLE_TEPID_SHARE`).
+        (:data:`USABLE_TEPID_SHARE`) unless the top is ``measured`` and at
+        least :data:`USABLE_TEPID_EXCESS` above the shower temperature: the
+        ramp up to the full k_use stands for a top the model only assumes
+        (the one case behind it had 30 L of hot water where the model held
+        88 L); a top barely above the shower temperature mixes away anyway.
         """
         base = self.usable_factor_for(params)
         if top is None:
@@ -1625,7 +1676,60 @@ class TankModel:
         ]
         if len(near) >= MIN_USABLE_NEAR:
             return _clamp(median(near), MIN_USABLE_FACTOR, MAX_USABLE_FACTOR)
+        if measured and top - params.shower_temperature >= USABLE_TEPID_EXCESS:
+            return base
         return max(MIN_USABLE_FACTOR, base * self._tepid_share(params, top))
+
+    def usable_factor_now(self, params: TankParams) -> float:
+        """k_use the litres available now are counted with."""
+        if not self.is_stratified(params):
+            return self.usable_factor_for(params)
+        return self.usable_factor_at(
+            params, self.top_temperature(params), measured=self._hot_measured()
+        )
+
+    def _hot_measured(self) -> bool:
+        """Whether a probe set the hot layer not long ago (two layers only)."""
+        return (
+            self._cold_liters is not None
+            and self._hot_source is not None
+            and self._hot_anchored is not None
+            and self._last_valid_time is not None
+            and self._last_valid_time - self._hot_anchored <= HOT_ANCHOR_FRESH
+        )
+
+    def layers(self, params: TankParams) -> tuple[float, float, float] | None:
+        """The two layers of the tank: hot (°C), cold litres, cold (°C).
+
+        None when they are not followed (no hot water meter, the probe at
+        the top, or no mean yet): the linear profile is used then.
+        """
+        mean = self._equivalent
+        if mean is None or self._cold_liters is None or params.probe_at_top:
+            return None
+        top = self.top_temperature(params)
+        assert top is not None
+        liters, cold = cold_layer(
+            params.volume_l, mean, top, params.mains_temperature, self._cold_liters
+        )
+        return top, liters, cold
+
+    @property
+    def reconcile_source(self) -> str:
+        """What last set the hot layer: ``outlet``, ``sheath`` or ``none``."""
+        return self._hot_source or SOURCE_NONE
+
+    def thermocline_above_probe(self, params: TankParams) -> bool:
+        """Whether the cold water has reached a probe in the sheath.
+
+        From the litres drawn since the tank was last mixed: the volume
+        below the probe less :data:`THERMOCLINE_MARGIN_L`.
+        """
+        layers = self.layers(params)
+        if layers is None:
+            return False
+        below = _clamp(params.probe_volume_below, 0.0, 0.95) * params.volume_l
+        return layers[1] >= below - THERMOCLINE_MARGIN_L
 
     @staticmethod
     def _tepid_share(params: TankParams, top: float | None) -> float:
@@ -1665,9 +1769,7 @@ class TankModel:
         raw = self.raw_useful_liters(params)
         if raw is None:
             return None
-        if self.is_stratified(params):
-            return self.usable_factor_at(params, self.top_temperature(params)) * raw
-        return self.usable_factor_for(params) * raw
+        return self.usable_factor_now(params) * raw
 
     def probe_offset(self, params: TankParams) -> float:
         """How much a probe in the sheath reads above the water (°C).
@@ -1892,6 +1994,16 @@ class TankModel:
         if span <= 0:
             return 0.0
         if self.is_stratified(params):
+            layers = self.layers(params)
+            if layers is not None:
+                # Two layers: the hot water above the cold water that came in.
+                return layered_useful_liters(
+                    params.volume_l,
+                    *layers,
+                    params.mains_temperature,
+                    params.useful_threshold,
+                    params.shower_temperature,
+                )
             top = self.top_temperature(params)
             assert top is not None
             return profile_useful_liters(
@@ -1916,6 +2028,11 @@ class TankModel:
         mean = self._equivalent
         if mean is None:
             return None
+        layers = self.layers(params) if self.is_stratified(params) else None
+        if layers is not None:
+            return layered_profile(
+                params.volume_l, *layers, params.comfort_min_temperature
+            )
         return tank_profile(
             params.volume_l,
             mean,
@@ -2225,6 +2342,7 @@ class TankModel:
             self._step(sample, params, elapsed)
             self._balance_tick(sample, params)
         self._last_probe_time = now
+        self._settle_layers(sample, params)
         if sample.meter_configured and not self._maintenance:
             self._learn_stratification(now, self._ambient(sample, params), params)
         return self._state(now, params, available=True)
@@ -2293,6 +2411,9 @@ class TankModel:
         self._outlet_margin_times.clear()
         self._stratification_offset = 0.0
         self._hot = None
+        self._cold_liters = None
+        self._hot_source = None
+        self._hot_anchored = None
         self._equivalent = None
         self._calibration_count = 0
         self._last_calibration = None
@@ -2562,6 +2683,11 @@ class TankModel:
             "discarded_shortages": [dict(item) for item in self._discarded_shortages],
             "accuracy": [dict(item) for item in self._accuracy],
             "last_draw_reconciliation": self.last_draw_reconciliation,
+            # 0.25: new keys only (an older version ignores them).
+            "accuracy_basis": ACCURACY_BASIS,
+            "cold_liters": self._cold_liters,
+            "hot_source": self._hot_source,
+            "hot_anchored": _iso(self._hot_anchored),
         }
 
     @classmethod
@@ -2747,9 +2873,23 @@ class TankModel:
             for item in data.get("discarded_shortages") or []:
                 if isinstance(item, dict):
                     model._discarded_shortages.append(dict(item))
-            for item in data.get("accuracy") or []:
-                if isinstance(item, dict) and "error_l" in item:
-                    model._accuracy.append(dict(item))
+            stored = [
+                dict(item)
+                for item in data.get("accuracy") or []
+                if isinstance(item, dict) and "error_l" in item
+            ]
+            if int(data.get("accuracy_basis", 1)) >= ACCURACY_BASIS:
+                model._accuracy.extend(stored)
+            else:
+                # Taken with a remainder no probe confirmed: not comparable.
+                model.accuracy_discarded = len(stored)
+            cold = data.get("cold_liters")
+            model._cold_liters = None if cold is None else max(0.0, float(cold))
+            source = data.get("hot_source")
+            model._hot_source = (
+                source if source in (SOURCE_OUTLET, SOURCE_SHEATH) else None
+            )
+            model._hot_anchored = _from_iso(data.get("hot_anchored"))
             last = data.get("last_draw_reconciliation")
             model.last_draw_reconciliation = (
                 dict(last) if isinstance(last, dict) else None
@@ -2927,6 +3067,8 @@ class TankModel:
         self._apply_probe_floor(params)
         self._update_hot(elapsed, ambient, params)
         self._anchor_sheath(now, params)
+        if sample.meter_configured:
+            self._sheath_layers(now, elapsed, params)
 
         if self._maintenance:
             # Episodes that include the window would learn from it: dropped.
@@ -3017,6 +3159,104 @@ class TankModel:
             # Above the probe: never colder.
             hot = max(hot, self._probe - self.probe_offset(params))
         self._hot = self._clamp_temperature(max(hot, self._equivalent), params)
+
+    def _settle_layers(self, sample: TankSample, params: TankParams) -> None:
+        """Keep the cold layer in step with the energy and the hot layer.
+
+        Followed with a probe in the sheath and a hot water meter, from the
+        energy at first (cold water at the mains temperature). Heating warms
+        the cold layer (the element is at the bottom) and mixing at rest
+        brings the hot one down: when they meet the tank is one layer again.
+        Less energy than the litres counted allow means more cold water than
+        was counted: the thermocline is higher. Not while a draw runs: its
+        litres and its energy are settled when it ends.
+        """
+        if params.probe_at_top or not sample.meter_configured:
+            self._cold_liters = None
+            self._hot_source = None
+            self._hot_anchored = None
+            return
+        mean = self._equivalent
+        if mean is None or self._meter_draw is not None:
+            return
+        top = self.top_temperature(params)
+        assert top is not None
+        liters, cold = cold_layer(
+            params.volume_l,
+            mean,
+            top,
+            params.mains_temperature,
+            self._cold_liters or 0.0,
+        )
+        if liters > 0 and cold >= top - LAYER_MERGE_MARGIN:
+            # One layer again, at the mean: nothing measures its top now.
+            liters = 0.0
+            self._hot = mean
+            self._hot_source = None
+            self._hot_anchored = None
+        self._cold_liters = liters
+
+    def _sheath_steady(self, now: datetime) -> bool:
+        """The probe moved less than :data:`SHEATH_STEADY_SPAN` over the window."""
+        if not self._history or now - self._history[0].timestamp < (
+            SHEATH_STEADY_WINDOW
+        ):
+            return False
+        recent = [
+            point.probe
+            for point in self._history
+            if now - point.timestamp <= SHEATH_STEADY_WINDOW
+        ]
+        if self._probe is not None:
+            recent.append(self._probe)
+        return bool(recent) and max(recent) - min(recent) <= SHEATH_STEADY_SPAN
+
+    def _sheath_layers(
+        self, now: datetime, elapsed: timedelta, params: TankParams
+    ) -> None:
+        """Use a settled probe in the sheath for what it can say of the layers.
+
+        With the thermocline below it (fewer litres drawn since the tank was
+        mixed than the tank holds below the probe, less a margin) the probe
+        is inside the hot layer: a hot layer the model holds hotter than the
+        probe reads is brought down to it, and the energy with it. With the
+        cold water at the probe it only says where the thermocline is: at
+        the probe or above it. The temperature of the hot layer is then the
+        outlet's business, never the probe's. Only at rest and once the
+        probe has stopped moving: it is slow.
+        """
+        if (
+            params.probe_at_top
+            or self._cold_liters is None
+            or self._probe is None
+            or self._equivalent is None
+            or self._hot is None
+            or self._maintenance
+            or not self._sheath_resting(now)
+            or not self._sheath_steady(now)
+        ):
+            return
+        volume = params.volume_l
+        below = _clamp(params.probe_volume_below, 0.0, 0.95) * volume
+        water = self._probe - self.probe_offset(params)
+        mains = params.mains_temperature
+        hot = max(self._hot, self._equivalent)
+        if self._cold_liters <= below - THERMOCLINE_MARGIN_L:
+            excess = hot - water - METERED_PROBE_DEADBAND
+            if excess > 0:
+                alpha = 1.0 - math.exp(-elapsed / SLOW_CORRECTION_TAU)
+                drop = alpha * excess
+                share = (volume - self._cold_liters) / volume
+                self._hot = self._clamp_temperature(hot - drop, params)
+                self._equivalent = self._clamp_temperature(
+                    self._equivalent - share * drop, params
+                )
+            if hot - water <= 2 * METERED_PROBE_DEADBAND:
+                # The probe agrees with the hot layer (or has brought it down).
+                self._hot_source = SOURCE_SHEATH
+                self._hot_anchored = now
+        elif water <= mains + SHEATH_COLD_SHARE * (hot - mains):
+            self._cold_liters = max(self._cold_liters, below)
 
     def _sheath_resting(self, now: datetime) -> bool:
         """No draw and no heating for :data:`SHEATH_REST`."""
@@ -3410,6 +3650,10 @@ class TankModel:
         self._uncertain_since = None
         self._stratification_offset = 0.0  # heated to the cut-off: mixed
         self._hot = self._equivalent
+        if self._cold_liters is not None:
+            self._cold_liters = 0.0
+        self._hot_source = None
+        self._hot_anchored = None
         self._calibration_count += 1
         self._last_calibration = now
         # As the probe reads it: the offset is learned against it.
@@ -3832,6 +4076,7 @@ class TankModel:
             # The water leaving is the hot layer: measured, not assumed from
             # the last full charge.
             self._hot = self._clamp_temperature(value, params)
+            self._hot_source, self._hot_anchored = SOURCE_OUTLET, moment
 
     @staticmethod
     def _meter_increments(
@@ -3949,6 +4194,7 @@ class TankModel:
             draw.outlet_margin = value - self._equivalent
         # The water leaving is the hot layer: measured.
         self._hot = self._clamp_temperature(value, params)
+        self._hot_source, self._hot_anchored = SOURCE_OUTLET, moment
 
     def _check_purge(
         self, draw: _MeterDraw, moment: datetime, params: TankParams, *, steady: bool
@@ -4046,6 +4292,9 @@ class TankModel:
         )
         draw.liters += liters
         draw.energy_kwh += energy
+        if self._cold_liters is not None:
+            # As much cold water came in at the bottom.
+            self._cold_liters = min(params.volume_l, self._cold_liters + liters)
         if self._equivalent is None:
             return
         drop = self.capacity_factor(params) * energy / params.heat_capacity
@@ -4389,6 +4638,7 @@ class TankModel:
                 "mean_before": round(before, 2),
                 "mean_after": round(self._equivalent, 2),
                 "correction_kwh": round((self._equivalent - before) * capacity, 3),
+                "reconcile_source": SOURCE_OUTLET,
             }
         if draw.settled_outlet is not None and self._equivalent is not None:
             self._hot = self._clamp_temperature(
@@ -4422,6 +4672,13 @@ class TankModel:
         exact = draw.comfort_fell or draw.outlet_peak < comfort
         measured = draw.served_liters
         if not exact:
+            if self.thermocline_above_probe(params):
+                # What is left is the model's word alone: the cold water has
+                # reached the probe in the sheath, which cannot confirm the
+                # hot water above it. Comparing the model with itself is not
+                # a measurement (17/12: 157 L predicted against 42 L served
+                # plus 25 L the model had just written down, "90.5 L off").
+                return
             measured += self.liters_now(params) or 0.0
         self._accuracy.append(
             {
@@ -5031,11 +5288,7 @@ class TankModel:
             mains = params.mains_temperature
             stored = max(0.0, capacity * (equivalent - mains))
             share = self.usable_factor_for(params) if stratified else 1.0
-            k_now = (
-                self.usable_factor_at(params, self.top_temperature(params))
-                if stratified
-                else self.usable_factor_for(params)
-            )
+            k_now = self.usable_factor_now(params)
             span = params.shower_temperature - mains
             if stratified:
                 # The layers above the comfort temperature (0.16.4), times
@@ -5098,6 +5351,7 @@ class TankModel:
                 else 0.0
             )
         accuracy = self.accuracy()
+        layers = self.layers(params) if equivalent is not None else None
         return TankState(
             timestamp=now,
             available=available and equivalent is not None,
@@ -5161,6 +5415,9 @@ class TankModel:
             accuracy_samples=accuracy["samples"] if accuracy else 0,
             purge_liters=self.purge_liters,
             discarded_shortages=len(self._discarded_shortages),
+            thermocline_liters=layers[1] if layers is not None else None,
+            hot_layer_temperature=layers[0] if layers is not None else None,
+            reconcile_source=self.reconcile_source if layers is not None else None,
         )
 
 

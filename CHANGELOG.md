@@ -7,6 +7,65 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-18
+
+After a large draw the tank is kept as what it is, hot water above the cold
+water that came in, and the hot water available is counted on that. For
+tanks with the probe in the thermostat's sheath and a hot water meter.
+
+### Added
+
+- **The tank in two layers.** With the probe in the sheath and a hot water
+  meter the model follows the cold layer at the bottom (the litres drawn
+  since the tank was last mixed) and the hot layer above it, whose
+  temperature the outlet probe sets in every draw long enough to purge the
+  pipe. *Modelled temperature* has three new attributes: `thermocline_liters`
+  (litres of the cold layer), `hot_layer_temperature` and `reconcile_source`
+  (`outlet`, `sheath` or `none`). The layers of the profile (and the card)
+  show the step.
+- **The probe in the sheath corrects the hot layer when it can.** At rest and
+  once it has stopped moving (less than 0.5 °C in 10 minutes), with the
+  thermocline below it, a hot layer the model holds hotter than the probe
+  reads (less its offset) is brought down to it, and the energy with it. A
+  model that has drifted up is corrected before the next shower, not by it.
+
+### Changed
+
+- **Hot water available is counted on the two layers**, not on a slope from
+  the top to the bottom. The hot layer above the useful temperature counts
+  whole, times `k_use`; the share for a tepid tank is not applied while a
+  probe measured the top in the last 3 hours and it is at least 8 °C above
+  the shower temperature.
+- **A cold probe in the sheath never lowers the hot layer.** Once the litres
+  drawn reach the volume below the probe (less 5 L) it only says where the
+  thermocline is.
+- **Model accuracy takes no sample from a draw whose remainder no probe
+  confirms**: a draw that did not run out, with the cold water at the probe
+  in the sheath. Such a sample compared the model with its own estimate.
+
+### Fixed
+
+- **25 L available after a 32 L shower from a tank with 68 L of hot water.**
+  On a 100 L tank at 51 °C (the outlet), a 32 L shower left a mean of
+  39.9 °C: 68 L at 51 °C over 32 L of cold water. Read as a slope, only 52 L
+  were above the useful temperature, the tepid share halved them, and 25 L
+  were published. Now about 84 L (`68 · (51 − 16) / (40 − 16) · 0.85`).
+- **A first accuracy sample of 90.5 L (57.5 %)** on that draw: 157 L
+  predicted against 42 L served plus the 25 L just published.
+
+### When updating
+
+- Nothing to configure: no new option, no migration, nothing learned is
+  lost (cut-off, losses, probe offset and `k_use` are untouched).
+- The stored samples of *Model accuracy* are discarded once, with a line in
+  the log; the sensor is unknown until the next measured draw that
+  qualifies.
+- The two layers start from the stored energy at the first reading; the hot
+  layer is measured from the next draw of a few litres on.
+- The plan still turns energy into litres its own way (a slope and the
+  `k_use` curve). After a large draw it can see fewer litres than *Hot water
+  available* shows and start its rescue recharge early, as before.
+
 ## [0.24.0] - 2026-12-17
 
 ### Added
