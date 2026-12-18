@@ -29,7 +29,10 @@ night heating costs when the injection price is high.
     (insufficient capacity), the target is a full tank;
   - inside a block the energy left after the draws of each slot must stay
     above the floor (plus the rescue margin when the block cannot be covered
-    from its start: insufficient capacity, or a block in progress).
+    from its start: insufficient capacity, or a block in progress). With the
+    tank followed in two layers (0.25.1) the litres are those of the layers,
+    as the sensor of the water available counts them, and the floor is the
+    energy the layers leave of no use.
     Heating inside a block is the rescue recharge, if enabled: in quarters
     of a slot, so it buys the energy missing plus the margin, not a full
     tank; heating earlier (cheaper, or with surplus) is chosen whenever it
@@ -52,6 +55,7 @@ import math
 
 from .profile import (
     TOP_MIXING_TAU,
+    cold_layer,
     uniform_mean_for,
     useful_liters as profile_useful_liters,
 )
@@ -151,6 +155,17 @@ class PlanInput:
     # (°C, k_use) points; a tepid tank gives a smaller share of what its
     # profile holds. Empty: ``usable_factor`` at every temperature.
     usable_curve: tuple[tuple[float, float], ...] = ()
+    # Two layers (0.25.1; a probe in the sheath with a hot water meter):
+    # litres of the cold layer now, under a hot one at the mean plus
+    # ``top_excess``. None: the layers are not followed and the linear
+    # profile is used. With them the plan counts the litres as the sensor of
+    # the water available does: ``usable_factor_now`` is the k_use that
+    # sensor uses now, ``usable_curve_measured`` the curve for a hot layer a
+    # probe has measured, which it stays for ``hot_measured_hours``.
+    cold_liters: float | None = None
+    usable_factor_now: float | None = None
+    usable_curve_measured: tuple[tuple[float, float], ...] = ()
+    hot_measured_hours: float = 0.0
 
     @property
     def slots(self) -> int:
@@ -350,7 +365,17 @@ class _Model:
         self.k_cap = data.capacity_factor
         self.k_use = data.usable_factor
         self.k_curve = tuple(sorted(data.usable_curve))
-        self.e_floor = capacity * (MIN_PLAN_TEMPERATURE - data.mains_temperature)
+        self.k_curve_measured = tuple(sorted(data.usable_curve_measured))
+        self.layered = (
+            data.stratified
+            and data.cold_liters is not None
+            and data.shower_temperature > data.mains_temperature
+        )
+        plan_floor = capacity * (MIN_PLAN_TEMPERATURE - data.mains_temperature)
+        # Two layers: a tank with a few hot litres left over cold water has
+        # a mean below the floor of the plan's state; the state goes down to
+        # a tank of mains water.
+        self.e_floor = 0.0 if self.layered else plan_floor
         self.e_max = max(
             self.e_floor + ENERGY_STEP_KWH,
             capacity * (data.max_temperature - data.mains_temperature),
@@ -404,9 +429,16 @@ class _Model:
         # floor: the comfort level, never below the floor of the plan's state
         # (25 °C; a stratified tank has the mains water as comfort level, and
         # a draw taken below the state floor would come back for free).
-        self.block_floor = max(self.e_comfort, self.e_floor)
+        self.block_floor = max(self.e_comfort, plan_floor)
+        self.block_floors = [self.block_floor] * max(slots, 1)
+        self.block_factors = [self.k_use] * max(slots, 1)
+        self.cold_liters = 0.0
+        self.rest_mean: list[float] = []
+        self.measured_slots = 0
         # Draw energy a full tank gives inside a block.
         self.block_capacity = self.k_use * (self.e_max - self.block_floor)
+        if self.layered:
+            self.block_capacity = self.e_max - self._layer_floors()
         # Blocks that cannot be covered from their start (beyond a full tank,
         # or already in progress): their draws get the rescue margin.
         self.rescued: set[str] = {
@@ -422,6 +454,73 @@ class _Model:
             if data.terminal_price is not None
             else (sorted(data.buy)[len(data.buy) // 2] if data.buy else 0.0)
         )
+
+    def _layer_floors(self) -> float:
+        """Set what the two layers say of every slot; return a full tank's floor.
+
+        The tank as it is now, left alone: its mean falls with the losses
+        and the hot layer keeps its excess over it, fading as the layers mix.
+        Inside a block the draws take the hot water out (plug flow) and the
+        energy falls by what they deliver. What is of no use is the energy
+        of the cold layer (none when it is mains water) and the share of the
+        rest that k_use leaves in the tank, instead of everything below a
+        25 °C mean. For a block already running that is the tank of now with
+        the k_use of the sensor of the water available, so the plan holds
+        the litres the sensor publishes; for a later block, a full tank. A
+        hot layer below the useful threshold keeps the floor of before.
+        """
+        data = self.data
+        slots = max(data.slots, 1)
+        self.cold_liters = min(max(data.cold_liters or 0.0, 0.0), data.volume_l)
+        self.measured_slots = math.ceil(
+            max(0.0, data.hot_measured_hours) * 60 / data.slot_minutes
+        )
+        energy = min(
+            self.e_max,
+            max(
+                self.e_floor,
+                self.capacity * (data.initial_temperature - data.mains_temperature),
+            ),
+        )
+        now = self.k_use
+        if data.usable_factor_now is not None and data.usable_factor_now > 0:
+            now = min(self.k_use, data.usable_factor_now)
+        running: list[float] = []  # the floor of a block under way, per slot
+        for slot in range(slots):
+            mean = self.temperature(energy)
+            self.rest_mean.append(mean)
+            hot = mean + self.top_excess[slot]
+            liters, cold = cold_layer(
+                data.volume_l, mean, hot, data.mains_temperature, self.cold_liters
+            )
+            if hot > self.comfort_min:
+                useless = (
+                    liters
+                    * WATER_HEAT_CAPACITY_KWH_PER_L_K
+                    * (cold - data.mains_temperature)
+                    if cold <= self.comfort_min
+                    else 0.0
+                )
+                running.append(max(0.0, useless) + (1 - now) * (energy - useless))
+            else:
+                running.append(self.block_floor)
+            energy = max(
+                self.e_floor,
+                energy
+                - data.ua_w_per_k
+                * (mean - data.ambient_temperature)
+                * self.hours
+                / 1000,
+            )
+        full_floor = (1 - self.k_use) * self.e_max
+        self.block_floors = [full_floor] * slots
+        # The energy falls by what the draws deliver: no factor on it.
+        self.block_factors = [1.0] * slots
+        for block in data.blocks:
+            if block.first < 0:
+                last = max(0, min(slots, block.last))
+                self.block_floors[:last] = running[:last]
+        return full_floor
 
     def _enforced_demand(self) -> list[bool]:
         """Return, per slot, whether its demand must be covered (outside blocks).
@@ -465,6 +564,8 @@ class _Model:
         span = self.span
         if span <= 0:
             return 0.0
+        if self.layered:
+            return self._layered_liters(energy, slot)
         if self.stratified:
             mean = self.temperature(energy)
             excess = self.top_excess[min(max(slot, 0), len(self.top_excess) - 1)]
@@ -480,9 +581,53 @@ class _Model:
         useful = max(0.0, self.k_use * (energy - self.e_comfort))
         return useful / (WATER_HEAT_CAPACITY_KWH_PER_L_K * span)
 
-    def k_at(self, top: float) -> float:
+    def _layered_liters(self, energy: float, slot: int) -> float:
+        """Useful litres of a tank in two layers with ``energy`` at ``slot``.
+
+        Against the tank as it is now, left alone until that slot. With more
+        energy it was heated: the element warms the cold layer until it
+        meets the hot one, then all of it (at the first slot, with the energy
+        of the tank, this is the count of the sensor of the water available).
+        With less it was drawn: hot water left at the top at the temperature
+        of its layer and mains water took its place at the bottom.
+        """
+        data = self.data
+        index = min(max(slot, 0), len(self.rest_mean) - 1)
+        mains = data.mains_temperature
+        volume = data.volume_l
+        mean = self.temperature(energy)
+        rest = self.rest_mean[index]
+        hot = rest + self.top_excess[index]
+        if mean >= rest:
+            top = max(mean, hot)
+            cold_liters, cold = cold_layer(volume, mean, top, mains, self.cold_liters)
+            hot_liters = volume - cold_liters
+        else:
+            top = hot
+            cold_liters, cold = cold_layer(volume, rest, hot, mains, self.cold_liters)
+            hot_liters = volume - cold_liters
+            missing = (rest - mean) * volume  # litres times kelvin
+            if hot > mains:
+                taken = min(hot_liters, missing / (hot - mains))
+                hot_liters -= taken
+                missing -= taken * (hot - mains)
+            if missing > 1e-9 and cold > mains:
+                cold_liters = max(0.0, cold_liters - missing / (cold - mains))
+        raw = 0.0
+        if top > self.comfort_min:
+            raw += hot_liters * (top - mains)
+        if cold > self.comfort_min:
+            raw += cold_liters * (cold - mains)
+        # The hot layer a probe measured not long ago, or the tank heated
+        # beyond it.
+        measured = index < self.measured_slots and top >= hot
+        return self.k_at(top, measured=measured) * max(0.0, raw) / self.span
+
+    def k_at(self, top: float, *, measured: bool = False) -> float:
         """k_use with the top of the tank at ``top`` (the curve, interpolated)."""
         curve = self.k_curve
+        if measured and self.layered:
+            curve = self.k_curve_measured
         if not curve:
             return self.k_use
         if top <= curve[0][0]:
@@ -616,8 +761,9 @@ class _Model:
             # the block is not covered from its start. A rescue in this slot
             # or earlier counts.
             margin = data.rescue_margin_kwh if block.id in self.rescued else 0.0
-            floor = self.block_floor + margin / self.k_use
-            shortfall += max(0.0, floor - nxt) * self.k_use
+            factor = self.block_factors[slot]
+            floor = self.block_floors[slot] + margin / factor
+            shortfall += max(0.0, floor - nxt) * factor
         elif demand > 0 and self.enforced[slot]:
             shortfall += self.missing(
                 demand + data.reserve_kwh + self.margin_kwh, energy, slot

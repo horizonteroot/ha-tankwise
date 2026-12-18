@@ -7,6 +7,68 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.1] - 2026-12-18
+
+The plan counts the hot water as the sensor does, and the model no longer
+runs above the water between thermostat cut-offs. For tanks with the probe
+in the thermostat's sheath and a hot water meter; nothing changes for the
+others.
+
+### Changed
+
+- **The plan uses the two layers.** It gets the cold layer and the hot one
+  from the model and turns energy into litres as *Hot water available* does,
+  also along its horizon: at rest the hot layer cools and mixes, a heating
+  warms the cold layer until it meets the hot one, a draw takes hot water
+  out and lets mains water in below. How it decides is unchanged; only the
+  litres it believes are there.
+- **Inside an appointment the water left is counted on the layers**, not on
+  the energy above a 25 °C mean. A full 100 L tank at 60.8 °C gives an
+  appointment 159 shower litres, as the sensor says, where *Insufficient
+  capacity* counted 127 L. *Insufficient capacity* and the rescue recharges planned for long
+  appointments go down accordingly.
+- **The probe in the sheath holds the model while the element heats.** The
+  thermostat shares the sheath: while the element draws power and the probe
+  rises with it, the water is not above what the probe reads, less its
+  offset. The model follows it within minutes instead of running up to a
+  full tank on the energy counted. With the thermocline below the probe
+  only, as at rest.
+- **At rest the probe is heard as soon as it is steady** (less than 0.5 °C
+  in 10 minutes, no draw in the last 30 minutes), no longer only 30 minutes
+  after a heating.
+
+### Fixed
+
+- **A rescue recharge planned with the water still in the tank.** After a
+  32 L shower the tank held 68 L at 51 °C (84 L available) and the plan,
+  inside the evening appointment, counted the energy above a 25 °C mean:
+  62 L, and some 1.5 kWh of rescue at the peak price. With 60 L left to
+  serve it now plans none; with more left than the tank holds it still
+  rescues the difference.
+- **The model sat 8 °C above the water for a day and a half** (60.6 °C
+  against 52.7 °C at the outlet). With the meter the probe never corrected
+  the model downwards; a 57 L draw and its reheat left it some 3 °C high;
+  the tank cools faster at rest than the model; and every heating took the
+  model back to its ceiling, where the plan saw a full tank and stopped the
+  heating 1.5 to 6 °C short of the thermostat, so no cut-off came to correct
+  it. The update to 0.23.0 added 2.6 °C once (the offset of the probe came
+  into force with the model above its new ceiling). The heater energy was
+  never the cause: it is the measured one, and a power of zero with the
+  regulator asking for heat already counts as a cut-off.
+
+### When updating
+
+- Nothing to configure: no new option, entity or attribute, no migration,
+  and nothing learned is lost (cut-off, losses, probe offset and `k_use`
+  are untouched).
+- A model that is above the water comes down by itself: within minutes at
+  the next heating, or over an hour or two at rest. *Modelled temperature*,
+  *Hot water available* and the plan follow; `reconcile_source` shows
+  `sheath` once the probe agrees with the hot layer at rest.
+- Expect fewer and smaller rescue recharges inside long appointments, and a
+  lower *Insufficient capacity*. The guardian and the margin after
+  shortages work as before.
+
 ## [0.25.0] - 2026-12-18
 
 After a large draw the tank is kept as what it is, hot water above the cold
@@ -64,7 +126,8 @@ tanks with the probe in the thermostat's sheath and a hot water meter.
   layer is measured from the next draw of a few litres on.
 - The plan still turns energy into litres its own way (a slope and the
   `k_use` curve). After a large draw it can see fewer litres than *Hot water
-  available* shows and start its rescue recharge early, as before.
+  available* shows and start its rescue recharge early, as before (changed
+  in 0.25.1).
 
 ## [0.24.0] - 2026-12-17
 

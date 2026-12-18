@@ -361,7 +361,8 @@ litres used in the whole block, without reheating inside it.
 Dynamic programming over 144 slots of 15 minutes:
 
 - **State**: stored energy in steps of 0.05 kWh between 25 °C and the learned
-  cut-off.
+  cut-off (from the mains water when the tank is followed in two layers: a
+  few hot litres over cold water are a mean below 25 °C).
 - **Decision per slot**: grid energy (none, half or a whole slot at the learned
   power) and whether to take the expected surplus or let it go to the grid.
 - **Transition**: `E' = E + k_cap · (grid + solar − demand) − losses(E)`.
@@ -379,7 +380,9 @@ Dynamic programming over 144 slots of 15 minutes:
   floor: the comfort level, never below the floor of the state (25 °C).
   Before 0.16.5 a stratified tank's comfort level (the mains water) was below
   that floor, and a draw taken below it came back for free when the state
-  was clamped: a block that emptied the tank was no shortfall. Any shortfall
+  was clamped: a block that emptied the tank was no shortfall. With the two
+  layers (0.25.1) the block floor is what the layers leave of no use, see
+  *Two layers* below. Any shortfall
   flags the plan at risk; each run of slots with shortfall is reported with
   its kind (`appointment` or `demand`).
 - **Rescue recharge** (0.16.5): inside a block the grid choices are quarters
@@ -687,9 +690,17 @@ published and planned with.
   down, and when they are within `LAYER_MERGE_MARGIN` the tank is one layer
   again. A thermostat cut-off also makes it one layer.
 - The outlet sets the hot layer in every purged draw (`SOURCE_OUTLET`).
-- `_sheath_layers`: the probe in the sheath is used only at rest
-  (`SHEATH_REST`) and steady (`SHEATH_STEADY_SPAN` over
-  `SHEATH_STEADY_WINDOW`). With the thermocline below it
+- `_sheath_layers`: the probe in the sheath is used with no draw for
+  `SHEATH_REST` and steady (`SHEATH_STEADY_SPAN` over
+  `SHEATH_STEADY_WINDOW`); since 0.25.1 no longer only 30 minutes after a
+  heating, and also while the element heats and the probe rises with it
+  (`_sheath_rising`), then with `SHEATH_HEATING_TAU` and without touching
+  `_hot_source`: the thermostat shares the sheath and is closed, so the hot
+  layer is not above the probe less its offset. Without this the energy
+  counted took the model to its ceiling ahead of the thermostat, the plan
+  stopped the heating at that "full" tank and no cut-off came to correct the
+  model (16-17/12: 6 to 9 °C above the water for a day and a half). With the
+  thermocline below it
   (`_cold_liters <= probe_volume_below · V − THERMOCLINE_MARGIN_L`) a hot
   layer above the probe (less its offset, beyond the deadband) is brought
   down with `SLOW_CORRECTION_TAU`, and the mean by the share of the hot
@@ -701,10 +712,27 @@ published and planned with.
   linear profile otherwise. `usable_factor_now` skips the tepid share while
   the top was measured less than `HOT_ANCHOR_FRESH` ago and is at least
   `USABLE_TEPID_EXCESS` above the shower temperature.
-- The optimiser still turns energy into litres with the linear profile and
-  the `k_use` curve (`optimizer.useful_liters`): it has no cold layer in its
-  state. After a large draw it therefore sees fewer litres than the model
-  publishes, and its rescue recharge can still start early.
+- The optimiser counts the same litres (0.25.1). Its state is still the
+  energy alone, so the layers are read against a reference: the tank of now
+  left alone until each slot (`_Model.rest_mean`, the hot layer at that mean
+  plus the fading `top_excess`, the cold litres of `PlanInput.cold_liters`).
+  `_Model._layered_liters(energy, slot)`: with more energy than the
+  reference the tank was heated (`cold_layer` with the same cold litres: the
+  cold layer warms until it meets the hot one, then one layer at the mean);
+  with less it was drawn (plug flow: the hot layer loses litres at its
+  temperature, then the cold one). At the first slot with the energy of the
+  tank this is `TankModel.liters_now`. `k_use` comes from
+  `usable_curve_measured` while the hot layer counts as measured
+  (`hot_measured_hours`) and from `usable_curve` afterwards.
+- Inside a block the rule is unchanged (the energy left after the draws of a
+  slot must stay above a floor) but the floor is what is of no use in the
+  layers, not a 25 °C mean: for a block under way, the energy of the cold
+  layer plus the share `1 − k_use_now` of the rest of the tank of now, so
+  the block holds the litres the sensor publishes and loses them one for
+  one; for a later block, `(1 − k_use) · E_max`, so a full tank gives
+  `k_use · E_max`. A hot layer below the useful threshold keeps the old
+  floor. Without layers (`cold_liters` None: probe at the top, no meter)
+  nothing changes.
 - Stored keys (additive): `cold_liters`, `hot_source`, `hot_anchored`,
   `accuracy_basis`.
 

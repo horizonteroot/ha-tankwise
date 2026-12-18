@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 from typing import Any
+from unittest.mock import patch
 
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.config_entries import ConfigEntryState
@@ -12,6 +13,7 @@ import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.tankwise.const import DOMAIN
+from custom_components.tankwise.model import planning
 from custom_components.tankwise.model.tank import ACCURACY_BASIS, SOURCE_OUTLET
 
 from .test_compat_0_16 import NOW, NOW_OF, _read, _start
@@ -101,3 +103,49 @@ async def test_the_layers_are_published(
     assert state.hot_layer_temperature == pytest.approx(51.0)
     assert state.reconcile_source == SOURCE_OUTLET
     assert state.profile.liters_above_comfort == pytest.approx(volume - cold, abs=0.1)
+
+
+async def test_the_plan_counts_the_litres_of_the_sensor(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+    entity_registry_enabled_by_default: None,
+) -> None:
+    """0.25.1: the layers go into the plan, which then holds the same litres."""
+    entry = await _upgrade(hass, hass_storage, freezer, {})
+    coordinator = entry.runtime_data
+    freezer.tick(60)
+    await coordinator.async_refresh()
+    model = coordinator.model
+    volume = coordinator.tank_params.volume_l
+    mains = coordinator.tank_params.mains_temperature
+    cold = 0.32 * volume
+    model._outlet_margins = [11.0, 11.2, 11.4]
+    model._outlet_configured = True
+    model._hot = 51.0
+    model._equivalent = (cold * mains + (volume - cold) * 51.0) / volume
+    model._cold_liters = cold
+    model._hot_source, model._hot_anchored = SOURCE_OUTLET, model._last_valid_time
+    with (
+        patch.object(
+            planning, "build_plan_input", wraps=planning.build_plan_input
+        ) as build,
+        patch("custom_components.tankwise.planner.build_plan_input", build),
+    ):
+        freezer.tick(60)
+        await coordinator.async_refresh()
+        await coordinator.async_replan("test")
+        await hass.async_block_till_done()
+    assert build.called
+    passed = build.call_args.kwargs
+    tank = coordinator.data.tank
+    assert tank.reconcile_source == SOURCE_OUTLET
+    assert passed["cold_liters"] == pytest.approx(tank.thermocline_liters)
+    assert passed["cold_liters"] == pytest.approx(cold, abs=1.0)
+    assert passed["usable_factor_now"] == tank.usable_factor_now
+    assert passed["usable_curve_measured"] == tank.usable_curve_measured
+    assert 2.9 < passed["hot_measured_hours"] <= 3.0
+    plan = coordinator.planner.plan
+    assert plan is not None
+    assert tank.liters_available > 5
+    assert plan.slots[0].useful_liters == pytest.approx(tank.liters_available, abs=2)

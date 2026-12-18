@@ -1010,13 +1010,20 @@ itself within the days set).
   - the *hot layer* is set by the outlet: the last steady reading of each
     draw long enough to purge the pipe (a draw of a litre or two is the
     pipe's water and sets nothing);
-  - the probe in the sheath is slow, so it is only heard at rest and once it
-    has moved less than 0.5 °C in 10 minutes. With the thermocline below it
-    (fewer litres drawn than the tank holds below the probe, less 5 L) it is
-    inside the hot layer: a hot layer the model holds hotter than the probe
-    reads (less its offset) is brought down to it, and the energy with it.
-    Once the cold water has reached it, it only says where the thermocline
-    is and never touches the temperature of the hot layer;
+  - the probe in the sheath is slow, so it is heard once it has moved less
+    than 0.5 °C in 10 minutes, with no draw in the last 30 minutes. With the
+    thermocline below it (fewer litres drawn than the tank holds below the
+    probe, less 5 L) it is inside the hot layer: a hot layer the model holds
+    hotter than the probe reads (less its offset) is brought down to it, and
+    the energy with it. Once the cold water has reached it, it only says
+    where the thermocline is and never touches the temperature of the hot
+    layer;
+  - while the element heats and the probe rises with it, the thermostat
+    next to the probe has not opened: the water is not above what the probe
+    reads (less its offset), and the model is held there instead of running
+    up to a full tank on the energy counted. Otherwise the plan would stop
+    the heating at a "full" tank the thermostat never confirmed, and no
+    cut-off would come to correct the model;
   - the litres available are those of the hot layer above the useful
     temperature, times `k_use`. While a probe has measured the top in the
     last 3 hours, and it is at least 8 °C above the shower temperature, the
@@ -1029,6 +1036,15 @@ itself within the days set).
   `68 · (51 − 16) / (40 − 16) · 0.85 ≈ 84` litres. *Modelled temperature*
   shows the layers in `thermocline_liters`, `hot_layer_temperature` and
   `reconcile_source`.
+
+  The plan counts the same litres. It starts from the two layers and
+  follows them along its horizon: at rest the hot layer cools and mixes with
+  the water below, a heating warms the cold layer until it meets the hot one
+  (and then the whole tank), and a draw takes the hot water out while mains
+  water comes in below. Inside an appointment the water left is the energy
+  above the mains water that `k_use` lets out, not the energy above a 25 °C
+  mean: a full 100 L tank at 60.8 °C gives it 159 shower litres, as *Hot
+  water available* says, where *Insufficient capacity* used to count 127 L.
 - **The energy of a draw.** *Last draw* gives two figures: `energy_kwh` is
   what left the tank (every litre, the purge included, at the steady
   temperature) and `energy_measured_kwh` what reached the outlet probe

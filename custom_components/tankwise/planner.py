@@ -410,6 +410,12 @@ class Planner:
             margin_liters=tank.margin_liters,
             mixing_tau_hours=tank.mixing_tau_hours,
             usable_curve=tank.usable_curve,
+            # Two layers (a probe in the sheath with a hot water meter): the
+            # plan counts the litres as the sensor of the water available.
+            cold_liters=tank.thermocline_liters,
+            usable_factor_now=tank.usable_factor_now,
+            usable_curve_measured=tank.usable_curve_measured,
+            hot_measured_hours=tank.hot_measured_hours,
         )
         if data is None:
             self.plan = None

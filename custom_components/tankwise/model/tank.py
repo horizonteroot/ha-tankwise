@@ -308,6 +308,14 @@ SHEATH_STEADY_SPAN = 0.5  # °C
 # A probe below this share of the way from the mains water to the hot layer
 # is in the cold water: the thermocline is at the probe or above it.
 SHEATH_COLD_SHARE = 0.5
+# While the element heats, the thermostat next to the probe has not opened:
+# the water is not above what the probe reads, less its offset. The model is
+# brought down to it with this time constant, short enough to keep up with
+# the heating (0.2 °C/min), so the energy counted cannot carry the model to a
+# full tank ahead of the thermostat (16-17/12: it sat at its ceiling 6 to
+# 9 °C above the water, the heating stopped there and no cut-off came to
+# correct it).
+SHEATH_HEATING_TAU = timedelta(minutes=5)
 # The two layers are one again when the cold one is this close to the hot one.
 LAYER_MERGE_MARGIN = 0.5  # °C
 # The hot layer counts as measured (outlet, or the probe inside it) for this
@@ -1107,6 +1115,10 @@ class TankState:
     thermocline_liters: float | None = None
     hot_layer_temperature: float | None = None
     reconcile_source: str | None = None
+    # 0.25.1, for the plan: k_use by temperature of a hot layer a probe has
+    # measured, and the hours that measurement still stands (0: not measured).
+    usable_curve_measured: tuple[tuple[float, float], ...] = ()
+    hot_measured_hours: float = 0.0
 
     @property
     def full(self) -> float:
@@ -1698,6 +1710,14 @@ class TankModel:
             and self._last_valid_time - self._hot_anchored <= HOT_ANCHOR_FRESH
         )
 
+    def _hot_measured_hours(self) -> float:
+        """Hours the hot layer still counts as measured (0: it does not)."""
+        if not self._hot_measured():
+            return 0.0
+        assert self._hot_anchored is not None and self._last_valid_time is not None
+        left = HOT_ANCHOR_FRESH - (self._last_valid_time - self._hot_anchored)
+        return max(0.0, left.total_seconds() / 3600)
+
     def layers(self, params: TankParams) -> tuple[float, float, float] | None:
         """The two layers of the tank: hot (°C), cold litres, cold (°C).
 
@@ -1751,14 +1771,20 @@ class TankModel:
             excess - USABLE_TEPID_EXCESS
         ) / (USABLE_FULL_EXCESS - USABLE_TEPID_EXCESS)
 
-    def usable_curve(self, params: TankParams) -> tuple[tuple[float, float], ...]:
-        """k_use by temperature of the top, rising (empty: the same at all)."""
+    def usable_curve(
+        self, params: TankParams, *, measured: bool = False
+    ) -> tuple[tuple[float, float], ...]:
+        """k_use by temperature of the top, rising (empty: the same at all).
+
+        ``measured``: the curve for a top a probe has measured (see
+        :meth:`usable_factor_at`).
+        """
         points: list[tuple[float, float]] = []
         best = 0.0
         steps = int(USABLE_CURVE_SPAN / USABLE_CURVE_STEP)
         for index in range(steps + 1):
             top = params.shower_temperature + index * USABLE_CURVE_STEP
-            best = max(best, self.usable_factor_at(params, top))
+            best = max(best, self.usable_factor_at(params, top, measured=measured))
             points.append((top, round(best, 4)))
         if all(abs(value - points[0][1]) < 1e-6 for _, value in points):
             return ()
@@ -3222,8 +3248,16 @@ class TankModel:
         probe reads is brought down to it, and the energy with it. With the
         cold water at the probe it only says where the thermocline is: at
         the probe or above it. The temperature of the hot layer is then the
-        outlet's business, never the probe's. Only at rest and once the
-        probe has stopped moving: it is slow.
+        outlet's business, never the probe's.
+
+        The probe is slow, so it is used once it has stopped moving, with no
+        draw for :data:`SHEATH_REST`. And while the element heats and the
+        probe rises with it: the thermostat shares the sheath and has not
+        opened, so the hot layer is not above the probe either, and the
+        model follows it at once (:data:`SHEATH_HEATING_TAU`); that says
+        nothing of where the layers are, and is no measurement of the hot
+        layer. A probe that does not move while the element heats is not in
+        the water being heated: it bounds nothing.
         """
         if (
             params.probe_at_top
@@ -3232,9 +3266,12 @@ class TankModel:
             or self._equivalent is None
             or self._hot is None
             or self._maintenance
-            or not self._sheath_resting(now)
-            or not self._sheath_steady(now)
+            or not self._sheath_undisturbed(now)
         ):
+            return
+        heating = self._heater.state is HeaterState.HEATING
+        steady = not heating and self._sheath_steady(now)
+        if not steady and not (heating and self._sheath_rising(now)):
             return
         volume = params.volume_l
         below = _clamp(params.probe_volume_below, 0.0, 0.95) * volume
@@ -3244,19 +3281,48 @@ class TankModel:
         if self._cold_liters <= below - THERMOCLINE_MARGIN_L:
             excess = hot - water - METERED_PROBE_DEADBAND
             if excess > 0:
-                alpha = 1.0 - math.exp(-elapsed / SLOW_CORRECTION_TAU)
+                tau = SLOW_CORRECTION_TAU if steady else SHEATH_HEATING_TAU
+                alpha = 1.0 - math.exp(-elapsed / tau)
                 drop = alpha * excess
                 share = (volume - self._cold_liters) / volume
                 self._hot = self._clamp_temperature(hot - drop, params)
                 self._equivalent = self._clamp_temperature(
                     self._equivalent - share * drop, params
                 )
-            if hot - water <= 2 * METERED_PROBE_DEADBAND:
+            if steady and hot - water <= 2 * METERED_PROBE_DEADBAND:
                 # The probe agrees with the hot layer (or has brought it down).
                 self._hot_source = SOURCE_SHEATH
                 self._hot_anchored = now
-        elif water <= mains + SHEATH_COLD_SHARE * (hot - mains):
+        elif steady and water <= mains + SHEATH_COLD_SHARE * (hot - mains):
             self._cold_liters = max(self._cold_liters, below)
+
+    def _sheath_rising(self, now: datetime) -> bool:
+        """The probe is at its highest of the window, well above its lowest."""
+        if self._probe is None:
+            return False
+        recent = [
+            point.probe
+            for point in self._history
+            if now - point.timestamp <= SHEATH_STEADY_WINDOW
+        ]
+        return (
+            bool(recent)
+            and self._probe >= max(recent)
+            and self._probe - min(recent) >= SHEATH_STEADY_SPAN
+        )
+
+    def _sheath_undisturbed(self, now: datetime) -> bool:
+        """No draw running, nor one that ended less than :data:`SHEATH_REST` ago.
+
+        The cold water that came in passes by the probe and takes a while to
+        settle below it.
+        """
+        ended = self._last_consumption_end
+        return (
+            self._meter_draw is None
+            and self._event is None
+            and (ended is None or now - ended >= SHEATH_REST)
+        )
 
     def _sheath_resting(self, now: datetime) -> bool:
         """No draw and no heating for :data:`SHEATH_REST`."""
@@ -5418,6 +5484,12 @@ class TankModel:
             thermocline_liters=layers[1] if layers is not None else None,
             hot_layer_temperature=layers[0] if layers is not None else None,
             reconcile_source=self.reconcile_source if layers is not None else None,
+            usable_curve_measured=(
+                self.usable_curve(params, measured=True)
+                if stratified and layers is not None
+                else ()
+            ),
+            hot_measured_hours=self._hot_measured_hours(),
         )
 
 
