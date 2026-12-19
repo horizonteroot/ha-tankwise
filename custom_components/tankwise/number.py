@@ -23,6 +23,7 @@ from .const import (
     SETTING_BOOST_DURATION,
     SETTING_BOOST_TARGET,
     SETTING_COMFORT_MIN_TEMPERATURE,
+    SETTING_GUESTS_EXTRA_PEOPLE,
     SETTING_MAINS_WATER_TEMPERATURE,
     SETTING_MAX_TEMPERATURE,
     SETTING_RESERVE_LITERS,
@@ -126,6 +127,16 @@ NUMBERS: tuple[TankWiseNumberDescription, ...] = (
         native_min_value=0,
         native_max_value=240,
         native_step=5,
+        mode=NumberMode.BOX,
+    ),
+    TankWiseNumberDescription(
+        # Guests mode: people at home on top of the usual ones.
+        key=SETTING_GUESTS_EXTRA_PEOPLE,
+        translation_key=SETTING_GUESTS_EXTRA_PEOPLE,
+        setting=SETTING_GUESTS_EXTRA_PEOPLE,
+        native_min_value=0,
+        native_max_value=10,
+        native_step=1,
         mode=NumberMode.BOX,
     ),
     TankWiseNumberDescription(

@@ -163,3 +163,23 @@ invalidate_flow_data:
       required: true
       selector:
         datetime:
+
+mark_atypical_day:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: tankwise
+    date:
+      selector:
+        date:
+
+unmark_atypical_day:
+  fields:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: tankwise
+    date:
+      selector:
+        date:

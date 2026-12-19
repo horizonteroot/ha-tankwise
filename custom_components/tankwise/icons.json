@@ -156,6 +156,9 @@
       },
       "boost_duration": {
         "default": "mdi:timer-outline"
+      },
+      "guests_extra_people": {
+        "default": "mdi:account-multiple-plus"
       }
     },
     "time": {
@@ -190,6 +193,9 @@
         "state": {
           "off": "mdi:shield-off-outline"
         }
+      },
+      "guests": {
+        "default": "mdi:account-multiple-plus"
       }
     },
     "binary_sensor": {
@@ -261,6 +267,14 @@
       },
       "reset_cutoff_calibration": {
         "default": "mdi:thermometer-off"
+      },
+      "mark_today_atypical": {
+        "default": "mdi:calendar-star"
+      }
+    },
+    "datetime": {
+      "guests_until": {
+        "default": "mdi:calendar-end"
       }
     }
   },
@@ -300,6 +314,12 @@
     },
     "reset_cutoff_calibration": {
       "service": "mdi:thermometer-off"
+    },
+    "mark_atypical_day": {
+      "service": "mdi:calendar-star"
+    },
+    "unmark_atypical_day": {
+      "service": "mdi:calendar-remove"
     }
   }
 }

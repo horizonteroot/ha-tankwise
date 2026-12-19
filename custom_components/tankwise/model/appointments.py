@@ -312,6 +312,24 @@ def required_temperature(
     return needed
 
 
+def full_tank_liters(
+    *,
+    volume_l: float,
+    comfort_temperature: float,
+    shower_temperature: float,
+    mains_temperature: float,
+    usable_factor: float,
+    max_temperature: float,
+) -> float:
+    """Return the useful litres of a full tank (see :func:`required_temperature`)."""
+    span = shower_temperature - mains_temperature
+    if span <= 0:
+        return 0.0
+    return max(
+        0.0, usable_factor * volume_l * (max_temperature - comfort_temperature) / span
+    )
+
+
 def appointment_requirement(
     appointment: Appointment,
     usage: AppointmentUsage | None,
@@ -323,12 +341,15 @@ def appointment_requirement(
     usable_factor: float,
     max_temperature: float,
     minimum_temperature: float | None = None,
+    guests_factor: float = 1.0,
 ) -> AppointmentRequirement:
     """Litres and temperature needed at the start of the appointment block.
 
     The litres are the larger of the minimum set by the user and the P90 of
     the litres used during the block (a quantile of the whole block, never a
     sum of hourly quantiles; measured by the meter when there is one).
+    ``guests_factor`` (guests at home) raises them, up to what a full tank
+    gives.
     """
     suggested = usage.suggested if usage is not None else None
     measured = suggested if suggested is not None else 0.0
@@ -337,6 +358,16 @@ def appointment_requirement(
         if measured > appointment.liters
         else (appointment.liters, "minimum")
     )
+    if guests_factor > 1.0 and liters > 0:
+        capacity = full_tank_liters(
+            volume_l=volume_l,
+            comfort_temperature=comfort_temperature,
+            shower_temperature=shower_temperature,
+            mains_temperature=mains_temperature,
+            usable_factor=usable_factor,
+            max_temperature=max_temperature,
+        )
+        liters = max(liters, min(liters * guests_factor, capacity))
     temperature = required_temperature(
         liters,
         volume_l=volume_l,

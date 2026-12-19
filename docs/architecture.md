@@ -324,6 +324,41 @@ so the block it fell in is forecast with what was missing.
 litres must cover the larger of the appointment minimum and the P90 of the
 litres used in the whole block, without reheating inside it.
 
+### Atypical days and guests (0.26)
+
+A day with guests is real demand but not a usual day. Two separate things
+follow from that, and they are kept apart on purpose:
+
+- **Learning.** `DemandModel` keeps a set of atypical days (`manual` or
+  `guests`) next to the observed days. The day is observed and stored as any
+  other; `observations` (what the profile, the appointment usage and the
+  suggested litres read) simply leaves the marked ones out, and
+  `all_observations` is what is saved. So marking is retroactive and
+  reversible with no recomputation step and no data lost, a day can be
+  marked before it is finalised (the next morning), and the shortage marks
+  of an atypical day do not raise the forecast. Marks expire with the
+  observed days (`HISTORY_DAYS`). Only the demand is excluded: the tank
+  model reads the same draws and learns from them as always.
+- **Planning.** While the guests mode is on, `forecast` takes an extra
+  demand per day (people times litres per person, as energy at the shower
+  temperature) and spreads it with the shape of the usual day of that type,
+  in the slots that start before the end of the mode. It is added to both
+  quantiles and to every window, after the quantile of the usual day: the
+  profile (`day_totals`, `day_liters`) is not touched. The appointments rise
+  by `1 + extra / P50 of the usual day` (at most 3), capped at the litres of
+  a full tank and never lowered; the raised litres go to the planner and to
+  the requirement the guardian checks, not to the options.
+
+The guests mode (`model/guests.py`) is a flag and an end, in its own section
+of the store; switched on without a later end it ends at 23:59 of the next
+local day. The coordinator marks the day as atypical on every update while
+the mode is on, so a day with guests at any moment is out of the profile.
+
+The unusual demand notice compares what was drawn today with 1.2 times the
+P90 of the whole usual day, before 20:00, once a day (the day is stored). It
+is deliberately late and coarse: a comparison with the profile up to the
+current time of day would fire on a shower taken earlier than usual.
+
 ## Prices and solar surplus
 
 - Purchase price per slot from the hourly attributes of the price sensor;

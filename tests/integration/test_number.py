@@ -91,6 +91,7 @@ async def test_settings_update_derived_values_at_once(
         "max_temperature": 72.0,
         "boost_target": 60.0,
         "boost_duration": 90.0,
+        "guests_extra_people": 2.0,
     }
 
 

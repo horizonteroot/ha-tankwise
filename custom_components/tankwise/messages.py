@@ -136,6 +136,10 @@ MESSAGES: dict[str, dict[str, str]] = {
             "the water fell to {temperature} °C."
         ),
         "notify_shortage": "Hot water ran short at {time}.",
+        "notify_unusual_demand": (
+            "More hot water than usual is being used today. Are there guests? "
+            "Switch Guests on or mark the day as atypical."
+        ),
         "notify_guardian": (
             "Guardian: heating now for {name} ({time}). {available} useful L "
             "available, {needed} L needed."
@@ -273,6 +277,10 @@ MESSAGES: dict[str, dict[str, str]] = {
             "el agua bajó a {temperature} °C."
         ),
         "notify_shortage": "Faltó agua caliente a las {time}.",
+        "notify_unusual_demand": (
+            "Hoy se está gastando más agua caliente de lo normal. ¿Hay visitas? "
+            "Activa Visitas o marca el día como atípico."
+        ),
         "notify_guardian": (
             "Guardián: calentando ahora para {name} ({time}). Hay {available} L "
             "útiles y hacen falta {needed} L."

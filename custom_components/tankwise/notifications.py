@@ -23,6 +23,7 @@ from .const import (
     NOTICE_GUARDIAN,
     NOTICE_PLAN_AT_RISK,
     NOTICE_SHORTAGE,
+    NOTICE_UNUSUAL_DEMAND,
 )
 from .messages import MESSAGES, message, number
 
@@ -141,6 +142,14 @@ class Notifier:
                 available=f"{intervention.available_liters:.0f}",
                 needed=f"{intervention.needed_liters:.0f}",
             ),
+        )
+
+    async def async_unusual_demand(self) -> None:
+        """Much more hot water than a usual day is being used today."""
+        if not self.enabled(NOTICE_UNUSUAL_DEMAND):
+            return
+        await self.async_send(
+            NOTICE_UNUSUAL_DEMAND, message(self.hass, "notify_unusual_demand")
         )
 
     async def async_boost_skipped(self, temperature: float, target: float) -> None:

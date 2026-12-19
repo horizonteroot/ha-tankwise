@@ -192,6 +192,7 @@ water region; everything TankWise learns by itself is folded under
 | *Advanced:* shortage, minimum litres (litres below the comfort minimum for a draw to count as a shortage) | 3 L |
 | *Advanced:* shortage, minimum missing energy (with an outlet probe, a shortage of fewer litres still counts from this energy missing) | 50 Wh |
 | *Advanced:* model temperature error, minimum litres (draws of fewer litres are left out of the *Model temperature error* sensor; they are still kept, so the sensor is recalculated when this changes. Some 8 L counts showers only) | 3 L |
+| *Advanced:* guests, shower litres per extra person (what each extra person adds to the demand of a day while **Guests** is on; see [Guests and atypical days](#guests-and-atypical-days)) | 40 L |
 
 **Settings (number entities)**
 
@@ -200,6 +201,7 @@ water region; everything TankWise learns by itself is folded under
 | Shower temperature | 40 °C |
 | Minimum comfort temperature | 38 °C |
 | Mains water temperature | 0 = automatic (the cold water sensor if there is one and it has a value, otherwise the monthly table of the region, interpolated day by day) |
+| Guests: extra people | 2 (used while **Guests** is on; see [Guests and atypical days](#guests-and-atypical-days)) |
 
 Entities that come from a 0.2 installation are migrated automatically and
 keep what was learned. A repair issue asks you to complete the new required
@@ -232,6 +234,66 @@ above the learned thermostat cut-off, `binary_sensor.tankwise_plan_at_risk`
 turns on: even a full tank does not cover the block. From phase 3 the planner
 treats every active appointment as a hard constraint on useful litres.
 
+## Guests and atypical days
+
+The usage profile learns what a usual day needs. A weekend with guests is not
+one: left alone, it would raise the P90 of every weekend for weeks, and while
+the guests are there the plan would still count on a usual day.
+
+**Guests.** Switch **Guests** on (`switch.<name>_guests`) when there are more
+people at home:
+
+- The demand forecast of each day rises by *Guests: extra people*
+  (`number.<name>_guests_extra_people`, 0 to 10, 2 by default) times the
+  advanced option *Guests: shower litres per extra person* (40 L at the
+  shower temperature by default), spread over the day as the usual day of
+  that type (evenly from 07:00 to 23:00 while there is no profile yet). The
+  plan, the rescue recharge and *Plan at risk* work with the raised demand.
+- The appointments rise in the same proportion as the day does
+  (`1 + extra / usual day (P50)`, at most three times), never beyond what a
+  full tank gives. The guardian checks each appointment against the raised
+  litres. The litres you set are not changed: the entities keep showing them.
+- It switches itself off at **Guests until** (`datetime.<name>_guests_until`).
+  Switched on with no end set (or one in the past), that is 23:59 of the
+  next day.
+- Every day with Guests on at any moment is marked as atypical.
+
+The attributes of the switch give `until`, `extra_people`,
+`extra_kwh_per_day` and `appointment_factor`. Nothing changes in the tank
+model, the boost or the safeties.
+
+**Atypical days.** A day marked as atypical is left out of the usage
+profile, of the litres suggested for the appointments and of the margin
+that shortages add to the forecast. The tank model still learns from it
+(heat losses, cut-off, probe correction, `k_use`) and it still counts for
+*Model accuracy*. Mark a day with the button **Today is an atypical day**
+(`button.<name>_mark_today_atypical`) or with the service
+`tankwise.mark_atypical_day` (`date`, today by default);
+`tankwise.unmark_atypical_day` takes the mark back. Both work on past days
+and the profile is computed again at once: the day itself is kept, so
+nothing is lost by marking or unmarking. The marks are the attribute
+`atypical_days` of *Hot water demand today*, are kept across restarts and
+expire with the history the profile keeps (120 days).
+
+For example, after a weekend with guests on 19 and 20/12:
+
+```yaml
+action: tankwise.mark_atypical_day
+data:
+  date: "2026-12-19"
+```
+
+and the same for `2026-12-20`. On the next weekend day `profile_liters_p50`
+and `profile_liters_p90` of *Hot water demand today* are those of the usual
+weekends again.
+
+**Unusual demand.** Before 20:00, with Guests off and the day not marked,
+when what was drawn today is more than 20 % over the P90 of the whole usual
+day, the event `tankwise_unusual_demand` is fired once that day (`entry_id`,
+`name`, `date`, `observed_kwh`, `p90_kwh`, `observed_liters`, `p90_liters`).
+With the notice *Unusual demand* chosen in [Notifications](#notifications)
+(off by default) it also asks whether there are guests.
+
 ## Entities
 
 Entity IDs are generated in English from the name of the instance (for
@@ -258,8 +320,12 @@ are translated.
 | Model temperature error (diagnostic) | Mean absolute difference, in °C, between the temperature the model gave the hot layer when each of the last 20 draws started (before that draw anchors the model to the outlet) and the steady temperature the immersion outlet probe then measured. Draws while the element heats count too. Not a sample: a draw that did not purge the pipe, a hot water shortage, litres counted across a gap of the meter, a maintenance window, and a draw that started in the first 10 minutes after a start of the integration. Draws under the *minimum litres* of the advanced options (3 L) are kept but left out. Attributes: `samples`, `bias` (mean of model minus outlet: negative, the water was hotter than the model said), `max_abs_error`, `last_error`, `last_model_temperature`, `last_outlet_temperature`, `last_draw_start`, `minimum_liters` and `draws` (the last 10: `start`, `liters`, `model`, `outlet`, `while_heating`). Kept across restarts; the first start fills it from the recorded history of *Last draw*. Unknown without an immersion outlet probe and a hot water meter |
 | Guardian active (binary) | On while the [guardian](#guardian) heats for an appointment that was not covered. Attributes: `enabled` and the last intervention (`appointment`, `due`, `started`, `available_liters`, `needed_liters`, `ended`, `end_reason`, `end_liters`) |
 | Guardian (switch) | Enables or disables the guardian. On by default |
-| Hot water demand today | What was drawn today plus what a strong rest of the day needs (P90); attributes: the usual day (P50), what was drawn (`observed`, `observed_liters`), the rest of today and the whole day of the profile (`profile_p50`/`profile_p90`, and in litres with a meter) |
+| Hot water demand today | What was drawn today plus what a strong rest of the day needs (P90); attributes: the usual day (P50), what was drawn (`observed`, `observed_liters`), the rest of today and the whole day of the profile (`profile_p50`/`profile_p90`, and in litres with a meter); `atypical_days` (the days left out of the profile), `guests` and `guests_extra_kwh` (what the guests mode adds to a day). The profile attributes are always the usual day, without the guests |
 | Hot water demand forecast | Demand of the next 36 hours (P90), with the 15-minute slots as an attribute |
+| Guests (switch) | More people at home: raises the forecast and the appointments and marks the days as atypical, until *Guests until*. Attributes `until`, `extra_people`, `extra_kwh_per_day` and `appointment_factor` (see [Guests and atypical days](#guests-and-atypical-days)) |
+| Guests: extra people (number) | How many more people than usual, 0 to 10 (2 by default) |
+| Guests until (date and time) | When Guests switches itself off; unknown while it is off and no end was set |
+| Today is an atypical day (button) | Leaves today out of the usage profile |
 | Heat loss coefficient (diagnostic, disabled by default) | Learned UA, in W/K |
 | Learned heating power (diagnostic, disabled by default) | Mean power of the heating element at full output |
 | Thermostat cut-off temperature (diagnostic, disabled by default) | Median of the last 20 cut-offs (from 3; with 2 within 1 °C, their mean; before, the configured one), never above the highest cut-off observed + 1 °C. Attributes `reclose_margin` (how far below the cut-off the thermostat closes again: the median of the last 10 recloses observed, within 1.5 and 8 °C; 3 °C until the first one), `reclose_samples` and `last_reclose_rejection` (why the last reclose was not used: `draw`, `not_offered`, `maintenance`, `no_temperature`, `above_cutoff`) |
@@ -369,6 +435,7 @@ texts are in English or Spanish, after the language of Home Assistant.
 | Plan at risk | The plan has been at risk for the time set in *Plan at risk: notify after* (10 minutes); once per episode, with the reasons and the appointments affected |
 | Guardian activated | The guardian starts heating for an appointment |
 | Confirmed hot water shortage | A draw ends with a shortage that passed the filters below (litres missing and lowest temperature, when measured) |
+| Unusual demand | Before 20:00, today's draws are more than 20 % over the P90 of the usual day, with Guests off and the day not marked: "More hot water than usual is being used today. Are there guests? Switch Guests on or mark the day as atypical." Once a day |
 
 ## Control and safeties
 
@@ -817,6 +884,7 @@ nothing extra is heated.
 | `tankwise.reset_usable_factor` | Forgets the learned useful litres factor (`k_use`). Until it is learned again: the *Default useful litres factor* parameter (0.85) with the probe in the thermostat's sheath, 1.0 with the probe at the top. Returns the samples removed and the factor in use. |
 | `tankwise.reset_outlet_calibration` | The outlet probe was moved or replaced: forgets its gain and calibration samples. The probe is not used until it has two samples again (also the diagnostic button *Reset outlet probe calibration*); its readings before the reset are never used again, not even by a history import. With `immersion: true` (a probe in direct contact with the water) it is calibrated at once with a gain of 1.0 and keeps learning: the diagnostics warn (`immersion_mismatch`) when the samples stray from 1.0 by more than 5 %. Optional `config_entry_id`; returns the samples removed and the gain in use. |
 | `tankwise.reset_cutoff_calibration` | The tank probe was replaced (for example a thermocouple by another sensor): forgets the learned thermostat cut-off and what was measured with that probe (its offset over the water delivered). Heat losses, heater power, usage profile, usable factor and mains water temperature are kept. Also the diagnostic button *Reset cut-off calibration*. Optional `config_entry_id`; returns the samples removed. See *Replacing the tank probe*. |
+| `tankwise.mark_atypical_day` / `tankwise.unmark_atypical_day` | Leaves a day out of the usage profile and of the litres suggested for the appointments, or uses it again (see [Guests and atypical days](#guests-and-atypical-days)). Optional `date` (today by default) and `config_entry_id`; returns whether anything changed and the days marked. |
 | `tankwise.invalidate_flow_data` | Marks the hot water meter data between `start` and `end` as not valid (e.g. a loose wire of its pulse module). In that interval the draws are estimated from the probe, as without a meter, and nothing is learned: the draws are left out of the usage profile, the days touched are forgotten, and the stratification (probe and outlet), useful litres and heat loss samples taken in it are removed. A history import respects it. Times without a zone are local. Optional `config_entry_id`; returns what was removed. |
 
 ### A failing hot water meter

@@ -31,6 +31,7 @@ async def async_setup_entry(
             ReimportHistoryButton(coordinator, "reimport_history"),
             ResetOutletCalibrationButton(coordinator, "reset_outlet_calibration"),
             ResetCutoffCalibrationButton(coordinator, "reset_cutoff_calibration"),
+            MarkTodayAtypicalButton(coordinator, "mark_today_atypical"),
         ]
     )
 
@@ -107,3 +108,14 @@ class ResetCutoffCalibrationButton(TankWiseEntity, ButtonEntity):
     async def async_press(self) -> None:
         """Forget the cut-off and what depends on the tank probe."""
         await self.coordinator.async_reset_cutoff_calibration()
+
+
+class MarkTodayAtypicalButton(TankWiseEntity, ButtonEntity):
+    """Today is not a usual day: leave it out of the usage profile."""
+
+    _platform = "button"
+    _attr_translation_key = "mark_today_atypical"
+
+    async def async_press(self) -> None:
+        """Mark today as an atypical day."""
+        await self.coordinator.async_mark_atypical_day(None, atypical=True)

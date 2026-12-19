@@ -7,6 +7,78 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-19
+
+Guests and atypical days. A weekend with guests used far more hot water than
+any usual weekend (98 L by 17:40 on a Saturday whose usual day is 109 L, and
+143 L on a strong one): while it lasts the plan must count on more water,
+and afterwards the usage profile must not learn it as the new normal.
+
+### Added
+
+- **Guests mode.** Switch *Guests* (`switch.tankwise_guests`), number
+  *Guests: extra people* (`number.tankwise_guests_extra_people`, 0 to 10,
+  default 2) and date and time *Guests until*
+  (`datetime.tankwise_guests_until`). While it is on:
+  - the demand forecast of each day rises by the extra people times the new
+    advanced option *Guests: shower litres per extra person* (default 40 L
+    at the shower temperature), spread over the day as the usual day of that
+    type; the plan, the rescue recharge and *Plan at risk* use it;
+  - the appointments rise in the same proportion as the day does
+    (`1 + extra / usual day (P50)`, at most three times), never beyond what
+    a full tank gives; the guardian checks the raised litres. The litres set
+    in each appointment are not changed;
+  - every day with Guests on at any moment is marked as atypical.
+  It switches itself off at *Guests until*; switched on with no end (or one
+  in the past), at 23:59 of the next day. The switch has the attributes
+  `until`, `extra_people`, `extra_kwh_per_day` and `appointment_factor`, and
+  the mode is kept across restarts.
+- **Atypical days.** Services `tankwise.mark_atypical_day` and
+  `tankwise.unmark_atypical_day` (optional `date`, today by default, and
+  `config_entry_id`; they return whether anything changed and the days
+  marked) and button *Today is an atypical day*
+  (`button.tankwise_mark_today_atypical`). An atypical day is left out of
+  the usage profile, of the litres suggested for the appointments and of the
+  margin shortages add to the forecast. The tank model (heat losses,
+  cut-off, probe correction, `k_use`) and *Model accuracy* still learn from
+  it. Marking is retroactive and reversible: the day is kept, and the
+  profile is computed again without it at once.
+- **Attributes of *Hot water demand today***: `atypical_days` (the days
+  marked, kept across restarts; they expire with the 120 days of history the
+  profile keeps), `guests` and `guests_extra_kwh`.
+- **Unusual demand.** Before 20:00, with Guests off and the day not marked,
+  when today's draws are more than 20 % over the P90 of the whole usual day,
+  the event `tankwise_unusual_demand` is fired once that day (`entry_id`,
+  `name`, `date`, `observed_kwh`, `p90_kwh`, `observed_liters`,
+  `p90_liters`). New notice *Unusual demand* in *Notifications* (off by
+  default): "More hot water than usual is being used today. Are there
+  guests? Switch Guests on or mark the day as atypical."
+- The diagnostics include the atypical days and the guests mode.
+
+### Changed
+
+- The observed days the diagnostics list and the `observed_days` attribute
+  count only the days the profile uses: atypical days are not among them.
+- The card is not changed: it has no row of controls to put the switch in
+  (its only control is the boost button of the heating row). The switch, the
+  number and the date are ordinary entities for any dashboard.
+
+### When updating
+
+- Nothing to configure, no migration and nothing learned is lost. Four new
+  entities, two services, one advanced option (default 40 L) and one notice
+  (off). The store gains a section for the guests mode and, once a day is
+  marked, the list of atypical days; an older version ignores both.
+- To leave a past day with guests out of the profile, call
+  `tankwise.mark_atypical_day` with its `date` (once per day). The profile
+  attributes of *Hot water demand today* (`profile_p50`, `profile_p90`,
+  `profile_liters_p50`, `profile_liters_p90`) show the usual day of today's
+  type, so the effect on the weekend profile is seen on a weekend day.
+- The unusual demand notice compares with the whole usual day, so it comes
+  late in a day like the one above (98 L at 17:40 is still below 1.2 times
+  the 143 L of a strong weekend day). It is a reminder, not a detector:
+  switch Guests on when the guests arrive.
+
 ## [0.25.2] - 2026-12-19
 
 How well the model follows the water, also for the draws made while the

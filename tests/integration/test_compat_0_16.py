@@ -70,6 +70,14 @@ NEW_IN_0_23 = (
 # 0.24.0: the boost switch.
 NEW_IN_0_24 = ("boost_switch",)
 NEW_IN_0_25_2 = ("model_temperature_error",)
+# 0.26.0: the guests mode (switch, extra people, end) and the button
+# that marks today as an atypical day.
+NEW_IN_0_26 = (
+    "guests",
+    "guests_extra_people",
+    "guests_until",
+    "mark_today_atypical",
+)
 NEW_ENTITIES = (
     "insufficient_capacity",
     "coordination",
@@ -77,12 +85,26 @@ NEW_ENTITIES = (
     *NEW_IN_0_23,
     *NEW_IN_0_24,
     *NEW_IN_0_25_2,
+    *NEW_IN_0_26,
 )
 NEW_ENTITIES_OF = {
-    "compat_0_20_2": (*NEW_IN_0_21, *NEW_IN_0_23, *NEW_IN_0_24, *NEW_IN_0_25_2),
-    **dict.fromkeys(RELEASES_0_22, (*NEW_IN_0_23, *NEW_IN_0_24, *NEW_IN_0_25_2)),
+    "compat_0_20_2": (
+        *NEW_IN_0_21,
+        *NEW_IN_0_23,
+        *NEW_IN_0_24,
+        *NEW_IN_0_25_2,
+        *NEW_IN_0_26,
+    ),
+    **dict.fromkeys(
+        RELEASES_0_22,
+        (*NEW_IN_0_23, *NEW_IN_0_24, *NEW_IN_0_25_2, *NEW_IN_0_26),
+    ),
 }
-NEW_SERVICES = ["reset_cutoff_calibration"]
+NEW_SERVICES = [
+    "mark_atypical_day",
+    "reset_cutoff_calibration",
+    "unmark_atypical_day",
+]
 # Config entry minor version each release saved.
 MINOR_OF = {"compat_0_20_2": 4, **dict.fromkeys(RELEASES_0_22, 5)}
 FIXTURE = FIXTURES / os.environ.get("TANKWISE_WRITE_COMPAT", RELEASES[-1])
@@ -406,13 +428,20 @@ async def test_entry_and_store_of_0_16_load_unchanged(
     assert again["version"] == saved["version"]
     assert again.get("minor_version") == saved.get("minor_version")
     # 0.20.2 adds the reclose margin of the thermostat: nothing learned yet.
-    assert set(again["data"]) == set(data) | {"reclose", "temperature_error"}
+    assert set(again["data"]) == set(data) | {"reclose", "temperature_error", "guests"}
     if "reclose" not in data:
         assert again["data"]["reclose"] == {"samples": [], "last_rejection": None}
     if not data.get("reclose", {}).get("samples"):
         assert coordinator.reclose.margin == 3.0
-    for key in set(data) - VOLATILE - {"tank"}:
+    for key in set(data) - VOLATILE - {"tank", "settings"}:
         assert again["data"][key] == data[key], key
+    # 0.26.0 adds one setting, with its default; the others are as saved.
+    assert again["data"]["settings"] == {"guests_extra_people": 2.0} | data["settings"]
+    assert again["data"]["guests"] == {
+        "enabled": False,
+        "until": None,
+        "unusual_day": None,
+    }
 
     # Calibrated and learned: UA (energy balance), cut-off, outlet gain,
     # demand profile.

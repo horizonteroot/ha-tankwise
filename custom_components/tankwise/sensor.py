@@ -161,6 +161,11 @@ def _demand_today_attributes(coordinator: TankWiseCoordinator) -> dict[str, Any]
         "day_type": day_type(today, params.mode, data.readings.workday),
         "observed_days": len(coordinator.demand.observations),
         "profile_status": coordinator.demand.status().value,
+        # Days left out of the profile (guests, or marked by hand), and what
+        # the guests mode adds to the forecast of a day now.
+        "atypical_days": [day.isoformat() for day in coordinator.demand.atypical_days],
+        "guests": coordinator.guests.enabled,
+        "guests_extra_kwh": round(data.guests_extra_kwh, 3),
     }
 
 

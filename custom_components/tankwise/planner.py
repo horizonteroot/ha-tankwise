@@ -387,7 +387,7 @@ class Planner:
             ua_w_per_k=tank.ua_w_per_k,
             prices=self.prices,
             forecast=forecast,
-            appointments=coordinator.appointments,
+            appointments=coordinator.plan_appointments,
             workdays=workdays,
             occupied=readings.occupancy,
             reserve_liters=coordinator.settings[SETTING_RESERVE_LITERS],

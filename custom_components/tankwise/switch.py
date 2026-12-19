@@ -10,6 +10,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
+from .const import SETTING_GUESTS_EXTRA_PEOPLE
 from .coordinator import TankWiseConfigEntry
 from .entity import AppointmentEntity, TankWiseEntity
 
@@ -29,6 +30,7 @@ async def async_setup_entry(
             CompensationCapSwitch(coordinator, "compensation_cap"),
             AntiLegionellaSwitch(coordinator, "anti_legionella"),
             GuardianSwitch(coordinator, "guardian"),
+            GuestsSwitch(coordinator, "guests"),
             *(
                 AppointmentSwitch(coordinator, appointment, "enabled")
                 for appointment in coordinator.appointments
@@ -135,6 +137,43 @@ class GuardianSwitch(TankWiseEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Disable the guardian (an intervention in progress ends)."""
         await self.coordinator.controller.async_set_guardian(False)
+
+
+class GuestsSwitch(TankWiseEntity, SwitchEntity):
+    """Guests at home: more demand until its end, and atypical days.
+
+    While it is on the forecast and the appointments are raised by the extra
+    people, and each day is left out of the usage profile. It goes off by
+    itself at the end set (23:59 of the next day when none was set).
+    """
+
+    _platform = "switch"
+    _attr_translation_key = "guests"
+
+    @property
+    def is_on(self) -> bool:
+        """Return True while the guests mode is on."""
+        return self.coordinator.guests.enabled
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Until when, and what the mode adds."""
+        coordinator = self.coordinator
+        until = coordinator.guests.until
+        return {
+            "until": dt_util.as_local(until).isoformat() if until else None,
+            "extra_people": int(coordinator.settings[SETTING_GUESTS_EXTRA_PEOPLE]),
+            "extra_kwh_per_day": round(coordinator.data.guests_extra_kwh, 2),
+            "appointment_factor": round(coordinator.data.guests_factor, 2),
+        }
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Switch the guests mode on."""
+        await self.coordinator.async_set_guests(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Switch the guests mode off."""
+        await self.coordinator.async_set_guests(False)
 
 
 class AntiLegionellaSwitch(TankWiseEntity, SwitchEntity):

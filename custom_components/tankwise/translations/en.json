@@ -181,7 +181,8 @@
               "outlet_purge_liters": "Outlet pipe purge",
               "shortage_min_liters": "Shortage: minimum litres",
               "shortage_min_wh": "Shortage: minimum missing energy",
-              "model_error_min_liters": "Model temperature error: minimum litres"
+              "model_error_min_liters": "Model temperature error: minimum litres",
+              "guests_liters_per_person": "Guests: shower litres per extra person"
             },
             "data_description": {
               "rated_power": "It is then learned from the power sensor.",
@@ -199,7 +200,8 @@
               "outlet_purge_liters": "Immersion outlet probe only: litres drawn before the probe reads the water of the tank and not the water that was resting in the pipe. 0: detected in each draw, when the reading settles.",
               "shortage_min_liters": "A draw counts as a hot water shortage only if at least these litres came out below the comfort minimum (with an immersion outlet probe, after the purge of the pipe), or if the energy below was missing. Without an outlet probe: only draws of at least these litres can be a shortage.",
               "shortage_min_wh": "With an outlet probe, a shortage of fewer litres still counts when the water that came out below the comfort minimum lacked at least this energy to reach the shower temperature.",
-              "model_error_min_liters": "With an immersion outlet probe: draws of fewer litres are left out of the *Model temperature error* sensor (they are still kept, so changing this value recalculates the sensor at once). The 1-2 litres of a tap barely take the water past the pipe; raise it to some 8 litres to count showers only."
+              "model_error_min_liters": "With an immersion outlet probe: draws of fewer litres are left out of the *Model temperature error* sensor (they are still kept, so changing this value recalculates the sensor at once). The 1-2 litres of a tap barely take the water past the pipe; raise it to some 8 litres to count showers only.",
+              "guests_liters_per_person": "With the *Guests* switch on, each extra person adds these litres at the shower temperature to the demand forecast of a day, spread over the day as the usual day of that type. The appointments rise in the same proportion, up to what a full tank gives."
             }
           }
         }
@@ -382,7 +384,8 @@
       "options": {
         "plan_at_risk": "Plan at risk",
         "guardian": "Guardian activated",
-        "shortage": "Confirmed hot water shortage"
+        "shortage": "Confirmed hot water shortage",
+        "unusual_demand": "Unusual demand (guests?)"
       }
     }
   },
@@ -883,6 +886,15 @@
               "learning": "Learning",
               "ready": "Ready"
             }
+          },
+          "atypical_days": {
+            "name": "Atypical days (left out of the profile)"
+          },
+          "guests": {
+            "name": "Guests mode"
+          },
+          "guests_extra_kwh": {
+            "name": "Demand added per day by the guests (kWh)"
           }
         }
       },
@@ -1262,6 +1274,9 @@
       },
       "boost_duration": {
         "name": "Boost maximum duration (0 = no limit)"
+      },
+      "guests_extra_people": {
+        "name": "Guests: extra people"
       }
     },
     "time": {
@@ -1324,6 +1339,23 @@
       },
       "guardian": {
         "name": "Guardian"
+      },
+      "guests": {
+        "name": "Guests",
+        "state_attributes": {
+          "until": {
+            "name": "Until"
+          },
+          "extra_people": {
+            "name": "Extra people"
+          },
+          "extra_kwh_per_day": {
+            "name": "Demand added per day (kWh)"
+          },
+          "appointment_factor": {
+            "name": "Appointments raised by"
+          }
+        }
       }
     },
     "binary_sensor": {
@@ -1505,6 +1537,14 @@
       },
       "reset_cutoff_calibration": {
         "name": "Reset cut-off calibration"
+      },
+      "mark_today_atypical": {
+        "name": "Today is an atypical day"
+      }
+    },
+    "datetime": {
+      "guests_until": {
+        "name": "Guests until"
       }
     }
   },
@@ -1708,6 +1748,34 @@
         "immersion": {
           "name": "Immersion probe",
           "description": "The probe is in direct contact with the water: it is taken as calibrated at once with a gain of 1.0. It keeps learning, and diagnostics warn if the samples stray from 1.0 by more than 5 %."
+        }
+      }
+    },
+    "mark_atypical_day": {
+      "name": "Mark atypical day",
+      "description": "Leaves a day out of the usage profile and of the litres suggested for the appointments (guests, a party). The tank model still learns from it. It also works for past days: the profile is computed again without them.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Water heater",
+          "description": "TankWise instance. All of them if empty."
+        },
+        "date": {
+          "name": "Date",
+          "description": "The day. Today if empty."
+        }
+      }
+    },
+    "unmark_atypical_day": {
+      "name": "Unmark atypical day",
+      "description": "Uses a day in the usage profile again. With the Guests switch on, today is marked again at once.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Water heater",
+          "description": "TankWise instance. All of them if empty."
+        },
+        "date": {
+          "name": "Date",
+          "description": "The day. Today if empty."
         }
       }
     }

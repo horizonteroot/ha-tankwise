@@ -64,6 +64,7 @@ from .const import (
     CONF_EXPORT_POWER_SENSOR,
     CONF_GRID_EXPORT_SENSOR,
     CONF_GRID_IMPORT_SENSOR,
+    CONF_GUESTS_LITERS_PER_PERSON,
     CONF_HEATER_SWITCH,
     CONF_HOT_WATER_FLOW_SENSOR,
     CONF_HOT_WATER_VOLUME_SENSOR,
@@ -110,6 +111,7 @@ from .const import (
     DOMAIN,
     EVENT_PLAN_AT_RISK,
     EVENT_POWER_REQUEST,
+    EVENT_UNUSUAL_DEMAND,
     FORECAST_HOURS,
     ISSUE_FLOW_METER_SUSPECT,
     MAINS_AUTOMATIC,
@@ -124,10 +126,13 @@ from .const import (
     PROBE_SHEATH,
     SETTING_BOOST_TARGET,
     SETTING_COMFORT_MIN_TEMPERATURE,
+    SETTING_GUESTS_EXTRA_PEOPLE,
     SETTING_MAINS_WATER_TEMPERATURE,
     SETTING_MAX_TEMPERATURE,
     SETTING_SHOWER_TEMPERATURE,
     SHORTAGE_WINDOW,
+    UNUSUAL_DEMAND_BEFORE_HOUR,
+    UNUSUAL_DEMAND_FACTOR,
     UPDATE_INTERVAL,
     required_input_keys,
 )
@@ -155,10 +160,20 @@ from .model.appointments import (
     AppointmentUsage,
     appointment_requirement,
     appointment_usage,
+    full_tank_liters,
     load_appointments,
 )
 from .model.compensation import CompensationEstimate
-from .model.demand import DayTypeMode, DemandForecast, DemandModel, DemandParams
+from .model.demand import (
+    ATYPICAL_GUESTS,
+    ATYPICAL_MANUAL,
+    DayTypeMode,
+    DemandForecast,
+    DemandModel,
+    DemandParams,
+    DemandStatus,
+)
+from .model.guests import Guests, appointment_factor, extra_energy, raised_liters
 from .model.ledger import Totals
 from .model.maintenance import MaintenanceStatus, MaintenanceTracker
 from .model.optimizer import Plan
@@ -309,6 +324,10 @@ class TankWiseData:
     # The model's hot layer against the outlet over the last draws (None: no
     # draw measured yet).
     temperature_error: TemperatureErrorSummary | None = None
+    # Guests mode: energy added to the demand of each day (kWh, 0: off) and
+    # how much the appointments are raised (1: as they are).
+    guests_extra_kwh: float = 0.0
+    guests_factor: float = 1.0
 
 
 class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
@@ -341,6 +360,12 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         # this run started (the first draws after a start are not used).
         self.temperature_error = TemperatureErrorTracker()
         self._started = dt_util.utcnow()
+        # Guests at home: the mode, how much the appointments rise with it
+        # (factor, litres of a full tank), and the last day an unusual
+        # demand was announced.
+        self.guests = Guests()
+        self._guests_scale: tuple[float, float] = (1.0, 0.0)
+        self._unusual_day: date | None = None
         self.settings: dict[str, float] = dict(DEFAULT_SETTINGS)
         self.bootstrap = BootstrapInfo(BootstrapStatus.PENDING)
         self._last_sample: TankSample | None = None
@@ -460,6 +485,13 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
                 )
             except ValueError as err:
                 _LOGGER.warning("Discarding the stored temperature error: %s", err)
+        if "guests" in stored:
+            try:
+                self.guests = Guests.from_dict(stored["guests"])
+                unusual = stored["guests"].get("unusual_day")
+                self._unusual_day = date.fromisoformat(unusual) if unusual else None
+            except (TypeError, ValueError) as err:
+                _LOGGER.warning("Discarding the stored guests mode: %s", err)
         self._unreadable |= stored.get("unreadable") or {}
         self.planner.restore(stored.get("control") or {})
         self.controller.restore(stored.get("controller") or {})
@@ -482,6 +514,12 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             "controller": self.controller.as_dict(),
             "reclose": self.reclose.as_dict(),
             "temperature_error": self.temperature_error.as_dict(),
+            "guests": {
+                **self.guests.as_dict(),
+                "unusual_day": self._unusual_day.isoformat()
+                if self._unusual_day
+                else None,
+            },
             **({"unreadable": self._unreadable} if self._unreadable else {}),
         }
 
@@ -1511,6 +1549,127 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         self.planner.request(reason)
         await self.async_refresh()
 
+    # ------------------------------------------------------------------
+    # Guests and atypical days
+    # ------------------------------------------------------------------
+
+    @property
+    def plan_appointments(self) -> list[Appointment]:
+        """The appointments as the plan counts them: raised with guests.
+
+        Their minimum litres rise as the day does, up to a full tank. The
+        ones the entities show and edit are :attr:`appointments`.
+        """
+        factor, capacity = self._guests_scale
+        if factor <= 1.0:
+            return self.appointments
+        return [
+            replace(item, liters=raised_liters(item.liters, factor, capacity))
+            for item in self.appointments
+        ]
+
+    def guests_extra_kwh(self, now: datetime) -> float:
+        """Energy the extra people add to the demand of a day (0: mode off)."""
+        if not self.guests.enabled:
+            return 0.0
+        params = self.tank_params_at(now)
+        return extra_energy(
+            self.settings[SETTING_GUESTS_EXTRA_PEOPLE],
+            float(self.parameters[CONF_GUESTS_LITERS_PER_PERSON]),
+            params.shower_temperature,
+            params.mains_temperature,
+        )
+
+    async def async_set_guests(self, enabled: bool) -> None:
+        """Switch the guests mode; today becomes an atypical day with it."""
+        now = dt_util.utcnow()
+        if enabled:
+            self.guests.turn_on(now, self.demand.tz)
+            self.demand.mark_atypical(dt_util.as_local(now).date(), ATYPICAL_GUESTS)
+        else:
+            self.guests.turn_off()
+        _LOGGER.info(
+            "Guests mode %s%s",
+            "on" if enabled else "off",
+            f" until {dt_util.as_local(self.guests.until):%Y-%m-%d %H:%M}"
+            if self.guests.until
+            else "",
+        )
+        await self.async_save_now()
+        await self.async_replan("guests")
+
+    async def async_set_guests_until(self, until: datetime) -> None:
+        """Set when the guests mode ends by itself."""
+        self.guests.until = dt_util.as_utc(until)
+        await self.async_save_now()
+        if self.guests.enabled:
+            await self.async_replan("guests")
+        else:
+            self.async_update_listeners()
+
+    async def async_mark_atypical_day(
+        self, day: date | None, *, atypical: bool
+    ) -> bool:
+        """Leave a day out of the usage profile, or use it again.
+
+        Today by default. Returns whether anything changed. The profile, the
+        litres measured for the appointments and the plan follow at once.
+        """
+        day = day or dt_util.now().date()
+        changed = (
+            self.demand.mark_atypical(day, ATYPICAL_MANUAL)
+            if atypical
+            else self.demand.unmark_atypical(day)
+        )
+        if changed:
+            _LOGGER.info(
+                "%s %s as an atypical day", "Marked" if atypical else "Unmarked", day
+            )
+            await self.async_save_now()
+            await self.async_replan("atypical_day")
+        return changed
+
+    async def _async_unusual_demand(
+        self,
+        now: datetime,
+        today: date,
+        observed: tuple[float, float | None],
+        profile: tuple[float, float],
+        profile_liters: tuple[float, float] | None,
+    ) -> None:
+        """Say once a day that much more water than usual is being used.
+
+        Before 20:00, with the guests mode off, the day not marked, and a
+        profile to compare with: today's draws over the P90 of the usual
+        day by more than 20 %.
+        """
+        if (
+            self.guests.enabled
+            or self._unusual_day == today
+            or today in self.demand.atypical_days
+            or dt_util.as_local(now).hour >= UNUSUAL_DEMAND_BEFORE_HOUR
+            or self.demand.status() is not DemandStatus.READY
+            or profile[1] <= 0
+            or observed[0] <= UNUSUAL_DEMAND_FACTOR * profile[1]
+        ):
+            return
+        self._unusual_day = today
+        self.hass.bus.async_fire(
+            EVENT_UNUSUAL_DEMAND,
+            {
+                "entry_id": self.config_entry.entry_id,
+                "name": self.config_entry.title,
+                "date": today.isoformat(),
+                "observed_kwh": round(observed[0], 3),
+                "p90_kwh": round(profile[1], 3),
+                "observed_liters": None
+                if observed[1] is None
+                else round(observed[1], 1),
+                "p90_liters": round(profile_liters[1], 1) if profile_liters else None,
+            },
+        )
+        await self.notifier.async_unusual_demand()
+
     async def async_set_mode(self, mode: Mode) -> None:
         """Change the operating mode."""
         self.planner.mode = mode
@@ -1612,14 +1771,23 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         )
         workdays = await self._async_workdays(now, readings.workday)
         params = self.demand_params
+        today = dt_util.as_local(now).date()
+        if self.guests.expire(now):
+            _LOGGER.info("Guests mode off: its end has passed")
+            self.planner.request("guests")
+        if self.guests.enabled:
+            # A day with guests at any time is not a usual one.
+            self.demand.mark_atypical(today, ATYPICAL_GUESTS)
+        guests_kwh = self.guests_extra_kwh(now)
         forecast = self.demand.forecast(
             now,
             params,
             hours=FORECAST_HOURS,
             occupied=readings.occupancy,
             workdays=workdays,
+            extra_day_kwh=guests_kwh,
+            extra_until=self.guests.until,
         )
-        today = dt_util.as_local(now).date()
         midnight = dt_util.start_of_local_day(today + timedelta(days=1))
         if readings.occupancy is False:
             profile_today: tuple[float, float] = (0.0, 0.0)
@@ -1632,6 +1800,25 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
                 today, now, params, workdays.get(today)
             )
         observed_today = self._observed_today(today)
+        # With guests the appointments rise as the day does over its P50.
+        guests_factor = appointment_factor(guests_kwh, profile_today[0])
+        tank_params = self.tank_params_at(now)
+        self._guests_scale = (
+            guests_factor,
+            full_tank_liters(
+                volume_l=tank_params.volume_l,
+                comfort_temperature=tank.mains_temperature
+                if tank.stratified
+                else tank.useful_floor_temperature,
+                shower_temperature=tank_params.shower_temperature,
+                mains_temperature=tank.mains_temperature,
+                usable_factor=tank.usable_factor,
+                max_temperature=tank.full,
+            ),
+        )
+        await self._async_unusual_demand(
+            now, today, observed_today, profile_today, profile_liters
+        )
         remaining = (
             forecast.window(now, midnight, 0.5),
             forecast.window(now, midnight, 0.9),
@@ -1717,6 +1904,8 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             temperature_error=self.temperature_error.summary(
                 float(self.parameters[CONF_MODEL_ERROR_MIN_LITERS])
             ),
+            guests_extra_kwh=guests_kwh,
+            guests_factor=guests_factor,
         )
 
     def _publish_coordination(
@@ -1850,6 +2039,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
                 minimum_temperature=params.useful_threshold + tank.margin_temperature
                 if tank.stratified
                 else None,
+                guests_factor=self._guests_scale[0],
             )
             for appointment in self.appointments
         }

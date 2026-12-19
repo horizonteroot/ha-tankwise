@@ -324,6 +324,16 @@ async def async_get_config_entry_diagnostics(
                 {"start": mark.start.isoformat(), "reason": mark.reason}
                 for mark in coordinator.demand.marks
             ],
+            # Days left out of the profile, and the guests mode.
+            "atypical_days": {
+                day.isoformat(): reason
+                for day, reason in coordinator.demand.atypical.items()
+            },
+            "guests": {
+                **coordinator.guests.as_dict(),
+                "extra_kwh_per_day": round(data.guests_extra_kwh, 3),
+                "appointment_factor": round(data.guests_factor, 3),
+            },
             "today_p50_p90": list(data.demand_today),
             "remaining_p50_p90": list(data.demand_remaining),
             "observed_today": list(data.observed_today),

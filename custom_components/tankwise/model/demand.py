@@ -32,6 +32,14 @@ Recent days weigh more (half-life of three weeks). A draw that left the water
 below the comfort temperature raises the forecast of its slots by 20 %; the
 uplift fades out in two weeks. With the home unoccupied the forecast is zero.
 
+A day can be marked as atypical (guests at home, a party): it is still
+observed and kept, but it is left out of the profile, of the litres measured
+for the appointments and of the shortage uplift, as if it had not been
+observed. Unmarking it brings it back. The marks expire with the history.
+
+The forecast can carry an extra demand per day (guests): it is spread over
+the slots as the usual day of that type, up to a given instant.
+
 This module is pure Python and must not import Home Assistant.
 """
 
@@ -68,6 +76,14 @@ HISTORY_DAYS = 120
 
 Q50 = 0.5
 Q90 = 0.9
+
+# Why a day is atypical: marked by hand, or the guests mode was on.
+ATYPICAL_MANUAL = "manual"
+ATYPICAL_GUESTS = "guests"
+# Without a profile yet, an extra demand is spread evenly over these slots
+# (07:00 to 23:00).
+EXTRA_FIRST_SLOT = 7 * 60 // SLOT_MINUTES
+EXTRA_LAST_SLOT = 23 * 60 // SLOT_MINUTES
 
 WEEKDAY_NAMES = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
@@ -179,6 +195,10 @@ class _DayCurves:
     # Rebuilt from the slots: cumulative[i] is the demand before slot i.
     cumulative_p50: list[float] = field(default_factory=list)
     cumulative_p90: list[float] = field(default_factory=list)
+    # Extra demand of each slot (guests), on top of the past days (empty:
+    # none), and the weighted mean shape of the day.
+    extra: list[float] = field(default_factory=list)
+    shape: list[float] = field(default_factory=list)
 
     def window(self, first: int, last: int, quantile: float) -> float:
         """Quantile of the demand between slots ``first`` and ``last`` (excl.).
@@ -188,10 +208,13 @@ class _DayCurves:
         whole day gives the same totals as :meth:`DemandModel.day_totals`.
         Used for appointment blocks and the demand left today.
         """
-        if not self.rows or last <= first:
+        if last <= first:
             return 0.0
+        extra = sum(self.extra[max(0, first) : last])
+        if not self.rows:
+            return extra
         totals = [sum(row[first:last]) for row in self.rows]
-        return weighted_quantile(totals, self.weights, quantile)
+        return weighted_quantile(totals, self.weights, quantile) + extra
 
 
 @dataclass(slots=True)
@@ -333,6 +356,8 @@ class DemandModel:
         self._coverage: dict[date, _Coverage] = {}
         self._last_update: datetime | None = None
         self._last_draw_start: datetime | None = None
+        # Days left out of the profile, with the reason.
+        self._atypical: dict[date, str] = {}
 
     @property
     def tz(self) -> tzinfo:
@@ -345,8 +370,44 @@ class DemandModel:
 
     @property
     def observations(self) -> list[DayObservation]:
-        """Return the observed days, oldest first."""
+        """Return the observed days the profile uses, oldest first.
+
+        Atypical days are not among them.
+        """
+        return [
+            self._observations[day]
+            for day in sorted(self._observations)
+            if day not in self._atypical
+        ]
+
+    @property
+    def all_observations(self) -> list[DayObservation]:
+        """Return every observed day kept, atypical ones too, oldest first."""
         return [self._observations[day] for day in sorted(self._observations)]
+
+    @property
+    def atypical_days(self) -> list[date]:
+        """Return the days marked as atypical, oldest first."""
+        return sorted(self._atypical)
+
+    @property
+    def atypical(self) -> dict[date, str]:
+        """Return the atypical days with the reason of each."""
+        return {day: self._atypical[day] for day in sorted(self._atypical)}
+
+    def mark_atypical(self, day: date, reason: str = ATYPICAL_MANUAL) -> bool:
+        """Leave a day out of the profile; False if it already was.
+
+        The day is still observed and kept: unmarking it brings it back.
+        """
+        if day in self._atypical:
+            return False
+        self._atypical[day] = reason
+        return True
+
+    def unmark_atypical(self, day: date) -> bool:
+        """Use a day in the profile again; False if it was not marked."""
+        return self._atypical.pop(day, None) is not None
 
     @property
     def marks(self) -> list[ShortageMark]:
@@ -355,7 +416,7 @@ class DemandModel:
 
     def status(self) -> DemandStatus:
         """Return whether the profile has enough days."""
-        if len(self._observations) < MIN_READY_DAYS:
+        if len(self.observations) < MIN_READY_DAYS:
             return DemandStatus.LEARNING
         return DemandStatus.READY
 
@@ -448,6 +509,9 @@ class DemandModel:
         oldest = now.date() - timedelta(days=HISTORY_DAYS)
         for day in [day for day in self._observations if day < oldest]:
             del self._observations[day]
+        # The marks expire with the history the profile is built from.
+        for day in [day for day in self._atypical if day < oldest]:
+            del self._atypical[day]
         self._marks = [
             mark for mark in self._marks if now - mark.start < SHORTAGE_DECAY
         ]
@@ -462,6 +526,8 @@ class DemandModel:
             self._observations.setdefault(day, observation)
         for mark in other._marks:
             self.add_mark(mark)
+        for day, reason in other._atypical.items():
+            self._atypical.setdefault(day, reason)
 
     def discard(self, start: datetime, end: datetime) -> list[date]:
         """Forget the days that touch an interval of bad data.
@@ -523,8 +589,56 @@ class DemandModel:
         now: datetime,
         params: DemandParams,
         workday: bool | None,
+        *,
+        extra_kwh: float = 0.0,
+        extra_until: datetime | None = None,
     ) -> _DayCurves:
-        """Weighted, shortage-adjusted observations for a day of the forecast."""
+        """Weighted, shortage-adjusted observations for a day of the forecast.
+
+        ``extra_kwh``: demand added to the day (guests), spread as the usual
+        day, in the slots that start before ``extra_until`` (None: all).
+        """
+        curves = self._base_curves(day, now, params, workday)
+        if extra_kwh <= 0:
+            return curves
+        shape = curves.shape
+        total = sum(shape)
+        if total <= 0:
+            shape = [
+                1.0 if EXTRA_FIRST_SLOT <= index < EXTRA_LAST_SLOT else 0.0
+                for index in range(SLOTS_PER_DAY)
+            ]
+            total = sum(shape)
+        midnight = datetime.combine(day, time.min, self._tz)
+        curves.extra = [
+            extra_kwh * value / total
+            if extra_until is None
+            or (midnight.astimezone(UTC) + SLOT * index) < extra_until
+            else 0.0
+            for index, value in enumerate(shape)
+        ]
+        for slots, cumulative in (
+            (curves.slots_p50, curves.cumulative_p50),
+            (curves.slots_p90, curves.cumulative_p90),
+        ):
+            raised = [
+                value + extra
+                for value, extra in zip(
+                    slots or [0.0] * SLOTS_PER_DAY, curves.extra, strict=True
+                )
+            ]
+            slots[:] = raised
+            cumulative[:] = _accumulate(raised)
+        return curves
+
+    def _base_curves(
+        self,
+        day: date,
+        now: datetime,
+        params: DemandParams,
+        workday: bool | None,
+    ) -> _DayCurves:
+        """The curves of the usual day, with no extra demand."""
         candidates = self.similar_days(day, params, workday)
         factors = self.slot_factors(now)
         rows = [
@@ -543,6 +657,7 @@ class DemandModel:
             for index in range(SLOTS_PER_DAY)
         ]
         mean_total = sum(shape)
+        curves.shape = shape
         totals = [sum(row) for row in rows]
         for quantile, slots, cumulative in (
             (Q50, curves.slots_p50, curves.cumulative_p50),
@@ -566,6 +681,8 @@ class DemandModel:
         """
         factors = [1.0] * SLOTS_PER_DAY
         for mark in self._marks:
+            if mark.start.astimezone(self._tz).date() in self._atypical:
+                continue  # a shortage with guests says nothing of a usual day
             age = now - mark.start
             if age < timedelta(0) or age >= SHORTAGE_DECAY:
                 continue
@@ -587,11 +704,15 @@ class DemandModel:
         hours: float = 36,
         occupied: bool | None = True,
         workdays: Mapping[date, bool] | None = None,
+        extra_day_kwh: float = 0.0,
+        extra_until: datetime | None = None,
     ) -> DemandForecast:
         """Return the P50/P90 demand of each slot from ``now`` on.
 
         ``workdays`` gives the workday status of the days of the horizon
         (from a workday sensor); missing days follow the calendar.
+        ``extra_day_kwh``: demand added to each day (guests) until
+        ``extra_until``, spread over the slots as the usual day.
         """
         workdays = workdays or {}
         local = now.astimezone(self._tz)
@@ -604,7 +725,14 @@ class DemandModel:
             day = moment.date()
             curves = result.days.get(day)
             if curves is None:
-                curves = self._curves(day, local, params, workdays.get(day))
+                curves = self._curves(
+                    day,
+                    local,
+                    params,
+                    workdays.get(day),
+                    extra_kwh=extra_day_kwh,
+                    extra_until=extra_until,
+                )
                 result.days[day] = curves
             index = _slot_index(moment)
             if result.occupied and curves.slots_p50:
@@ -660,7 +788,7 @@ class DemandModel:
 
     def as_dict(self) -> dict[str, Any]:
         """Return the persistent part of the profile."""
-        return {
+        data: dict[str, Any] = {
             "format": STORAGE_FORMAT,
             "observations": [
                 {
@@ -673,7 +801,7 @@ class DemandModel:
                         else {}
                     ),
                 }
-                for obs in self.observations
+                for obs in self.all_observations
             ],
             "marks": [
                 {
@@ -696,6 +824,13 @@ class DemandModel:
             "last_update": _iso(self._last_update),
             "last_draw_start": _iso(self._last_draw_start),
         }
+        if self._atypical:
+            # 0.26: a new key, only when a day is marked (an older version
+            # ignores it, and a store without marks stays as it was).
+            data["atypical"] = {
+                day.isoformat(): reason for day, reason in self.atypical.items()
+            }
+        return data
 
     @classmethod
     def from_dict(cls, data: dict[str, Any], tz: tzinfo) -> DemandModel:
@@ -740,6 +875,8 @@ class DemandModel:
                 )
             model._last_update = _from_iso(data["last_update"])
             model._last_draw_start = _from_iso(data["last_draw_start"])
+            for day, reason in (data.get("atypical") or {}).items():
+                model._atypical[date.fromisoformat(day)] = str(reason)
         except (KeyError, TypeError, ValueError, AttributeError) as err:
             raise ValueError(f"invalid demand data: {err}") from err
         return model

@@ -20,6 +20,7 @@ import voluptuous as vol
 from .const import (
     ATTR_CONFIG_ENTRY_ID,
     ATTR_CUTOFF_TEMPERATURE,
+    ATTR_DATE,
     ATTR_DURATION,
     ATTR_END,
     ATTR_IMMERSION,
@@ -40,12 +41,14 @@ from .const import (
     SERVICE_DISCARD_LAST_CUTOFF_SAMPLE,
     SERVICE_GET_PLAN,
     SERVICE_INVALIDATE_FLOW_DATA,
+    SERVICE_MARK_ATYPICAL_DAY,
     SERVICE_REIMPORT_HISTORY,
     SERVICE_REPLAN,
     SERVICE_RESET_CUTOFF_CALIBRATION,
     SERVICE_RESET_LEARNING,
     SERVICE_RESET_OUTLET_CALIBRATION,
     SERVICE_RESET_USABLE_FACTOR,
+    SERVICE_UNMARK_ATYPICAL_DAY,
 )
 from .coordinator import TankWiseConfigEntry
 from .diagnostics import plan_report
@@ -68,6 +71,12 @@ RESET_LEARNING_SCHEMA = vol.Schema(
 
 
 REPLAN_SCHEMA = vol.Schema({vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string})
+ATYPICAL_DAY_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+        vol.Optional(ATTR_DATE): cv.date,
+    }
+)
 INVALIDATE_FLOW_DATA_SCHEMA = vol.Schema(
     {
         vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
@@ -159,6 +168,32 @@ def async_setup_services(hass: HomeAssistant) -> None:
             await entry.runtime_data.async_replan("service")
 
     hass.services.async_register(DOMAIN, SERVICE_REPLAN, _replan, REPLAN_SCHEMA)
+
+    async def _atypical_day(call: ServiceCall) -> ServiceResponse:
+        """Leave a day out of the usage profile (today by default), or back."""
+        atypical = call.service == SERVICE_MARK_ATYPICAL_DAY
+        day = call.data.get(ATTR_DATE) or dt_util.now().date()
+        result = {}
+        for entry in _loaded_entries(hass, call):
+            coordinator = entry.runtime_data
+            changed = await coordinator.async_mark_atypical_day(day, atypical=atypical)
+            result[entry.entry_id] = {
+                "date": day.isoformat(),
+                "changed": changed,
+                "atypical_days": [
+                    item.isoformat() for item in coordinator.demand.atypical_days
+                ],
+            }
+        return result if call.return_response else None
+
+    for service in (SERVICE_MARK_ATYPICAL_DAY, SERVICE_UNMARK_ATYPICAL_DAY):
+        hass.services.async_register(
+            DOMAIN,
+            service,
+            _atypical_day,
+            ATYPICAL_DAY_SCHEMA,
+            supports_response=SupportsResponse.OPTIONAL,
+        )
 
     async def _get_plan(call: ServiceCall) -> ServiceResponse:
         return {

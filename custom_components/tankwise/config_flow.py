@@ -84,6 +84,7 @@ from .const import (
     CONF_GRID_EXPORT_SENSOR,
     CONF_GRID_IMPORT_SENSOR,
     CONF_GUARDIAN_MINUTES,
+    CONF_GUESTS_LITERS_PER_PERSON,
     CONF_HEATER_SWITCH,
     CONF_HOT_WATER_FLOW_SENSOR,
     CONF_HOT_WATER_VOLUME_SENSOR,
@@ -478,6 +479,9 @@ PARAMETERS_SCHEMA = vol.Schema(
                     ),
                     vol.Required(CONF_MODEL_ERROR_MIN_LITERS): _number_selector(
                         0, 30, 0.5, UnitOfVolume.LITERS
+                    ),
+                    vol.Required(CONF_GUESTS_LITERS_PER_PERSON): _number_selector(
+                        5, 150, 5, UnitOfVolume.LITERS
                     ),
                 }
             ),

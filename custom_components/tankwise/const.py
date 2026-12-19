@@ -208,7 +208,13 @@ CONF_NOTIFY_RISK_DEBOUNCE: Final = "notify_risk_debounce"
 NOTICE_PLAN_AT_RISK: Final = "plan_at_risk"
 NOTICE_GUARDIAN: Final = "guardian"
 NOTICE_SHORTAGE: Final = "shortage"
-NOTICES: Final = (NOTICE_PLAN_AT_RISK, NOTICE_GUARDIAN, NOTICE_SHORTAGE)
+NOTICE_UNUSUAL_DEMAND: Final = "unusual_demand"
+NOTICES: Final = (
+    NOTICE_PLAN_AT_RISK,
+    NOTICE_GUARDIAN,
+    NOTICE_SHORTAGE,
+    NOTICE_UNUSUAL_DEMAND,
+)
 # Immersion outlet probe (0.23): litres of water standing in the pipe that
 # leave before the tank's (0: found in each draw from the readings).
 CONF_OUTLET_PURGE_LITERS: Final = "outlet_purge_liters"
@@ -219,6 +225,9 @@ CONF_SHORTAGE_MIN_WH: Final = "shortage_min_wh"
 # Model temperature error (0.25.2): draws under these litres are left out of
 # the published error (they are kept, so the option can be changed later).
 CONF_MODEL_ERROR_MIN_LITERS: Final = "model_error_min_liters"
+# Guests mode (0.26): litres at the shower temperature each extra person
+# adds to the demand of a day.
+CONF_GUESTS_LITERS_PER_PERSON: Final = "guests_liters_per_person"
 
 # Options flow section with the parameters most users never change.
 SECTION_ADVANCED: Final = "advanced"
@@ -242,6 +251,7 @@ ADVANCED_PARAMETERS: Final = (
     "shortage_min_liters",
     "shortage_min_wh",
     "model_error_min_liters",
+    "guests_liters_per_person",
 )
 
 # Hot water appointments (list of dicts in the options).
@@ -273,6 +283,7 @@ DEFAULT_OUTLET_PURGE_LITERS: Final = 0.0  # L, 0: automatic
 DEFAULT_SHORTAGE_MIN_LITERS: Final = 3.0  # L
 DEFAULT_SHORTAGE_MIN_WH: Final = 50  # Wh
 DEFAULT_MODEL_ERROR_MIN_LITERS: Final = 3.0  # L
+DEFAULT_GUESTS_LITERS_PER_PERSON: Final = 40.0  # L at the shower temperature
 
 DEFAULT_PARAMETERS: Final = {
     CONF_VOLUME: DEFAULT_VOLUME,
@@ -305,6 +316,7 @@ DEFAULT_PARAMETERS: Final = {
     CONF_SHORTAGE_MIN_LITERS: DEFAULT_SHORTAGE_MIN_LITERS,
     CONF_SHORTAGE_MIN_WH: DEFAULT_SHORTAGE_MIN_WH,
     CONF_MODEL_ERROR_MIN_LITERS: DEFAULT_MODEL_ERROR_MIN_LITERS,
+    CONF_GUESTS_LITERS_PER_PERSON: DEFAULT_GUESTS_LITERS_PER_PERSON,
 }
 INTEGER_PARAMETERS: Final = (
     CONF_VOLUME,
@@ -332,6 +344,7 @@ SETTING_SURPLUS_VALUE: Final = "surplus_value"
 SETTING_MAX_TEMPERATURE: Final = "max_temperature"
 SETTING_BOOST_TARGET: Final = "boost_target"
 SETTING_BOOST_DURATION: Final = "boost_duration"  # min, 0: no limit
+SETTING_GUESTS_EXTRA_PEOPLE: Final = "guests_extra_people"
 
 MAINS_AUTOMATIC: Final = 0.0  # mains water number value meaning "use the table"
 
@@ -349,6 +362,8 @@ DEFAULT_SETTINGS: Final[dict[str, float]] = {
     SETTING_MAX_TEMPERATURE: 72.0,
     SETTING_BOOST_TARGET: 60.0,
     SETTING_BOOST_DURATION: 90.0,
+    # Guests mode: people at home on top of the usual ones.
+    SETTING_GUESTS_EXTRA_PEOPLE: 2.0,
 }
 
 # Control state (select and switch entities, persisted in the store)
@@ -392,6 +407,11 @@ EVENT_BOOST_STARTED: Final = "tankwise_boost_started"
 EVENT_BOOST_FINISHED: Final = "tankwise_boost_finished"
 EVENT_BOOST_SKIPPED: Final = "tankwise_boost_skipped"
 EVENT_GUARDIAN: Final = "tankwise_guardian"
+EVENT_UNUSUAL_DEMAND: Final = "tankwise_unusual_demand"
+# Unusual demand: today's draws this far above the P90 of the usual day,
+# before this local hour.
+UNUSUAL_DEMAND_FACTOR: Final = 1.2
+UNUSUAL_DEMAND_BEFORE_HOUR: Final = 20
 
 # Services
 SERVICE_RESET_LEARNING: Final = "reset_learning"
@@ -409,6 +429,9 @@ ATTR_RATED_POWER: Final = "rated_power"
 ATTR_CUTOFF_TEMPERATURE: Final = "cutoff_temperature"
 
 SERVICE_REPLAN: Final = "replan"
+SERVICE_MARK_ATYPICAL_DAY: Final = "mark_atypical_day"
+SERVICE_UNMARK_ATYPICAL_DAY: Final = "unmark_atypical_day"
+ATTR_DATE: Final = "date"
 SERVICE_GET_PLAN: Final = "get_plan"
 SERVICE_REIMPORT_HISTORY: Final = "reimport_history"
 SERVICE_BOOST: Final = "boost"

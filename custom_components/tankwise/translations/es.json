@@ -181,7 +181,8 @@
               "outlet_purge_liters": "Purga de la tubería de salida",
               "shortage_min_liters": "Falta: litros mínimos",
               "shortage_min_wh": "Falta: energía mínima que faltó",
-              "model_error_min_liters": "Error de temperatura del modelo: litros mínimos"
+              "model_error_min_liters": "Error de temperatura del modelo: litros mínimos",
+              "guests_liters_per_person": "Visitas: litros de ducha por persona de más"
             },
             "data_description": {
               "rated_power": "Después se aprende del sensor de potencia.",
@@ -199,7 +200,8 @@
               "outlet_purge_liters": "Solo con sonda de salida de inmersión: litros que salen antes de que la sonda lea el agua del termo y no la que estaba parada en la tubería. 0: se detecta en cada extracción, cuando la lectura se estabiliza.",
               "shortage_min_liters": "Una extracción cuenta como falta de agua caliente solo si al menos estos litros salieron por debajo del mínimo de confort (con sonda de salida de inmersión, después de la purga de la tubería), o si faltó la energía de abajo. Sin sonda de salida: solo las extracciones de al menos estos litros pueden ser una falta.",
               "shortage_min_wh": "Con sonda de salida, una falta de menos litros cuenta igualmente si al agua que salió por debajo del mínimo de confort le faltó al menos esta energía para llegar a la temperatura de ducha.",
-              "model_error_min_liters": "Con sonda de salida de inmersión: las extracciones de menos litros no entran en el sensor *Error de temperatura del modelo* (se guardan igualmente, así que al cambiar este valor el sensor se recalcula al momento). Los 1-2 litros de un grifo apenas llevan el agua más allá de la tubería; súbelo a unos 8 litros para contar solo las duchas."
+              "model_error_min_liters": "Con sonda de salida de inmersión: las extracciones de menos litros no entran en el sensor *Error de temperatura del modelo* (se guardan igualmente, así que al cambiar este valor el sensor se recalcula al momento). Los 1-2 litros de un grifo apenas llevan el agua más allá de la tubería; súbelo a unos 8 litros para contar solo las duchas.",
+              "guests_liters_per_person": "Con el interruptor *Visitas* encendido, cada persona de más añade estos litros a la temperatura de ducha a la demanda prevista de un día, repartidos por el día como el día habitual de ese tipo. Las citas suben en la misma proporción, hasta lo que da un termo lleno."
             }
           }
         }
@@ -382,7 +384,8 @@
       "options": {
         "plan_at_risk": "Plan en riesgo",
         "guardian": "Guardián activado",
-        "shortage": "Falta de agua caliente confirmada"
+        "shortage": "Falta de agua caliente confirmada",
+        "unusual_demand": "Demanda inusual (¿visitas?)"
       }
     }
   },
@@ -883,6 +886,15 @@
               "learning": "Aprendiendo",
               "ready": "Listo"
             }
+          },
+          "atypical_days": {
+            "name": "Días atípicos (fuera del perfil)"
+          },
+          "guests": {
+            "name": "Modo Visitas"
+          },
+          "guests_extra_kwh": {
+            "name": "Demanda añadida al día por las visitas (kWh)"
           }
         }
       },
@@ -1262,6 +1274,9 @@
       },
       "boost_duration": {
         "name": "Duración máxima del Boost (0 = sin límite)"
+      },
+      "guests_extra_people": {
+        "name": "Personas de más"
       }
     },
     "time": {
@@ -1324,6 +1339,23 @@
       },
       "guardian": {
         "name": "Guardián"
+      },
+      "guests": {
+        "name": "Visitas",
+        "state_attributes": {
+          "until": {
+            "name": "Hasta"
+          },
+          "extra_people": {
+            "name": "Personas de más"
+          },
+          "extra_kwh_per_day": {
+            "name": "Demanda añadida al día (kWh)"
+          },
+          "appointment_factor": {
+            "name": "Subida de las citas"
+          }
+        }
       }
     },
     "binary_sensor": {
@@ -1505,6 +1537,14 @@
       },
       "reset_cutoff_calibration": {
         "name": "Reiniciar la calibración del corte"
+      },
+      "mark_today_atypical": {
+        "name": "Hoy es un día atípico"
+      }
+    },
+    "datetime": {
+      "guests_until": {
+        "name": "Visitas hasta"
       }
     }
   },
@@ -1708,6 +1748,34 @@
         "immersion": {
           "name": "Sonda de inmersión",
           "description": "La sonda está en contacto directo con el agua: se da por calibrada al momento con ganancia 1,0. Sigue aprendiendo, y diagnostics avisa si las muestras se alejan de 1,0 más de un 5 %."
+        }
+      }
+    },
+    "mark_atypical_day": {
+      "name": "Marcar día atípico",
+      "description": "Deja un día fuera del perfil de uso y de los litros sugeridos de las citas (visitas, una fiesta). El modelo del termo sigue aprendiendo de él. También vale para días pasados: el perfil se recalcula sin ellos.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Termo",
+          "description": "Instancia de TankWise. Todas si se deja vacío."
+        },
+        "date": {
+          "name": "Fecha",
+          "description": "El día. Hoy si se deja vacío."
+        }
+      }
+    },
+    "unmark_atypical_day": {
+      "name": "Desmarcar día atípico",
+      "description": "Vuelve a usar un día en el perfil de uso. Con el interruptor Visitas encendido, hoy se vuelve a marcar al momento.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Termo",
+          "description": "Instancia de TankWise. Todas si se deja vacío."
+        },
+        "date": {
+          "name": "Fecha",
+          "description": "El día. Hoy si se deja vacío."
         }
       }
     }
