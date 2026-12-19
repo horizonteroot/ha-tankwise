@@ -23,6 +23,7 @@ import math
 
 from .appointments import Appointment, energy_from_liters
 from .demand import DemandForecast
+from .guests import Raise
 from .optimizer import Block, PlanInput
 from .prices import SlotPrices
 
@@ -61,11 +62,13 @@ def appointment_blocks(
     mode: Mode,
     shower_temperature: float,
     mains_temperature: float,
+    guests: Raise | None = None,
 ) -> list[Block]:
     """Return the appointment blocks that touch the horizon.
 
     A block already in progress keeps only the demand left (``first`` is -1:
-    no start condition, only the rescue recharge applies).
+    no start condition, only the rescue recharge applies). ``guests`` raises
+    the minimum litres of the blocks that start before the guests leave.
     """
     end = start + SLOT * slots
     quantile, factor = _quantile(mode), _factor(mode)
@@ -90,8 +93,11 @@ def appointment_blocks(
             else:
                 first = math.floor((due - start) / SLOT)
                 demand = forecast.window(due, block_end, quantile) * factor
+                liters = appointment.liters
+                if guests is not None:
+                    liters = guests.liters(liters, due)
                 minimum = energy_from_liters(
-                    appointment.liters, shower_temperature, mains_temperature
+                    liters, shower_temperature, mains_temperature
                 )
             blocks.append(
                 Block(
@@ -141,6 +147,7 @@ def build_plan_input(
     usable_factor_now: float | None = None,
     usable_curve_measured: Sequence[tuple[float, float]] = (),
     hot_measured_hours: float = 0.0,
+    guests: Raise | None = None,
 ) -> PlanInput | None:
     """Return the optimiser input, or None in ``off`` mode."""
     if mode is Mode.OFF:
@@ -168,6 +175,7 @@ def build_plan_input(
             mode=mode,
             shower_temperature=shower_temperature,
             mains_temperature=mains_temperature,
+            guests=guests,
         )
     return PlanInput(
         start=start,

@@ -347,7 +347,12 @@ follow from that, and they are kept apart on purpose:
   profile (`day_totals`, `day_liters`) is not touched. The appointments rise
   by `1 + extra / P50 of the usual day` (at most 3), capped at the litres of
   a full tank and never lowered; the raised litres go to the planner and to
-  the requirement the guardian checks, not to the options.
+  the requirement the guardian checks, not to the options. The raise is per
+  start, not per appointment (`guests.Raise`): `appointment_blocks` applies
+  it to the blocks that start before the end of the mode, and the
+  requirement of an appointment (guardian, plan at risk, sensors) to its
+  next start. In 0.26.0 the litres of the appointment itself were raised, so
+  every block of the horizon was, also those after the guests had left.
 
 The guests mode (`model/guests.py`) is a flag and an end, in its own section
 of the store; switched on without a later end it ends at 23:59 of the next

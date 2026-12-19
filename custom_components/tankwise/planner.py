@@ -387,7 +387,10 @@ class Planner:
             ua_w_per_k=tank.ua_w_per_k,
             prices=self.prices,
             forecast=forecast,
-            appointments=coordinator.plan_appointments,
+            appointments=coordinator.appointments,
+            # With guests, the blocks that start before they leave ask for
+            # more litres.
+            guests=coordinator.guests_raise,
             workdays=workdays,
             occupied=readings.occupancy,
             reserve_liters=coordinator.settings[SETTING_RESERVE_LITERS],

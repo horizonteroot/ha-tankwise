@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.1] - 2026-12-19
+
+### Fixed
+
+- **Guests raised the appointments after their end.** With Guests on until
+  Sunday 20/12 at 23:59 (three extra people, appointments raised by 1.62),
+  the plan asked for 89 L for the shower of Monday 21/12 at 06:30, whose
+  appointment is 55 L: the litres of each appointment were raised as a
+  whole, so every block of the horizon was, whenever it started. Now only
+  the blocks that start before *Guests until* are raised: the afternoons of
+  Saturday and Sunday still ask for a full tank (160 L for the 150 L set)
+  and Monday morning for its 55 L. The guardian, *Plan at risk* and the
+  litres and required temperature of each appointment follow the same rule,
+  with the next start of the appointment.
+- Guests on with no end set counts, for this too, with the end it gets when
+  switched on: 23:59 of the next day.
+
+The extra demand of the forecast already stopped at *Guests until*, slot by
+slot; a test now checks it over the same 48 hours.
+
+### When updating
+
+- Nothing to do: no migration, no new options or entities, and nothing
+  learned is lost. With Guests on, the plan is computed again at the first
+  update with the appointments after its end at their own litres.
+
 ## [0.26.0] - 2026-12-19
 
 Guests and atypical days. A weekend with guests used far more hot water than

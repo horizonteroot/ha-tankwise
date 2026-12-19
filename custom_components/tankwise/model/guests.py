@@ -5,7 +5,8 @@ the showers of the extra people (so many litres at the shower temperature
 each), spread over the day as the usual day of that type; the litres of the
 appointments rise in the same proportion as the day does, never beyond what
 a full tank gives; and the days are marked as atypical, so the profile does
-not learn them.
+not learn them. All of it only inside the period of the guests: the slots
+and the appointments that start before its end.
 
 The mode ends by itself at the instant set (``until``); switched on without
 one, at 23:59 of the next day.
@@ -76,6 +77,32 @@ class Guests:
             )
         except (AttributeError, TypeError, ValueError) as err:
             raise ValueError(f"invalid guests data: {err}") from err
+
+
+@dataclass(frozen=True, slots=True)
+class Raise:
+    """How much the appointments rise with guests, and until when.
+
+    ``factor`` as :func:`appointment_factor` gives it, ``capacity_liters``
+    what a full tank gives, ``until`` the end of the guests mode: only the
+    appointments that start before it are raised (None: no end).
+    """
+
+    factor: float = 1.0
+    capacity_liters: float = 0.0
+    until: datetime | None = None
+
+    def factor_at(self, due: datetime | None) -> float:
+        """Return the factor of an appointment that starts at ``due``."""
+        if self.factor <= 1.0 or due is None:
+            return 1.0
+        if self.until is not None and due >= self.until:
+            return 1.0
+        return self.factor
+
+    def liters(self, liters: float, due: datetime | None) -> float:
+        """Return the litres of an appointment that starts at ``due``."""
+        return raised_liters(liters, self.factor_at(due), self.capacity_liters)
 
 
 def extra_energy(

@@ -249,10 +249,13 @@ people at home:
   shower temperature by default), spread over the day as the usual day of
   that type (evenly from 07:00 to 23:00 while there is no profile yet). The
   plan, the rescue recharge and *Plan at risk* work with the raised demand.
-- The appointments rise in the same proportion as the day does
-  (`1 + extra / usual day (P50)`, at most three times), never beyond what a
-  full tank gives. The guardian checks each appointment against the raised
-  litres. The litres you set are not changed: the entities keep showing them.
+- The appointments that start before *Guests until* rise in the same
+  proportion as the day does (`1 + extra / usual day (P50)`, at most three
+  times), never beyond what a full tank gives. The guardian and *Plan at
+  risk* check each appointment against the same litres. An appointment after
+  the end (the shower of the Monday morning when the guests leave on Sunday
+  night) keeps its own litres, and so do the slots of the forecast from the
+  end on. The litres you set are not changed: the entities keep showing them.
 - It switches itself off at **Guests until** (`datetime.<name>_guests_until`).
   Switched on with no end set (or one in the past), that is 23:59 of the
   next day.

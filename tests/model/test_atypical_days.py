@@ -28,11 +28,13 @@ from tankwise_model.demand import (
 from tankwise_model.guests import (
     MAX_FACTOR,
     Guests,
+    Raise,
     appointment_factor,
     default_until,
     extra_energy,
     raised_liters,
 )
+from tankwise_model.planning import Mode, appointment_blocks
 
 from .household import TZ, feed, household, shower
 
@@ -373,3 +375,105 @@ def test_requirement_with_guests_is_capped_at_a_full_tank() -> None:
     # Without measurements the minimum litres rise the same way.
     minimum = appointment_requirement(block, None, **common, guests_factor=1.5)
     assert minimum.liters == pytest.approx(60)
+
+
+# ---------------------------------------------------------------------------
+# Only inside the period of the guests
+# ---------------------------------------------------------------------------
+
+SATURDAY = date(2026, 12, 19)
+SUNDAY_NIGHT = datetime.combine(date(2026, 12, 20), time(23, 59), TZ)
+EVERY_DAY = frozenset({"mon", "tue", "wed", "thu", "fri", "sat", "sun"})
+MORNING = Appointment("m", "Morning", time(6, 30), EVERY_DAY, 55)
+AFTERNOON = Appointment(
+    "a", "Afternoon", time(19), EVERY_DAY, 150, duration=timedelta(hours=3)
+)
+
+
+def test_raise_applies_to_the_appointments_that_start_before_the_end() -> None:
+    guests = Raise(1.62, 160.0, SUNDAY_NIGHT)
+    sunday, monday = date(2026, 12, 20), date(2026, 12, 21)
+    assert guests.factor_at(_at(sunday, 19)) == 1.62
+    assert guests.liters(150, _at(sunday, 19)) == 160  # a full tank
+    assert guests.liters(55, _at(sunday, 6, 30)) == pytest.approx(89.1)
+    # Monday at 06:30 the guests have left: what the appointment asks for.
+    assert guests.factor_at(_at(monday, 6, 30)) == 1.0
+    assert guests.liters(55, _at(monday, 6, 30)) == 55
+    assert guests.factor_at(SUNDAY_NIGHT) == 1.0  # at the end itself
+    assert guests.factor_at(None) == 1.0  # no next start
+    # Without an end every appointment is raised; without guests, none.
+    assert Raise(1.62, 160.0).liters(55, _at(monday, 6, 30)) == pytest.approx(89.1)
+    assert Raise().liters(55, _at(sunday, 6, 30)) == 55
+
+
+def _blocks(guests: Raise | None) -> dict[str, float]:
+    """Minimum litres of each block of the 48 h from Saturday 18:45."""
+    start = _at(SATURDAY, 18, 45)
+    blocks = appointment_blocks(
+        [MORNING, AFTERNOON],
+        start=start,
+        slots=48 * 4,
+        tz=TZ,
+        forecast=DemandModel(TZ).forecast(start, PARAMS, hours=48),
+        workdays={},
+        mode=Mode.AUTO,
+        shower_temperature=40,
+        mains_temperature=15,
+        guests=guests,
+    )
+    return {
+        block.id.split("@")[1][:16]: round(
+            block.minimum_kwh / energy_from_liters(1, 40, 15), 1
+        )
+        for block in blocks
+    }
+
+
+def test_blocks_after_the_guests_leave_are_not_raised() -> None:
+    """The plan of 19/12 at 18:47: guests until Sunday 20/12 at 23:59."""
+    usual = _blocks(None)
+    assert usual == {
+        "2026-12-19T19:00": 150,
+        "2026-12-20T06:30": 55,
+        "2026-12-20T19:00": 150,
+        "2026-12-21T06:30": 55,
+    }
+    raised = _blocks(Raise(1.62, 160.0, SUNDAY_NIGHT))
+    assert raised == {
+        "2026-12-19T19:00": 160,
+        "2026-12-20T06:30": 89.1,
+        "2026-12-20T19:00": 160,
+        # Monday: after the end of the guests mode.
+        "2026-12-21T06:30": 55,
+    }
+    # Once the mode is off the blocks after its end are what they were.
+    assert raised["2026-12-21T06:30"] == usual["2026-12-21T06:30"]
+
+
+def test_no_extra_demand_in_the_slots_after_the_end() -> None:
+    model, _ = _model(party=False)
+    start = _at(SATURDAY, 18, 45)
+    plain = model.forecast(start, PARAMS, hours=48)
+    raised = model.forecast(
+        start, PARAMS, hours=48, extra_day_kwh=3.3, extra_until=SUNDAY_NIGHT
+    )
+    extras = [
+        (after.start.astimezone(TZ), after.p50 - before.p50, after.p90 - before.p90)
+        for before, after in zip(plain.slots, raised.slots, strict=True)
+    ]
+    assert all(p50 == pytest.approx(p90, abs=1e-9) for _, p50, p90 in extras)
+    after_end = [p50 for start, p50, _ in extras if start >= SUNDAY_NIGHT]
+    assert after_end and all(extra == 0 for extra in after_end)
+    # Monday morning and Monday afternoon are the usual ones.
+    monday = date(2026, 12, 21)
+    for hours in ((6, 8), (17, 18)):
+        window = (_at(monday, hours[0]), _at(monday, hours[1]))
+        assert plain.window(*window, 0.9) > 0
+        assert raised.window(*window, 0.9) == plain.window(*window, 0.9)
+    # Each day with guests gets its extra demand whole: what is left of
+    # Saturday from 18:45, and all of Sunday.
+    sunday = [p50 for start, p50, _ in extras if start.date() == date(2026, 12, 20)]
+    assert sum(sunday) == pytest.approx(3.3)
+    saturday = [p50 for start, p50, _ in extras if start.date() == SATURDAY]
+    assert 0 < sum(saturday) < 3.3
+    assert all(extra >= 0 for _, extra, _ in extras)

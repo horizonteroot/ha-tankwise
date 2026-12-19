@@ -173,7 +173,13 @@ from .model.demand import (
     DemandParams,
     DemandStatus,
 )
-from .model.guests import Guests, appointment_factor, extra_energy, raised_liters
+from .model.guests import (
+    Guests,
+    Raise,
+    appointment_factor,
+    default_until,
+    extra_energy,
+)
 from .model.ledger import Totals
 from .model.maintenance import MaintenanceStatus, MaintenanceTracker
 from .model.optimizer import Plan
@@ -360,11 +366,11 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         # this run started (the first draws after a start are not used).
         self.temperature_error = TemperatureErrorTracker()
         self._started = dt_util.utcnow()
-        # Guests at home: the mode, how much the appointments rise with it
-        # (factor, litres of a full tank), and the last day an unusual
-        # demand was announced.
+        # Guests at home: the mode, how much the appointments that start
+        # before its end rise with it, and the last day an unusual demand
+        # was announced.
         self.guests = Guests()
-        self._guests_scale: tuple[float, float] = (1.0, 0.0)
+        self.guests_raise = Raise()
         self._unusual_day: date | None = None
         self.settings: dict[str, float] = dict(DEFAULT_SETTINGS)
         self.bootstrap = BootstrapInfo(BootstrapStatus.PENDING)
@@ -1553,20 +1559,15 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
     # Guests and atypical days
     # ------------------------------------------------------------------
 
-    @property
-    def plan_appointments(self) -> list[Appointment]:
-        """The appointments as the plan counts them: raised with guests.
+    def guests_until(self, now: datetime) -> datetime | None:
+        """The end of the guests mode (None: off).
 
-        Their minimum litres rise as the day does, up to a full tank. The
-        ones the entities show and edit are :attr:`appointments`.
+        On without an end, the one it gets when switched on: 23:59 of the
+        next day. The extra demand and the raised appointments stop there.
         """
-        factor, capacity = self._guests_scale
-        if factor <= 1.0:
-            return self.appointments
-        return [
-            replace(item, liters=raised_liters(item.liters, factor, capacity))
-            for item in self.appointments
-        ]
+        if not self.guests.enabled:
+            return None
+        return self.guests.until or default_until(now, self.demand.tz)
 
     def guests_extra_kwh(self, now: datetime) -> float:
         """Energy the extra people add to the demand of a day (0: mode off)."""
@@ -1779,6 +1780,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             # A day with guests at any time is not a usual one.
             self.demand.mark_atypical(today, ATYPICAL_GUESTS)
         guests_kwh = self.guests_extra_kwh(now)
+        guests_until = self.guests_until(now)
         forecast = self.demand.forecast(
             now,
             params,
@@ -1786,7 +1788,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             occupied=readings.occupancy,
             workdays=workdays,
             extra_day_kwh=guests_kwh,
-            extra_until=self.guests.until,
+            extra_until=guests_until,
         )
         midnight = dt_util.start_of_local_day(today + timedelta(days=1))
         if readings.occupancy is False:
@@ -1803,7 +1805,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         # With guests the appointments rise as the day does over its P50.
         guests_factor = appointment_factor(guests_kwh, profile_today[0])
         tank_params = self.tank_params_at(now)
-        self._guests_scale = (
+        self.guests_raise = Raise(
             guests_factor,
             full_tank_liters(
                 volume_l=tank_params.volume_l,
@@ -1815,6 +1817,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
                 usable_factor=tank.usable_factor,
                 max_temperature=tank.full,
             ),
+            guests_until,
         )
         await self._async_unusual_demand(
             now, today, observed_today, profile_today, profile_liters
@@ -2022,8 +2025,13 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         tank: TankState,
         occupancy: bool | None,
     ) -> tuple[dict[str, AppointmentRequirement], list[str]]:
-        """Temperature each appointment needs, and those beyond a full tank."""
+        """Temperature each appointment needs, and those beyond a full tank.
+
+        With guests, the litres rise only when the next start of the
+        appointment is before the guests leave (as its block in the plan).
+        """
         params = self.tank_params
+        local = dt_util.now()
         requirements = {
             appointment.id: appointment_requirement(
                 appointment,
@@ -2039,7 +2047,9 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
                 minimum_temperature=params.useful_threshold + tank.margin_temperature
                 if tank.stratified
                 else None,
-                guests_factor=self._guests_scale[0],
+                guests_factor=self.guests_raise.factor_at(
+                    appointment.next_due(local, self._workdays)
+                ),
             )
             for appointment in self.appointments
         }

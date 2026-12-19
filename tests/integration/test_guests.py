@@ -34,7 +34,7 @@ from custom_components.tankwise.const import (
     NOTICES,
     UPDATE_INTERVAL,
 )
-from custom_components.tankwise.model.guests import extra_energy, raised_liters
+from custom_components.tankwise.model.guests import extra_energy
 from custom_components.tankwise.model.tank import ConsumptionEvent
 
 from .conftest import ENERGY, OCCUPANCY
@@ -205,7 +205,6 @@ async def test_appointments_rise_in_proportion_up_to_a_full_tank(
     await _setup(hass, mock_entry, history=14)
     coordinator = mock_entry.runtime_data
     before = dict(coordinator.data.appointment_requirements)
-    assert [item.liters for item in coordinator.plan_appointments] == [60, 120]
 
     await hass.services.async_call(
         "number", "set_value", {ATTR_ENTITY_ID: PEOPLE, "value": 1}, blocking=True
@@ -217,13 +216,11 @@ async def test_appointments_rise_in_proportion_up_to_a_full_tank(
     assert hass.states.get(GUESTS).attributes["appointment_factor"] == pytest.approx(
         factor, abs=0.01
     )
-    _, capacity = coordinator._guests_scale
+    guests = coordinator.guests_raise
+    capacity = guests.capacity_liters
     assert 60 * factor < capacity < 120 * factor
-    raised = [item.liters for item in coordinator.plan_appointments]
-    assert raised == [
-        pytest.approx(60 * factor),
-        pytest.approx(raised_liters(120, factor, capacity)),
-    ]
+    assert guests.factor == pytest.approx(factor)
+    assert guests.until == datetime.fromisoformat("2026-11-19T23:59:00+01:00")
     # What the user set is what the entities still show.
     assert [item.liters for item in coordinator.appointments] == [60, 120]
     assert float(hass.states.get("number.tankwise_morning_shower_liters").state) == 60
@@ -242,6 +239,92 @@ async def test_appointments_rise_in_proportion_up_to_a_full_tank(
     await _switch(hass, False)
     assert coordinator.data.guests_factor == 1.0
     assert coordinator.data.appointment_requirements == before
+
+
+SHOWER = {**MORNING, "liters": 55.0}
+DINNER = {
+    "id": "c9d0e1f2",
+    "name": "Dinner",
+    "time": "19:00",
+    "days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+    "liters": 50.0,
+    "enabled": True,
+}
+
+
+@pytest.mark.parametrize("extra_options", [{CONF_APPOINTMENTS: [SHOWER, DINNER]}])
+async def test_only_the_appointments_before_the_end_are_raised(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    """Guests until Sunday 23:59: Sunday 19:00 rises, Monday 06:30 does not."""
+    freezer.move_to("2026-11-21 18:47:00+01:00")  # a Saturday
+    await _setup(hass, mock_entry, history=14)
+    coordinator = mock_entry.runtime_data
+    usual = dict(coordinator.data.appointment_requirements)
+    assert usual[SHOWER["id"]].liters == 55
+    assert usual[DINNER["id"]].liters == 50
+    plain = coordinator.data.forecast
+
+    await _switch(hass, True)
+    until = datetime.fromisoformat("2026-11-22T23:59:00+01:00")
+    assert coordinator.guests_raise.until == until
+    factor = coordinator.data.guests_factor
+    assert factor > 1.3
+    # Saturday 18:47: tonight's dinner and Sunday's shower are with guests.
+    raised = coordinator.data.appointment_requirements
+    assert raised[DINNER["id"]].liters > usual[DINNER["id"]].liters
+    assert raised[SHOWER["id"]].liters == pytest.approx(55 * factor)
+    # The extra demand is all in the slots before the end: Sunday's whole
+    # day (the 36 h from Saturday 18:47 reach Monday morning).
+    extra = 0.0
+    for before, slot in zip(plain.slots, coordinator.data.forecast.slots, strict=True):
+        assert before.start == slot.start
+        if slot.start >= until:
+            assert (slot.p50, slot.p90) == pytest.approx((before.p50, before.p90))
+        else:
+            extra += slot.p90 - before.p90
+    assert extra == pytest.approx(coordinator.data.guests_extra_kwh)
+    assert any(slot.start >= until and slot.p90 > 0 for slot in plain.slots)
+
+    freezer.move_to("2026-11-22 18:46:00+01:00")  # Sunday
+    await _tick(hass, freezer)
+    assert hass.states.get(GUESTS).state == "on"
+    raised = coordinator.data.appointment_requirements
+    # Sunday's dinner at 19:00 is before the end; Monday's shower is not.
+    assert raised[DINNER["id"]].liters > usual[DINNER["id"]].liters
+    assert raised[SHOWER["id"]].source == usual[SHOWER["id"]].source
+    assert raised[SHOWER["id"]].liters == 55
+    risk = hass.states.get("binary_sensor.tankwise_plan_at_risk")
+    # Plan at risk counts Monday's shower with its usual litres too.
+    assert SHOWER["name"] not in [
+        item["name"] for item in risk.attributes["appointments"]
+    ]
+    # The guardian is given the same litres.
+    assert (
+        coordinator.guests_raise.factor_at(
+            datetime.fromisoformat("2026-11-23T06:30:00+01:00")
+        )
+        == 1.0
+    )
+
+    # Still no extra demand in the slots after the end.
+    usual_slots = {slot.start: slot for slot in plain.slots}
+    for slot in coordinator.data.forecast.slots:
+        before = usual_slots.get(slot.start)
+        if before is not None and slot.start >= until:
+            assert (slot.p50, slot.p90) == pytest.approx((before.p50, before.p90))
+
+    # Switched off, nothing changes for what comes after its end.
+    await _switch(hass, False)
+    after = coordinator.data.appointment_requirements
+    assert after[SHOWER["id"]] == raised[SHOWER["id"]]
+    assert after[DINNER["id"]].liters == usual[DINNER["id"]].liters
+    for slot in coordinator.data.forecast.slots:
+        if slot.start >= until:
+            before = usual_slots.get(slot.start)
+            assert before is None or (slot.p50, slot.p90) == pytest.approx(
+                (before.p50, before.p90)
+            )
 
 
 async def test_guests_end_by_themselves(
