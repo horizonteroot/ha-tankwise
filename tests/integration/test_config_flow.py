@@ -402,6 +402,7 @@ async def test_options_parameters_with_advanced_section(
                 "outlet_purge_liters": 1.2,
                 "shortage_min_liters": 4.0,
                 "shortage_min_wh": 80.0,
+                "model_error_min_liters": 8.0,
             },
         },
     )
@@ -414,6 +415,7 @@ async def test_options_parameters_with_advanced_section(
         "outlet_purge_liters": 1.2,
         "shortage_min_liters": 4.0,
         "shortage_min_wh": 80,
+        "model_error_min_liters": 8.0,
         CONF_VOLUME: 150,
         CONF_WATER_REGION: "mainland",
         "probe_position": "sheath",

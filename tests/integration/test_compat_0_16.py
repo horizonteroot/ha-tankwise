@@ -69,16 +69,18 @@ NEW_IN_0_23 = (
 )
 # 0.24.0: the boost switch.
 NEW_IN_0_24 = ("boost_switch",)
+NEW_IN_0_25_2 = ("model_temperature_error",)
 NEW_ENTITIES = (
     "insufficient_capacity",
     "coordination",
     *NEW_IN_0_21,
     *NEW_IN_0_23,
     *NEW_IN_0_24,
+    *NEW_IN_0_25_2,
 )
 NEW_ENTITIES_OF = {
-    "compat_0_20_2": (*NEW_IN_0_21, *NEW_IN_0_23, *NEW_IN_0_24),
-    **dict.fromkeys(RELEASES_0_22, (*NEW_IN_0_23, *NEW_IN_0_24)),
+    "compat_0_20_2": (*NEW_IN_0_21, *NEW_IN_0_23, *NEW_IN_0_24, *NEW_IN_0_25_2),
+    **dict.fromkeys(RELEASES_0_22, (*NEW_IN_0_23, *NEW_IN_0_24, *NEW_IN_0_25_2)),
 }
 NEW_SERVICES = ["reset_cutoff_calibration"]
 # Config entry minor version each release saved.
@@ -404,7 +406,7 @@ async def test_entry_and_store_of_0_16_load_unchanged(
     assert again["version"] == saved["version"]
     assert again.get("minor_version") == saved.get("minor_version")
     # 0.20.2 adds the reclose margin of the thermostat: nothing learned yet.
-    assert set(again["data"]) == set(data) | {"reclose"}
+    assert set(again["data"]) == set(data) | {"reclose", "temperature_error"}
     if "reclose" not in data:
         assert again["data"]["reclose"] == {"samples": [], "last_rejection": None}
     if not data.get("reclose", {}).get("samples"):

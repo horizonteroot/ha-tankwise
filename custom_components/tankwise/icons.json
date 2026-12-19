@@ -124,6 +124,9 @@
       },
       "model_accuracy": {
         "default": "mdi:target"
+      },
+      "model_temperature_error": {
+        "default": "mdi:thermometer-check"
       }
     },
     "number": {

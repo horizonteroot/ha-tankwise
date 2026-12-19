@@ -180,7 +180,8 @@
               "rescue_margin_liters": "Margen de rescate",
               "outlet_purge_liters": "Purga de la tubería de salida",
               "shortage_min_liters": "Falta: litros mínimos",
-              "shortage_min_wh": "Falta: energía mínima que faltó"
+              "shortage_min_wh": "Falta: energía mínima que faltó",
+              "model_error_min_liters": "Error de temperatura del modelo: litros mínimos"
             },
             "data_description": {
               "rated_power": "Después se aprende del sensor de potencia.",
@@ -197,7 +198,8 @@
               "rescue_margin_liters": "Litros de ducha que un rescate añade a los consumos que debe cubrir, cuando una cita necesita más de un termo lleno o ya ha empezado. Un rescate compra solo la energía que falta más este margen, nunca un termo lleno.",
               "outlet_purge_liters": "Solo con sonda de salida de inmersión: litros que salen antes de que la sonda lea el agua del termo y no la que estaba parada en la tubería. 0: se detecta en cada extracción, cuando la lectura se estabiliza.",
               "shortage_min_liters": "Una extracción cuenta como falta de agua caliente solo si al menos estos litros salieron por debajo del mínimo de confort (con sonda de salida de inmersión, después de la purga de la tubería), o si faltó la energía de abajo. Sin sonda de salida: solo las extracciones de al menos estos litros pueden ser una falta.",
-              "shortage_min_wh": "Con sonda de salida, una falta de menos litros cuenta igualmente si al agua que salió por debajo del mínimo de confort le faltó al menos esta energía para llegar a la temperatura de ducha."
+              "shortage_min_wh": "Con sonda de salida, una falta de menos litros cuenta igualmente si al agua que salió por debajo del mínimo de confort le faltó al menos esta energía para llegar a la temperatura de ducha.",
+              "model_error_min_liters": "Con sonda de salida de inmersión: las extracciones de menos litros no entran en el sensor *Error de temperatura del modelo* (se guardan igualmente, así que al cambiar este valor el sensor se recalcula al momento). Los 1-2 litros de un grifo apenas llevan el agua más allá de la tubería; súbelo a unos 8 litros para contar solo las duchas."
             }
           }
         }
@@ -801,6 +803,38 @@
           },
           "discarded_shortages": {
             "name": "Faltas descartadas"
+          }
+        }
+      },
+      "model_temperature_error": {
+        "name": "Error de temperatura del modelo",
+        "state_attributes": {
+          "samples": {
+            "name": "Extracciones comparadas"
+          },
+          "bias": {
+            "name": "Sesgo (modelo menos salida)"
+          },
+          "max_abs_error": {
+            "name": "Error máximo"
+          },
+          "last_error": {
+            "name": "Último error (modelo menos salida)"
+          },
+          "last_model_temperature": {
+            "name": "Última extracción: capa caliente del modelo"
+          },
+          "last_outlet_temperature": {
+            "name": "Última extracción: temperatura estable de salida"
+          },
+          "last_draw_start": {
+            "name": "Última extracción comparada"
+          },
+          "minimum_liters": {
+            "name": "Litros mínimos de una extracción"
+          },
+          "draws": {
+            "name": "Últimas extracciones"
           }
         }
       },

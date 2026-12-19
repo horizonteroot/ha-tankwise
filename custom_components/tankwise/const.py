@@ -216,6 +216,9 @@ CONF_OUTLET_PURGE_LITERS: Final = "outlet_purge_liters"
 # this much energy missing to reach the shower temperature (0.23).
 CONF_SHORTAGE_MIN_LITERS: Final = "shortage_min_liters"
 CONF_SHORTAGE_MIN_WH: Final = "shortage_min_wh"
+# Model temperature error (0.25.2): draws under these litres are left out of
+# the published error (they are kept, so the option can be changed later).
+CONF_MODEL_ERROR_MIN_LITERS: Final = "model_error_min_liters"
 
 # Options flow section with the parameters most users never change.
 SECTION_ADVANCED: Final = "advanced"
@@ -238,6 +241,7 @@ ADVANCED_PARAMETERS: Final = (
     "outlet_purge_liters",
     "shortage_min_liters",
     "shortage_min_wh",
+    "model_error_min_liters",
 )
 
 # Hot water appointments (list of dicts in the options).
@@ -268,6 +272,7 @@ DEFAULT_NOTIFY_RISK_DEBOUNCE: Final = 10  # min
 DEFAULT_OUTLET_PURGE_LITERS: Final = 0.0  # L, 0: automatic
 DEFAULT_SHORTAGE_MIN_LITERS: Final = 3.0  # L
 DEFAULT_SHORTAGE_MIN_WH: Final = 50  # Wh
+DEFAULT_MODEL_ERROR_MIN_LITERS: Final = 3.0  # L
 
 DEFAULT_PARAMETERS: Final = {
     CONF_VOLUME: DEFAULT_VOLUME,
@@ -299,6 +304,7 @@ DEFAULT_PARAMETERS: Final = {
     CONF_OUTLET_PURGE_LITERS: DEFAULT_OUTLET_PURGE_LITERS,
     CONF_SHORTAGE_MIN_LITERS: DEFAULT_SHORTAGE_MIN_LITERS,
     CONF_SHORTAGE_MIN_WH: DEFAULT_SHORTAGE_MIN_WH,
+    CONF_MODEL_ERROR_MIN_LITERS: DEFAULT_MODEL_ERROR_MIN_LITERS,
 }
 INTEGER_PARAMETERS: Final = (
     CONF_VOLUME,

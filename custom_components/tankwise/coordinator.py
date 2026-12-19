@@ -76,6 +76,7 @@ from .const import (
     CONF_MAINTENANCE_MARGIN,
     CONF_MANUAL_MODE_SWITCH,
     CONF_MASTER_ENTITY,
+    CONF_MODEL_ERROR_MIN_LITERS,
     CONF_OCCUPANCY_ENTITY,
     CONF_OUTLET_PURGE_LITERS,
     CONF_OUTLET_TEMPERATURE_SENSOR,
@@ -188,6 +189,11 @@ from .model.tank import (
     TankSample,
     TankState,
 )
+from .model.temperature_error import (
+    TemperatureErrorSummary,
+    TemperatureErrorTracker,
+    sample_from_draw,
+)
 from .model.water import (
     PLACEMENT_CISTERN,
     PLACEMENT_PIPE,
@@ -197,6 +203,7 @@ from .model.water import (
 from .notifications import Notifier
 from .planner import Planner
 from .storage import TankWiseStore
+from .temperature_error_history import async_import_temperature_error, update_entity
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -215,6 +222,12 @@ LIVE_REGULATOR_STEP = 1.0
 # Where the power of the power request sensor comes from, besides the grid.
 REQUEST_SURPLUS = "surplus"
 REQUEST_NONE = "none"
+# Model temperature error: a draw is compared once, when the model closes
+# it (minutes after its last litre); and how long HACS is waited for after
+# the start before the history is read without its update entity.
+TEMPERATURE_ERROR_FRESH = timedelta(minutes=15)
+UPDATE_ENTITY_WAIT = timedelta(minutes=5)
+UPDATE_ENTITY_POLL = timedelta(seconds=10)
 
 
 @dataclass(frozen=True, slots=True)
@@ -293,6 +306,9 @@ class TankWiseData:
     totals_month: Totals = field(default_factory=Totals)
     # Maintenance window: devices updated or restarting, readings not learned.
     maintenance: MaintenanceStatus = field(default_factory=MaintenanceStatus)
+    # The model's hot layer against the outlet over the last draws (None: no
+    # draw measured yet).
+    temperature_error: TemperatureErrorSummary | None = None
 
 
 class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
@@ -321,6 +337,10 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         )
         self._store = TankWiseStore(hass, entry.entry_id)
         self.model = TankModel()
+        # The model's hot layer against the outlet, draw by draw; and when
+        # this run started (the first draws after a start are not used).
+        self.temperature_error = TemperatureErrorTracker()
+        self._started = dt_util.utcnow()
         self.settings: dict[str, float] = dict(DEFAULT_SETTINGS)
         self.bootstrap = BootstrapInfo(BootstrapStatus.PENDING)
         self._last_sample: TankSample | None = None
@@ -433,6 +453,13 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
                 self.reclose = RecloseLearner.from_dict(stored["reclose"])
             except ValueError as err:
                 _LOGGER.warning("Discarding the stored reclose margin: %s", err)
+        if "temperature_error" in stored:
+            try:
+                self.temperature_error = TemperatureErrorTracker.from_dict(
+                    stored["temperature_error"]
+                )
+            except ValueError as err:
+                _LOGGER.warning("Discarding the stored temperature error: %s", err)
         self._unreadable |= stored.get("unreadable") or {}
         self.planner.restore(stored.get("control") or {})
         self.controller.restore(stored.get("controller") or {})
@@ -454,6 +481,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             "control": self.planner.as_dict(),
             "controller": self.controller.as_dict(),
             "reclose": self.reclose.as_dict(),
+            "temperature_error": self.temperature_error.as_dict(),
             **({"unreadable": self._unreadable} if self._unreadable else {}),
         }
 
@@ -517,6 +545,96 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         self.config_entry.async_create_background_task(
             self.hass, _import(), f"{DOMAIN} compensation import"
         )
+
+    @callback
+    def async_start_temperature_error_import(self) -> None:
+        """Rebuild the temperature error samples from the history, once."""
+        tracker = self.temperature_error
+        if tracker.history_imported:
+            return
+        entity_id = er.async_get(self.hass).async_get_entity_id(
+            "sensor", DOMAIN, f"{self.config_entry.entry_id}_last_draw"
+        )
+        if entity_id is None:
+            return
+
+        async def _import() -> None:
+            await self._async_wait_for_update_entity()
+            samples = await async_import_temperature_error(self.hass, entity_id)
+            if samples is None:
+                return  # no recorder, or not readable: tried again next start
+            for sample in samples:
+                tracker.add(sample)
+            tracker.history_imported = True
+            self._store.async_schedule_save(self._stored_data)
+            if samples and self.data is not None:
+                # Shown at once, without asking for a refresh (a history
+                # import may be waiting for its own).
+                self.data = replace(
+                    self.data,
+                    temperature_error=tracker.summary(
+                        float(self.parameters[CONF_MODEL_ERROR_MIN_LITERS])
+                    ),
+                )
+                self.async_update_listeners()
+
+        self.config_entry.async_create_background_task(
+            self.hass, _import(), f"{DOMAIN} temperature error import"
+        )
+
+    async def _async_wait_for_update_entity(self) -> None:
+        """Wait for Home Assistant to start and for HACS to add its entities.
+
+        The update entity of the repository says when the current model was
+        installed; HACS creates it some time after the start.
+        """
+        if not self.hass.is_running:
+            started = self.hass.loop.create_future()
+
+            @callback
+            def _started(_hass: HomeAssistant) -> None:
+                if not started.done():
+                    started.set_result(None)
+
+            cancel_started = async_at_started(self.hass, _started)
+            try:
+                await started
+            finally:
+                cancel_started()
+        if "hacs" not in self.hass.config.components:
+            return
+        deadline = self.hass.loop.time() + UPDATE_ENTITY_WAIT.total_seconds()
+        while update_entity(self.hass) is None and self.hass.loop.time() < deadline:
+            await asyncio.sleep(UPDATE_ENTITY_POLL.total_seconds())
+
+    def _track_temperature_error(
+        self, now: datetime, tank: TankState, *, maintenance: bool
+    ) -> None:
+        """Compare the model with the outlet for a draw that has just ended."""
+        event = tank.last_consumption
+        tracker = self.temperature_error
+        if (
+            event is None
+            or now - event.end > TEMPERATURE_ERROR_FRESH
+            or (tracker.last_seen is not None and event.start <= tracker.last_seen)
+        ):
+            return
+        tracker.last_seen = event.start
+        sample, reason = sample_from_draw(
+            start=event.start,
+            start_temperature=event.start_temperature,
+            outlet_stable_temperature=event.outlet_stable_temperature,
+            liters=event.liters,
+            while_heating=event.while_heating,
+            shortage=event.shortage,
+            estimated=event.estimated,
+            maintenance=maintenance or event.maintenance or event.meter_invalid,
+            restarts=(self._started,),
+        )
+        if sample is None:
+            _LOGGER.debug("Model temperature error: draw not used (%s)", reason)
+            return
+        tracker.add(sample)
 
     @property
     def bootstrap_in_progress(self) -> bool:
@@ -1356,9 +1474,11 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         elif part == PART_TANK:
             self.model.reset_tank(dt_util.utcnow())
             self.reclose.reset()
+            self.temperature_error.reset()
         elif part == PART_ALL:
             self.model.reset_learning()
             self.reclose.reset()
+            self.temperature_error.reset()
             self.demand.reset()
         _LOGGER.info("Learned data reset: %s", part)
         await self.async_save_now()
@@ -1475,6 +1595,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         self._update_meter_issue()
         self._last_sample = sample
         now = readings.timestamp
+        self._track_temperature_error(now, tank, maintenance=maintenance.active)
         self.demand.update(
             now,
             # A maintenance window, or an interval where the meter was not
@@ -1593,6 +1714,9 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             legionella_last=self.planner.legionella.last_cycle,
             maintenance=maintenance,
             compensation=self.planner.compensation_estimate,
+            temperature_error=self.temperature_error.summary(
+                float(self.parameters[CONF_MODEL_ERROR_MIN_LITERS])
+            ),
         )
 
     def _publish_coordination(

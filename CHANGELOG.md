@@ -7,6 +7,77 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.2] - 2026-12-19
+
+How well the model follows the water, also for the draws made while the
+element heats. For installations with an immersion outlet probe and a hot
+water meter; nothing changes for the others.
+
+### Added
+
+- **Sensor *Model temperature error*** (`sensor.tankwise_model_temperature_error`,
+  diagnostic, °C). The mean absolute difference over the last 20 draws
+  between the temperature the model gave the hot layer when the draw started
+  (before that draw anchors the model to the outlet) and the steady
+  temperature the outlet then measured. Draws while the element heats count:
+  with solar surplus most large draws do, and *Model accuracy* cannot use
+  them. On 18 and 19/12 the ten draws of 8 L or more were 0.7 °C off on
+  average (bias -0.2 °C, the largest 2.8 °C), nine of them while heating.
+  Attributes: `samples`, `bias` (model minus outlet), `max_abs_error`,
+  `last_error`, `last_model_temperature`, `last_outlet_temperature`,
+  `last_draw_start`, `minimum_liters` and `draws` (the last 10 with `start`,
+  `liters`, `model`, `outlet` and `while_heating`). Kept across restarts.
+- **Not a sample**: a draw that did not purge the pipe (no steady outlet
+  temperature), a hot water shortage, litres counted across a gap of the
+  meter, a maintenance window, and a draw that started in the first 10
+  minutes after a start of the integration.
+- **Advanced option *Model temperature error: minimum litres*** (3 L by
+  default, as for everything else learned from the outlet). Draws of fewer
+  litres are left out of the sensor but kept, so the sensor is recalculated
+  when the option changes; some 8 L counts showers only. Small draws tell
+  less of the tank and more of the pipe, and they are also where the model
+  is furthest: over the same two days the six draws of 2 to 6 L were over 2 °C
+  off, and two of 3 L after hours at rest found the water 3.3 and 5.1 °C
+  hotter than the model.
+- **The sensor is filled from the history at the first start.** The samples
+  are rebuilt from the recorded *Last draw* sensor (`start_temperature`,
+  `outlet_stable_temperature`, `liters`, `shortage`, `estimated`,
+  `while_heating`) with the same rules: the last 7 days at most, and only
+  the draws made since the integration started with 0.25.1 or later (from
+  the update entity of HACS; without it, from the first start after 0.25.1
+  was published). A line in the log says how many were imported.
+- Diagnostics: `temperature_error` with the samples kept.
+
+### Changed
+
+- Nothing in the tank model, the plan, the guardian, the boost or what is
+  learned. *Model accuracy* is as it was, in litres and with the same
+  samples: see below.
+
+### Fixed
+
+- **Nothing told how close the model was while the element heated.** *Model
+  accuracy* had one sample since 18/12 because it leaves out the draws made
+  while heating. It still does: its sample is the litres served plus those
+  the model holds after the draw, and while the element heats the mean is
+  moved by the energy counted, by the draw and by the probe in the sheath,
+  with no reconciliation against the outlet at the end. Taking the energy
+  that came in back out would compare the model with itself. The new sensor
+  compares temperatures at the start of the draw instead, where the heating
+  does not enter.
+
+### When updating
+
+- Nothing to configure, no migration and nothing learned is lost. One new
+  sensor, one new advanced option (default 3 L) and a new section in the
+  store; an older version ignores it.
+- A minute or so after the first start the sensor shows the draws recorded
+  since 0.25.1 was installed (look for "Model temperature error: N sample(s)
+  imported" in the log). With HACS it waits for the update entity, up to
+  5 minutes. The import runs once.
+- The two temperatures are compared as measured: the water standing in the
+  pipe is left out by the purge, and no other loss of the pipe is modelled.
+
 ## [0.25.1] - 2026-12-18
 
 The plan counts the hot water as the sensor does, and the model no longer

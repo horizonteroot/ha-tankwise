@@ -30,6 +30,7 @@ from .bootstrap import BootstrapStatus
 from .const import (
     CONF_AMBIENT_TEMPERATURE,
     CONF_CUTOFF_POWER_THRESHOLD,
+    CONF_MODEL_ERROR_MIN_LITERS,
     CONF_REGULATOR_MODE_ENTITY,
     CONF_REGULATOR_SENSOR,
     CONF_TEMPERATURE_SENSOR,
@@ -93,6 +94,35 @@ def _last_draw_attributes(coordinator: TankWiseCoordinator) -> dict[str, Any]:
         "outlet_stable_temperature": _round(event.outlet_stable_temperature, 1),
         "purge_liters": _round(event.purge_liters, 1),
         "inlet_temperature": _round(event.inlet_temperature, 1),
+    }
+
+
+def _temperature_error_attributes(coordinator: TankWiseCoordinator) -> dict[str, Any]:
+    """The model's hot layer against the outlet over the last draws."""
+    summary = coordinator.data.temperature_error
+    minimum = float(coordinator.parameters[CONF_MODEL_ERROR_MIN_LITERS])
+    if summary is None:
+        return {"samples": 0, "minimum_liters": minimum}
+    last = summary.last
+    return {
+        "samples": summary.samples,
+        "bias": round(summary.bias, 2),
+        "max_abs_error": round(summary.max_abs_error, 1),
+        "last_error": round(last.error, 1),
+        "last_model_temperature": round(last.model, 1),
+        "last_outlet_temperature": round(last.outlet, 1),
+        "last_draw_start": last.start.isoformat(),
+        "minimum_liters": minimum,
+        "draws": [
+            {
+                "start": item.start.isoformat(),
+                "liters": _round(item.liters, 1),
+                "model": round(item.model, 1),
+                "outlet": round(item.outlet, 1),
+                "while_heating": item.while_heating,
+            }
+            for item in summary.listed
+        ],
     }
 
 
@@ -774,6 +804,21 @@ SENSORS: tuple[TankWiseSensorDescription, ...] = (
             "purge_liters": _round(coordinator.data.tank.purge_liters, 1),
             "discarded_shortages": coordinator.data.tank.discarded_shortages,
         },
+        requires_tank=False,
+    ),
+    TankWiseSensorDescription(
+        key="model_temperature_error",
+        translation_key="model_temperature_error",
+        # A difference of temperatures: no device class, so it is never
+        # converted as a temperature (°F would add 32).
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda data: (
+            round(data.temperature_error.error, 2) if data.temperature_error else None
+        ),
+        attributes_fn=lambda coordinator: _temperature_error_attributes(coordinator),
         requires_tank=False,
     ),
     TankWiseSensorDescription(

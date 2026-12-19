@@ -272,6 +272,8 @@ async def async_get_config_entry_diagnostics(
             "discarded_shortages": coordinator.model.discarded_shortages,
             "accuracy": coordinator.model.accuracy(),
             "accuracy_samples": coordinator.model.accuracy_samples,
+            # The model's hot layer against the steady outlet, draw by draw.
+            "temperature_error": coordinator.temperature_error.as_dict(),
             "last_draw_reconciliation": coordinator.model.last_draw_reconciliation,
             "layers": coordinator.model.layers(coordinator.tank_params),
             "reconcile_source": coordinator.model.reconcile_source,

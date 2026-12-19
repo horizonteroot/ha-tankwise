@@ -669,6 +669,33 @@ each metered draw (`_MeterDraw`) on its own path when
   the draw, so it is taken only while a probe can vouch for them: not with
   the thermocline above a probe in the sheath (0.25; `ACCURACY_BASIS` 2
   drops the stored samples of the older basis when the store is read).
+- *Temperature error* (`model/temperature_error.py`, 0.25.2): the litres
+  above need a draw at rest, and with solar surplus most large draws come
+  while the element heats. The temperature of the hot layer does not: the
+  event keeps what the model gave the water leaving the tank when the draw
+  started (`start_temperature`, taken when the draw opens, before its first
+  reading anchors the hot layer to the outlet) and the steady outlet
+  temperature. Their difference is a sample for every draw that purged the
+  pipe, heating or not; not for a shortage, litres counted across a gap of
+  the meter, a maintenance window or a draw within 10 minutes of a start.
+  The pipe's standing water is out already (the steady temperature is the
+  one after the purge) and no other loss of the pipe is modelled, so the
+  two are compared as they are. The tracker lives outside the tank model
+  (the coordinator feeds it each closed draw), keeps 60 samples in the
+  store and publishes the mean absolute error of the last 20 of at least
+  `model_error_min_liters` (*Model temperature error* sensor). The first
+  start reads the samples back from the recorded *Last draw* sensor
+  (`temperature_error_history.py`): the last 7 days at most, and only from
+  the start of the integration that followed the installation of 0.25.1
+  (the update entity of HACS says when; without it, the first start after
+  0.25.1 was published). A start shows in that history as the same draw
+  written again with a new time of change.
+- *Why the litres sensor still leaves out the draws while heating*: its
+  sample is the litres served plus those the model holds after the draw.
+  While the element heats the mean is moved by the energy counted, by the
+  draw and by the probe in the sheath holding the model, and the draw does
+  not reconcile it with the outlet; taking the energy that came in back out
+  would compare the model with itself.
 
 **Two layers** (0.25; probe in the sheath and a hot water meter). A draw
 does not leave a slope but a step: the cold water lies at the bottom and the

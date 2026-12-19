@@ -180,7 +180,8 @@
               "rescue_margin_liters": "Rescue margin",
               "outlet_purge_liters": "Outlet pipe purge",
               "shortage_min_liters": "Shortage: minimum litres",
-              "shortage_min_wh": "Shortage: minimum missing energy"
+              "shortage_min_wh": "Shortage: minimum missing energy",
+              "model_error_min_liters": "Model temperature error: minimum litres"
             },
             "data_description": {
               "rated_power": "It is then learned from the power sensor.",
@@ -197,7 +198,8 @@
               "rescue_margin_liters": "Shower litres a rescue recharge adds over the draws it must cover, when an appointment block needs more than a full tank or is already under way. A rescue buys only the energy missing plus this margin, never a full tank.",
               "outlet_purge_liters": "Immersion outlet probe only: litres drawn before the probe reads the water of the tank and not the water that was resting in the pipe. 0: detected in each draw, when the reading settles.",
               "shortage_min_liters": "A draw counts as a hot water shortage only if at least these litres came out below the comfort minimum (with an immersion outlet probe, after the purge of the pipe), or if the energy below was missing. Without an outlet probe: only draws of at least these litres can be a shortage.",
-              "shortage_min_wh": "With an outlet probe, a shortage of fewer litres still counts when the water that came out below the comfort minimum lacked at least this energy to reach the shower temperature."
+              "shortage_min_wh": "With an outlet probe, a shortage of fewer litres still counts when the water that came out below the comfort minimum lacked at least this energy to reach the shower temperature.",
+              "model_error_min_liters": "With an immersion outlet probe: draws of fewer litres are left out of the *Model temperature error* sensor (they are still kept, so changing this value recalculates the sensor at once). The 1-2 litres of a tap barely take the water past the pipe; raise it to some 8 litres to count showers only."
             }
           }
         }
@@ -801,6 +803,38 @@
           },
           "discarded_shortages": {
             "name": "Shortages discarded"
+          }
+        }
+      },
+      "model_temperature_error": {
+        "name": "Model temperature error",
+        "state_attributes": {
+          "samples": {
+            "name": "Draws compared"
+          },
+          "bias": {
+            "name": "Bias (model minus outlet)"
+          },
+          "max_abs_error": {
+            "name": "Largest error"
+          },
+          "last_error": {
+            "name": "Last error (model minus outlet)"
+          },
+          "last_model_temperature": {
+            "name": "Last draw: hot layer of the model"
+          },
+          "last_outlet_temperature": {
+            "name": "Last draw: steady outlet temperature"
+          },
+          "last_draw_start": {
+            "name": "Last draw compared"
+          },
+          "minimum_liters": {
+            "name": "Minimum litres of a draw"
+          },
+          "draws": {
+            "name": "Last draws"
           }
         }
       },

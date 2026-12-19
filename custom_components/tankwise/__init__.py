@@ -116,6 +116,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: TankWiseConfigEntry) -> 
     if coordinator.needs_bootstrap:
         coordinator.async_start_bootstrap()
     coordinator.async_start_compensation_import()
+    coordinator.async_start_temperature_error_import()
     await coordinator.coordination.async_start()
     return True
 

@@ -96,6 +96,7 @@ from .const import (
     CONF_MAINTENANCE_MARGIN,
     CONF_MANUAL_MODE_SWITCH,
     CONF_MASTER_ENTITY,
+    CONF_MODEL_ERROR_MIN_LITERS,
     CONF_NOTIFY_EVENTS,
     CONF_NOTIFY_RISK_DEBOUNCE,
     CONF_NOTIFY_TARGETS,
@@ -474,6 +475,9 @@ PARAMETERS_SCHEMA = vol.Schema(
                     ),
                     vol.Required(CONF_SHORTAGE_MIN_WH): _number_selector(
                         0, 500, 10, UnitOfEnergy.WATT_HOUR
+                    ),
+                    vol.Required(CONF_MODEL_ERROR_MIN_LITERS): _number_selector(
+                        0, 30, 0.5, UnitOfVolume.LITERS
                     ),
                 }
             ),
