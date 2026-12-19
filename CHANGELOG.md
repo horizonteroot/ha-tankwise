@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.2] - 2026-12-20
+
+Documentation only: the coordination protocol document is the one
+SolarSplit 0.13.0 publishes.
+
+### Changed
+
+- [docs/coordination-protocol.md](docs/coordination-protocol.md) is now the
+  *SolarSplit coordination protocol*, a standard any integration can follow:
+  SolarSplit is the coordinator and each integration that manages one of its
+  loads is a participant with its own session. It adds the profile of relay
+  loads (`switched`, used by PoolWise on the filtration pump), its messages,
+  the arbitration between participants and a checklist to integrate a new
+  one. The document is byte for byte the same in SolarSplit, TankWise and
+  PoolWise.
+- Nothing changes for TankWise: it is the participant of the `regulable`
+  profile, with the same messages, fields and meaning, and the protocol
+  stays at version 1. No code changed in this version.
+
+### When updating
+
+- Nothing to do. No option, entity or stored data changes, and nothing
+  learned is lost.
+- TankWise works with SolarSplit 0.13.0 and with the earlier versions it
+  already worked with. With SolarSplit 0.13.0, hot water at risk (the
+  `critical` urgency of TankWise) goes first even over the requests of
+  another participant, such as PoolWise.
+
 ## [0.26.1] - 2026-12-19
 
 ### Fixed
