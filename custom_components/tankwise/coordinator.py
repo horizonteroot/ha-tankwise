@@ -98,6 +98,7 @@ from .const import (
     CONF_SHORTAGE_MIN_LITERS,
     CONF_SHORTAGE_MIN_WH,
     CONF_SOLAR_HEATING_AWAY,
+    CONF_SOLAR_PRODUCTION_SENSOR,
     CONF_TEMPERATURE_SENSOR,
     CONF_USABLE_FACTOR_DEFAULT,
     CONF_USEFUL_TEMPERATURE_MARGIN,
@@ -278,6 +279,8 @@ class TankReadings:
     grid_import: float | None = None
     grid_export: float | None = None
     export_power: float | None = None
+    # Real solar production now (W); None without the sensor.
+    solar_production: float | None = None
     ambient_temperature: float | None = None
     workday: bool | None = None
     # Hot water meter: cumulative litres and flow rate (L/min).
@@ -2209,6 +2212,9 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             ),
             export_power=self._read_measurement(
                 options.get(CONF_EXPORT_POWER_SENSOR), "power"
+            ),
+            solar_production=self._read_measurement(
+                options.get(CONF_SOLAR_PRODUCTION_SENSOR), "power"
             ),
             ambient_temperature=self._read_measurement(
                 options.get(CONF_AMBIENT_SENSOR), "temperature"

@@ -21,6 +21,15 @@ must be in manual mode (full power from the grid) or in automatic mode
 * Selling the surplus: when the plan prefers to export the surplus (the
   injection pays more than heating later costs), the regulator output is
   switched off; it is switched on again afterwards and before any heating.
+* Grid allowance: a planned grid heating in hours with expected surplus,
+  when the regulator has a grid target, leaves the regulator in automatic
+  and raises that target to the import the plan allows (the heater power
+  less the expected surplus) instead of manual mode at full power. The
+  regulator keeps regulating: with more sun it imports less, and with
+  less sun or another load it does not import more than allowed. The
+  original target is kept (and saved) and put back when the heating ends,
+  whatever ends it; a target that is not accepted falls back to manual
+  mode. Never for a boost, the guardian, a rescue or the degraded rule.
 * Home away without solar heating (an option): the regulator output is
   switched off for the whole absence and on again when somebody is back,
   only if TankWise switched it off. A boost still switches it on.
@@ -58,6 +67,14 @@ PROBE_TIMEOUT = timedelta(minutes=10)
 RETRY_AFTER = timedelta(minutes=2)
 # Our own order is recognised in the state change it causes this long after.
 OWN_ORDER_WINDOW = timedelta(seconds=30)
+# Grid allowance: below this (W) the surplus covers the heating and the
+# grid target is left alone; the target is sent again when the allowance
+# moves this much; and a target not seen on the regulator this long after
+# the order was not accepted.
+MIN_ALLOWANCE_W = 25.0
+ALLOWANCE_STEP_W = 50.0
+ALLOWANCE_CONFIRM = timedelta(seconds=30)
+TARGET_TOLERANCE_W = 1.0
 # After a thermostat cut-off or the safety maximum, no grid heating until
 # the tank cools this much (°C).
 FULL_HYSTERESIS = 3.0
@@ -86,6 +103,9 @@ class Action(StrEnum):
     HEATER_ON = "heater_on"
     OUTPUT_OFF = "output_off"
     OUTPUT_ON = "output_on"
+    # Grid target of the regulator: raised for a grid allowance, put back.
+    GRID_TARGET = "grid_target"
+    GRID_TARGET_RESTORE = "grid_target_restore"
 
 
 class Reason(StrEnum):
@@ -109,6 +129,8 @@ class Reason(StrEnum):
     HEAT = "heat"
     AWAY = "away"
     AWAY_DONE = "away_done"
+    ALLOWANCE = "allowance"
+    ALLOWANCE_DONE = "allowance_done"
     GUARDIAN = "guardian"
     GUARDIAN_DONE = "guardian_done"
 
@@ -144,6 +166,8 @@ class Order:
 
     action: Action
     reason: Reason
+    # The grid target to set (W), for the grid target orders.
+    value: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -280,6 +304,12 @@ class ControlInput:
     # The home is away and the sun must not heat the water meanwhile: the
     # regulator output stays off until somebody is back.
     block_surplus: bool = False
+    # Grid allowance (W) for the planned grid heating of now: the import the
+    # plan allows with the regulator in automatic. None: not applicable (no
+    # grid target entity, no surplus expected, a rescue, cooperative mode...).
+    grid_allowance: float | None = None
+    # The grid target of the regulator now (W); None: unknown or none.
+    grid_target: float | None = None
     # A maintenance window is open: safeties still act, but a cut is not
     # counted as a sign of a lost regulator.
     maintenance: bool = False
@@ -301,9 +331,9 @@ class Decision:
     # close again, and why.
     heater_open: CutHold | None = None
 
-    def add(self, action: Action, reason: Reason) -> None:
+    def add(self, action: Action, reason: Reason, value: float | None = None) -> None:
         """Add an order."""
-        self.orders.append(Order(action, reason))
+        self.orders.append(Order(action, reason, value))
 
 
 class Controller:
@@ -333,6 +363,9 @@ class Controller:
         self.owns_output_off = False
         # The output is off for the absence (not to sell the surplus).
         self.output_off_away = False
+        # The grid target the regulator had before a grid allowance raised
+        # it: put back when the allowance ends. None: nothing to put back.
+        self.grid_target_original: float | None = None
         self.heater_cut = False
         self.cut_context: str | None = None
         self.cut_released: CutHold | None = None
@@ -350,6 +383,11 @@ class Controller:
         self._overridden = False
         self._boosting = False
         self._guarding = False
+        # Grid allowance in force (W), the target last ordered and when, and
+        # whether the regulator refused it during this heating.
+        self.allowing: float | None = None
+        self._target_command: tuple[float, datetime] | None = None
+        self._allowance_failed = False
         # Cut ordered and not confirmed yet: context of the order, when it
         # was decided and whether it counts as a lost regulator.
         self._cut_pending: str | None = None
@@ -366,6 +404,7 @@ class Controller:
             "owns_manual": self.owns_manual,
             "owns_output_off": self.owns_output_off,
             "output_off_away": self.output_off_away,
+            "grid_target_original": self.grid_target_original,
             "heater_cut": self.heater_cut,
             "cut_context": self.cut_context,
             "cut_released": self.cut_released.value if self.cut_released else None,
@@ -394,6 +433,10 @@ class Controller:
         controller.owns_output_off = bool(data.get("owns_output_off", False))
         controller.output_off_away = controller.owns_output_off and bool(
             data.get("output_off_away", False)
+        )
+        original = data.get("grid_target_original")
+        controller.grid_target_original = (
+            float(original) if isinstance(original, int | float) else None
         )
         controller.cuts = [
             datetime.fromisoformat(value) for value in data.get("cuts", [])
@@ -524,7 +567,9 @@ class Controller:
             self.heater_cut = False
             self.cut_context = None
             self.cut_released = None
+        self.allowing = None
         self._step(data, decision)
+        self._grid_target(data, decision)
         closing = any(order.action is Action.HEATER_ON for order in decision.orders)
         if data.heater_switch is False and not self.heater_cut and not closing:
             if self.cut_released is not None:
@@ -615,6 +660,12 @@ class Controller:
         self._output(
             decision, data, sell=data.sell_surplus, heat=desired, reason=Reason.SELL
         )
+        # A planned heating with a grid allowance: the regulator stays in
+        # automatic and its grid target does the heating.
+        self.allowing = self._allowance(data, desired, reason_on)
+        if self.allowing is not None:
+            desired = False
+            reason_off = Reason.ALLOWANCE
         changed = desired != self.desired
         if changed:
             self._overridden = False
@@ -668,6 +719,81 @@ class Controller:
             else:
                 self.pause_until = None
         return desired, *reasons
+
+    def _allowance(
+        self, data: ControlInput, desired: bool, reason: Reason
+    ) -> float | None:
+        """Return the grid allowance (W) this heating runs with, if any.
+
+        Only a heating of the plan: a boost, the guardian and the degraded
+        rule heat in manual mode at full power, and so does the plan once
+        the regulator has refused the target during this heating.
+        """
+        if not desired:
+            self._allowance_failed = False  # the next heating tries again
+            return None
+        if (
+            reason is not Reason.PLAN
+            or data.grid_allowance is None
+            or data.grid_target is None
+            or self._allowance_failed
+            or data.temperature is None
+            or data.temperature > data.max_temperature
+        ):
+            return None
+        command = self._target_command
+        if (
+            command is not None
+            and abs(data.grid_target - command[0]) > TARGET_TOLERANCE_W
+            and data.now - command[1] >= ALLOWANCE_CONFIRM
+        ):
+            # The regulator does not show the target ordered: not accepted.
+            self._allowance_failed = True
+            return None
+        return max(0.0, data.grid_allowance)
+
+    def allowance_failed(self) -> None:
+        """The order for the grid target could not be sent: manual mode."""
+        self._allowance_failed = True
+        self._target_command = None
+
+    def grid_target_restored(self) -> None:
+        """The original grid target was put back (at start-up or unload)."""
+        self.grid_target_original = None
+        self._target_command = None
+
+    def _grid_target(self, data: ControlInput, decision: Decision) -> None:
+        """Order the grid target of the allowance, or put the original back.
+
+        The original is taken from the regulator the first time the target
+        is raised, and kept until the regulator shows it again: the order to
+        put it back is repeated every step until then, so a positive target
+        never outlives its heating.
+        """
+        allowance = self.allowing
+        if allowance is not None and allowance >= MIN_ALLOWANCE_W:
+            value = float(round(allowance))
+            command = self._target_command
+            if command is not None and abs(command[0] - value) < ALLOWANCE_STEP_W:
+                return
+            if data.grid_target is None:
+                return
+            if self.grid_target_original is None:
+                self.grid_target_original = data.grid_target
+            decision.add(Action.GRID_TARGET, Reason.ALLOWANCE, value)
+            self._target_command = (value, data.now)
+            return
+        self._target_command = None
+        original = self.grid_target_original
+        if original is None:
+            return
+        if (
+            data.grid_target is not None
+            and abs(data.grid_target - original) <= TARGET_TOLERANCE_W
+        ):
+            self.grid_target_original = None
+            return
+        decision.add(Action.GRID_TARGET_RESTORE, Reason.ALLOWANCE_DONE, original)
 
     def _safety(self, data: ControlInput) -> Reason | None:
         """Return the safety that ends the manual mode now, if any."""

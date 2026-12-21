@@ -7,6 +7,77 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-21
+
+A planned grid heating with the sun out. On 21 December the plan bought the
+hour of 14:00 (1.53 kWh) counting on almost no surplus, with a forecast of
+960 to 1540 W; the panels gave 2780 W. The regulator, in manual mode at
+full power, imported some 400 W: more sun than forecast only lowered the
+import, but the plan had not seen that sun coming, and any other load
+switched on in that hour would have been imported whole.
+
+### Added
+
+- **Solar forecast corrected with the real production.** New optional
+  input *Solar production power* (the power of the panels now, W or kW).
+  The forecast of the rest of the day is multiplied by the ratio of the
+  real to the forecast production of the last hour, smoothed and kept
+  between 0.5 and 2. It starts at 1 every day and goes back to 1 without
+  the sensor. Without the sensor nothing changes.
+- **A new plan when the production leaves the plan**: when the real
+  production stays more than 30 % away from what the plan counted on for
+  15 minutes without a break (advanced options *Solar forecast: deviation
+  for a new plan*, 30 %, 0 = off, and *Solar forecast: time of the
+  deviation*, 15 min), at most once every 30 minutes for this reason. A
+  production that goes in and out of the threshold asks for nothing.
+- **Grid allowance.** New optional input *Regulator grid target* (the
+  number with the grid power a diverter aims at in automatic mode, in W)
+  and option *Use grid allowance during solar hours* (Options → Parameters,
+  on by default; it only acts with that input). A planned grid heating in
+  a slot with expected surplus runs with the regulator in automatic and
+  its grid target raised to the import the plan allows (the heater power
+  less the expected surplus), not in manual mode at full power: another
+  load or a cloud no longer adds to the import, at the cost of giving the
+  tank less energy than planned in that slot. The original target is put
+  back when the heating ends or is cancelled, and after a restart or an
+  unload in the middle of one (it is saved in the store at once).
+- **Heating plan** sensor: attributes `solar_forecast_factor` (the factor
+  the plan counts on), `expected_surplus` (kWh expected per hour, already
+  corrected) and `expected_surplus_kwh` in each grid heating. The same
+  figures, with the real production and the deviation, are in the
+  diagnostics.
+- Logbook entries for a heating with a grid allowance, its end, the target
+  put back at start-up and a regulator that does not take the target.
+
+### Changed
+
+- The **Requested power** sensor asks for the allowance, not for the full
+  power of the element, during a heating with a grid allowance.
+- Manual mode at full power is kept, as before, without the *Regulator
+  grid target* or with the option off, in a slot with less than 100 W of
+  expected surplus, in a rescue recharge, a boost, a heating of the
+  guardian or of the degraded rule, when the regulator is unavailable or
+  does not take the value, and in a cooperative session with SolarSplit
+  (the coordination protocol has no message for an import the plan
+  allows; it is not changed in this version).
+
+### Fixed
+
+- A grid heating planned for an hour in which the panels were giving far
+  more than the forecast was kept as planned until the tank itself showed
+  the difference: with the production sensor the plan now sees it within
+  a quarter of an hour.
+
+### When updating
+
+- No migration and nothing learned is lost. Without the two new inputs
+  everything works as in 0.28.0.
+- To correct the forecast: Options → Inputs → *Solar production power*.
+- To use the grid allowance: Options → Inputs → *Regulator grid target*
+  (the option is already on). It does not act in a cooperative session
+  with SolarSplit.
+- The SolarSplit version that goes with it does not change.
+
 ## [0.28.0] - 2026-12-21
 
 The home away. With the occupancy entity off (a holiday, a weekend out),

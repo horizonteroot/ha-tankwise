@@ -28,6 +28,7 @@ coordinator ──► tank model ──► draws ──► demand profile ──
 | `model/appointments.py` | Hot water appointments: litres needed and required temperature |
 | `model/prices.py` | Purchase price and value of the surplus per 15-minute slot |
 | `model/solar.py` | Expected solar surplus from the production forecast |
+| `model/forecast_correction.py` | Correction of the solar forecast with the real production, and when a deviation asks for a new plan |
 | `model/optimizer.py` | Dynamic programming over the 36-hour horizon |
 | `model/control.py` | Controller state machine: orders, safeties, degraded rule, boost |
 | `model/legionella.py` | Anti-legionella tracking and scheduling, the policy while away and the time of the return cycle |
@@ -397,6 +398,30 @@ current time of day would fire on a shower taken earlier than usual.
   cover today and tomorrow: later days of the horizon repeat the last
   forecast day until the real forecast arrives.
 
+- **Forecast correction** (0.29, `model/forecast_correction.py`, optional
+  *Solar production power* input). A rolling hour of samples (real W,
+  forecast W of the hour) gives the ratio of real to forecast energy; it
+  needs 15 minutes of samples without gaps over 5 minutes and 0.05 kWh of
+  forecast, is smoothed with a time constant of 10 minutes and clamped to
+  0.5–2. `apply` multiplies today's hours still to come (the hour in
+  progress included); other days are left alone and the factor is 1 again
+  on a new local day, without the sensor or once the window is empty. The
+  factor is runtime state: after a restart it is rebuilt in a quarter of an
+  hour. Every plan records the factor it counted on
+  (`Planner.solar_factor`) and the surplus per slot it gave the optimiser
+  (`Planner.expected_solar`), which is what the attributes and the grid
+  allowance read. The base load of `model/solar.py` is still learned
+  against the forecast as it comes.
+- **Deviation replan.** The deviation is
+  `(production − forecast × planned factor) / max(expected, 100 W)`. Beyond
+  the threshold (30 %) for the whole duration (15 min, both advanced
+  options), with a factor that differs from the planned one by 0.02 or
+  more, the planner is asked for a plan with the reason `solar_deviation`;
+  one sample inside the threshold starts the count again, and two plans
+  for this reason are at least 30 minutes apart. The plan of every slot
+  takes the factor of its moment anyway, so this only matters between two
+  slots.
+
 ## Optimiser
 
 Dynamic programming over 144 slots of 15 minutes:
@@ -517,6 +542,27 @@ mode (full power from the grid) or automatic (surplus only):
 3. **Degraded rule** without a plan: before each appointment heat to its
    required temperature, starting as early as the learned power requires;
    fixed windows only without appointments.
+
+**Grid allowance** (0.29). A heating of the plan (`Reason.PLAN`, never a
+boost, the guardian or the degraded rule) with `ControlInput.grid_allowance`
+set runs with the regulator in automatic: `Controller.allowing` holds the
+watts, the manual mode is not wanted (`Reason.ALLOWANCE` when it has to be
+left) and `Action.GRID_TARGET` sets the grid target of the regulator. The
+value the regulator had is kept in `grid_target_original`, saved in the
+store at once, and `Action.GRID_TARGET_RESTORE` is ordered every step from
+the moment the allowance ends until the regulator shows it again, also
+after a restart (`controller.async_restore_grid_target` runs at the first
+update and on unload). A target the regulator does not show 30 seconds
+after the order, or an order that fails, ends the allowance for that
+heating: manual mode at full power. The Home Assistant controller gives the
+allowance (`heater power − Planner.expected_surplus_at(now)`) only with the
+entity and the option, a planned grid slot that is not a rescue, 100 W or
+more of expected surplus, a value inside the limits of the number, and
+outside a cooperative session: `docs/coordination-protocol.md` has no
+message for an import the plan allows, and SolarSplit would read it as a
+lack of surplus. The safeties are unchanged: every one of them gives the
+regulator back in automatic, which is where an allowance already has it,
+and the original target goes back with them.
 
 From 0.23 the **guardian** (`model/guardian.py`, pure) sits between the boost
 and the plan: `ControlInput.guardian` asks for heating with the order of a

@@ -58,6 +58,8 @@ from .const import (
     CONF_BOOST_AS_SHORTAGE,
     CONF_CUTOFF_CALIBRATION_DAYS,
     CONF_CUTOFF_POWER_THRESHOLD,
+    CONF_GRID_ALLOWANCE,
+    CONF_GRID_TARGET_ENTITY,
     CONF_GUARDIAN_MINUTES,
     CONF_RATED_POWER,
     CONF_REGULATOR_MARGIN,
@@ -78,6 +80,7 @@ from .const import (
     SETTING_MAX_TEMPERATURE,
     SETTING_RESERVE_LITERS,
 )
+from .coordination import STATE_COOPERATIVE
 from .inputs import InputError, parse_bool
 from .messages import log, message
 from .model.actuator import ActuatorStatus
@@ -131,6 +134,7 @@ DEGRADED_NO_PLAN = "no_plan"
 RISK_REGULATOR = "regulator_unavailable"
 RISK_PROBE = "probe_unavailable"
 # Orders for the heater switch from something else: they end TankWise's own cut.
+SERVICE_SET_VALUE = "set_value"
 SWITCH_SERVICES = frozenset({SERVICE_TURN_ON, SERVICE_TURN_OFF, SERVICE_TOGGLE})
 INDIRECT_TARGETS = (ATTR_DEVICE_ID, ATTR_AREA_ID, ATTR_FLOOR_ID, ATTR_LABEL_ID)
 
@@ -166,6 +170,11 @@ def issue_id(kind: str, entry_id: str) -> str:
     return f"{kind}_{entry_id}"
 
 
+# Expected surplus (W) below which a planned grid heating is not worth a
+# grid allowance: it runs in manual mode at full power.
+MIN_ALLOWANCE_SURPLUS_W = 100.0
+
+
 class TankWiseController:
     """Execute the plan of one TankWise entry."""
 
@@ -196,6 +205,8 @@ class TankWiseController:
             (),
         )
         self._started: datetime | None = None
+        # The grid allowance in force has its logbook entry.
+        self._allowance_logged = False
         # A maintenance window explains a missing probe or regulator.
         self._excused = False
         # A full charge let run until the thermostat cuts (cut-off calibration).
@@ -428,7 +439,12 @@ class TankWiseController:
         boost, the guardian, or a heating of the plan or of the degraded
         rule. None: it asks for nothing from the grid.
         """
-        if not self.state.desired or self.coordinator.control_switch is None:
+        if self.coordinator.control_switch is None:
+            return None
+        if (allowing := self.state.allowing) is not None and allowing > 0:
+            # A grid allowance: the import the plan allows, not full power.
+            return float(round(allowing)), REQUEST_GRID
+        if not self.state.desired:
             return None
         power = tank.heater_power_w or float(
             self.coordinator.parameters[CONF_RATED_POWER]
@@ -472,6 +488,10 @@ class TankWiseController:
         plan_heat = self._calibration(
             now, tank, plan_heat, readings.temperature, maintenance
         )
+        if self._started is None:
+            # A restart in the middle of a grid allowance: the original grid
+            # target goes back before anything else is decided.
+            await self.async_restore_grid_target()
         self._started = self._started or now
         if plan_heat is None and now - self._started < STARTUP_GRACE:
             plan_heat = False  # wait for the prices and the model
@@ -483,6 +503,7 @@ class TankWiseController:
         safety_cut = self.safety_cut()
         switch_state = self.hass.states.get(coordinator.heater_switch or "")
         cut_state = self.state.cut_state
+        target_original = self.state.grid_target_original
 
         if (boost := self.boost) is not None:
             if coordinator.planner.mode is Mode.OFF:
@@ -548,6 +569,8 @@ class TankWiseController:
                 sell_surplus=self._sell_surplus(now, tank),
                 output=readings.regulator_output,
                 block_surplus=coordinator.solar_blocked,
+                grid_allowance=self._grid_allowance(now, tank),
+                grid_target=self._grid_target(),
                 maintenance=maintenance,
                 heater_switch_context=switch_state.context.id
                 if switch_state is not None
@@ -568,7 +591,11 @@ class TankWiseController:
 
         self._update_issues(now, active and decision.heater_switch_off)
         self._update_heater_open(decision.heater_open)
-        if self.state.cut_state != cut_state:
+        if (
+            self.state.cut_state != cut_state
+            or self.state.grid_target_original != target_original
+        ):
+            # Saved at once: a restart must know what to give back.
             await coordinator.async_save_now()
         self.risk_reasons = self._risk_reasons(now, temperature, dues, degraded)
 
@@ -751,6 +778,106 @@ class TankWiseController:
         if updated is not None and now - updated > PROBE_TIMEOUT:
             return None
         return readings.temperature
+
+    def _grid_target(self) -> float | None:
+        """Return the grid target of the regulator now (W), if it has one."""
+        entity_id = self.coordinator.config_entry.options.get(CONF_GRID_TARGET_ENTITY)
+        state = self.hass.states.get(entity_id) if entity_id else None
+        if state is None:
+            return None
+        try:
+            value = float(state.state)
+        except ValueError:
+            return None
+        return value if math.isfinite(value) else None
+
+    def _grid_allowance(self, now: datetime, tank: TankState) -> float | None:
+        """Return the import (W) the planned grid heating of now may take.
+
+        The heater power less the surplus the plan expects in this slot
+        (already corrected with the real production): with the regulator in
+        automatic and its grid target there, the heating takes the surplus
+        there is and only the rest from the grid. None, and the heating
+        runs in manual mode at full power as always: without the grid
+        target entity or with the option off, without surplus expected, in
+        a rescue recharge, when the regulator would not take the value, and
+        in a cooperative session with SolarSplit (it would see the import
+        and switch other loads off, and the regulator would fill the gap
+        with more water heater).
+        """
+        coordinator = self.coordinator
+        entity_id = coordinator.config_entry.options.get(CONF_GRID_TARGET_ENTITY)
+        if (
+            not entity_id
+            or not coordinator.parameters[CONF_GRID_ALLOWANCE]
+            or not coordinator.diverts_surplus
+            or coordinator.coordination.state == STATE_COOPERATIVE
+        ):
+            return None
+        planner = coordinator.planner
+        slot = planner.current_slot(now)
+        if slot is None or slot.grid_kwh <= 0 or slot.rescue or not tank.available:
+            return None
+        surplus = planner.expected_surplus_at(now)
+        if surplus < MIN_ALLOWANCE_SURPLUS_W or tank.heater_power_w <= 0:
+            return None  # no sun worth leaving the manual mode for
+        allowance = max(0.0, tank.heater_power_w - surplus)
+        state = self.hass.states.get(entity_id)
+        if state is None or self._grid_target() is None:
+            return None
+        try:
+            highest = float(state.attributes.get("max", allowance))
+            lowest = float(state.attributes.get("min", 0.0))
+        except TypeError, ValueError:
+            return None
+        if not lowest <= allowance <= highest:
+            return None  # the regulator would not take it
+        return allowance
+
+    async def async_restore_grid_target(self) -> None:
+        """Put the original grid target back now (start-up and unload).
+
+        A restart or an unload in the middle of a grid allowance leaves the
+        regulator with a raised target and nobody watching it: the original
+        was saved, and it goes back before anything else. If the regulator
+        cannot take it now, the controller keeps trying every minute.
+        """
+        original = self.state.grid_target_original
+        if original is None:
+            return
+        current = self._grid_target()
+        differs = current is None or abs(current - original) > 1.0
+        if differs and not await self._async_set_grid_target(original):
+            return
+        self.state.grid_target_restored()
+        log(
+            self.hass,
+            self.coordinator.config_entry.title,
+            "allowance_restored",
+            value=f"{original:.0f}",
+        )
+        await self.coordinator.async_save_now()
+
+    async def _async_set_grid_target(self, value: float) -> bool:
+        """Set the grid target of the regulator; False if it could not be."""
+        entity_id = self.coordinator.config_entry.options.get(CONF_GRID_TARGET_ENTITY)
+        if not entity_id or self.hass.states.get(entity_id) is None:
+            return False
+        domain = entity_id.split(".", 1)[0]
+        if not self.hass.services.has_service(domain, SERVICE_SET_VALUE):
+            return False
+        try:
+            await self.hass.services.async_call(
+                domain,
+                SERVICE_SET_VALUE,
+                {"entity_id": entity_id, "value": value},
+                blocking=True,
+                context=Context(),
+            )
+        except (HomeAssistantError, ValueError) as err:
+            _LOGGER.warning("Could not set %s to %s: %s", entity_id, value, err)
+            return False
+        return True
 
     def _sell_surplus(self, now: datetime, tank: TankState) -> bool:
         """Return True if the plan lets the surplus go to the grid now."""
@@ -1094,6 +1221,14 @@ class TankWiseController:
     # ------------------------------------------------------------------
 
     async def _async_execute(self, order: Order) -> None:
+        if order.action in (Action.GRID_TARGET, Action.GRID_TARGET_RESTORE):
+            assert order.value is not None
+            done = await self._async_set_grid_target(order.value)
+            if not done and order.action is Action.GRID_TARGET:
+                # Not accepted: this heating goes on in manual mode.
+                self.state.allowance_failed()
+                log(self.hass, self.coordinator.config_entry.title, "allowance_failed")
+            return
         if order.action in (Action.MANUAL_ON, Action.MANUAL_OFF):
             entity_id = self.coordinator.control_switch
         elif order.action in (Action.OUTPUT_ON, Action.OUTPUT_OFF):
@@ -1141,6 +1276,16 @@ class TankWiseController:
             return  # the guardian has its own entries
         if order.action is Action.OUTPUT_ON and reason is Reason.MODE:
             return  # one entry for the mode change
+        if order.action is Action.MANUAL_OFF and reason is Reason.ALLOWANCE:
+            return  # the entry of the grid target says it
+        if order.action is Action.GRID_TARGET:
+            if self._allowance_logged:
+                return  # the allowance follows the surplus: one entry
+            self._allowance_logged = True
+        elif order.action is Action.GRID_TARGET_RESTORE:
+            if not self._allowance_logged:
+                return  # repeated until the regulator takes it: one entry
+            self._allowance_logged = False
         values: dict[str, Any] = {}
         key = reason.value
         temperature = readings.temperature
@@ -1170,6 +1315,14 @@ class TankWiseController:
             prices = self.coordinator.planner.prices
             values = {"price": f"{prices.surplus[0]:.3f}" if prices else "?"}
             del slot
+        elif reason is Reason.ALLOWANCE:
+            values = {
+                **self._plan_values(now),
+                "watts": f"{order.value or 0:.0f}",
+                "surplus": f"{self.coordinator.planner.expected_surplus_at(now):.0f}",
+            }
+        elif reason is Reason.ALLOWANCE_DONE:
+            values = {"value": f"{order.value or 0:.0f}"}
         elif reason is Reason.REGULATOR_LOST:
             lost = self.state.lost_since or now
             values = {"minutes": round((now - lost).total_seconds() / 60)}

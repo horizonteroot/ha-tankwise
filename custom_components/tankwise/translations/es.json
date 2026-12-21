@@ -48,6 +48,8 @@
           "solar_forecast_entries": "Previsión de producción solar",
           "reserved_surplus_entity": "Excedente reservado (SolarSplit)",
           "regulator_output_switch": "Interruptor de salida del regulador",
+          "solar_production_sensor": "Potencia de producción solar",
+          "grid_target_entity": "Objetivo de red del regulador",
           "regulator_mode_entity": "Modo del regulador",
           "regulator_active_modes": "Modos del regulador que calientan",
           "regulator_uptime_sensor": "Tiempo encendido del regulador",
@@ -74,6 +76,8 @@
           "solar_forecast_entries": "Entradas de Forecast.Solar, Solcast u Open-Meteo Solar Forecast (varias se suman, p. ej. una por cada orientación del tejado). El plan cuenta con el excedente esperado: la previsión menos lo que consume la casa en cada hora, aprendido de la exportación a red.",
           "reserved_surplus_entity": "Opcional. Sensor Excedente reservado de SolarSplit: el excedente que se llevan las cargas que van delante del termo, en W por hora en su atributo `hours`. El plan lo resta del excedente previsto, para no contar con sol que no llegará al termo. Mientras el plan está en riesgo SolarSplit da prioridad al termo, y el plan cuenta entonces con todo el excedente. En modo cooperativo la reserva llega de SolarSplit por el protocolo de coordinación, y este sensor solo se usa mientras la sesión no es cooperativa.",
           "regulator_output_switch": "Interruptor que habilita la salida del regulador ('PWM enabled' de FreeDS). Con él, cuando la inyección se paga más de lo que cuesta calentar después, TankWise lo apaga para vender el excedente; se vuelve a encender antes de cualquier calentamiento.",
+          "solar_production_sensor": "Potencia real de los paneles solares ahora (W o kW). Con ella, la previsión solar del resto del día se corrige con lo que los paneles dan de verdad (entre la mitad y el doble de la previsión), y se hace un plan nuevo cuando la producción se aparta de lo que el plan contaba. Sin ella no se corrige nada.",
+          "grid_target_entity": "Número con la potencia de red que el regulador busca en modo automático, en W, positiva al importar (un derivador suele tenerlo en 0 o en unos vatios de exportación, por ejemplo -50 W). Con él, un calentamiento de red planificado en horas con excedente previsto deja el regulador en automático y sube este objetivo a la importación que el plan autoriza, en lugar del modo manual a plena potencia; el valor original se restaura al terminar. Ver «Usar importación autorizada en horas de sol» en los parámetros.",
           "regulator_mode_entity": "Selector con el modo del regulador. Una caída de potencia mientras está en un modo que no calienta (o no disponible) no es un corte del termostato.",
           "regulator_active_modes": "Modos del regulador que calientan. Por defecto, Auto y Manual.",
           "regulator_uptime_sensor": "Tiempo encendido del regulador (s). Si baja, se ha reiniciado: una caída de potencia cerca de un reinicio no es un corte del termostato.",
@@ -144,6 +148,7 @@
           "anti_legionella_away": "Antilegionela con la casa vacía",
           "anti_legionella_return": "Ciclo antilegionela al volver",
           "solar_heating_away": "Calentar con sol con la casa vacía",
+          "grid_allowance": "Usar importación autorizada en horas de sol",
           "guardian_minutes": "Guardián: comprobación antes de cada cita",
           "notify_events": "Avisos",
           "notify_targets": "Destinos de los avisos",
@@ -159,6 +164,7 @@
           "anti_legionella_away": "Qué hace el ciclo antilegionela semanal mientras la casa está vacía (la entidad de ocupación está apagada, o el modo es Vacaciones). Con la casa vacía TankWise nunca calienta desde la red. Desactivado (por defecto): no se planifica ningún ciclo; si el sol lleva el termo a 60 °C o más durante una hora, cuenta igualmente. Solo con sol: el ciclo se planifica solo en horas con excedente previsto suficiente; si no hay sol antes del plazo, no se hace. Como siempre: el ciclo semanal se planifica como con la casa ocupada, pero solo lo puede hacer el sol.",
           "anti_legionella_return": "Activado por defecto. Cuando la casa vuelve a estar ocupada (o se sale del modo Vacaciones) y el último ciclo tiene más de 7 días, el siguiente plan lleva el termo a 60 °C o más durante una hora, desde la red si hace falta, en cuanto se pueda y antes de la primera cita, en las horas más baratas o con más sol de ese margen. El sensor Estado del antilegionela lo muestra como pendiente, y el aviso «Ciclo de vuelta hecho» dice cuándo dejar correr los grifos. Enciende la entidad de ocupación antes de llegar para encontrar el agua ya tratada.",
           "solar_heating_away": "Activado por defecto: el excedente solar sigue calentando el agua de la casa vacía (es gratis). Desactivado: TankWise apaga la salida del regulador durante toda la ausencia y la vuelve a encender al volver, solo si estaba encendida. Necesita el «Interruptor de la salida del regulador» de las entradas opcionales: sin él esta opción no tiene efecto. Tampoco tiene efecto en una sesión cooperativa con SolarSplit. Un Boost siempre calienta.",
+          "grid_allowance": "Activado por defecto; solo actúa con el «Objetivo de red del regulador» de las entradas opcionales. Un calentamiento de red planificado en un tramo con excedente previsto se hace con el regulador en automático y su objetivo de red subido a la importación autorizada (la potencia del termo menos el excedente previsto), así el regulador sigue al sol: con más sol del previsto importa menos, y con menos sol u otra carga no importa más de lo autorizado (el termo recibe entonces menos de lo planificado). El objetivo original se restaura al terminar, también tras un reinicio. Modo manual a plena potencia, como siempre: sin excedente previsto, en una recarga de rescate, con el guardián, en un Boost, si el regulador no acepta el valor y en una sesión cooperativa con SolarSplit.",
           "guardian_minutes": "Estos minutos antes de cada cita el guardián comprueba, con lo que el modelo mide en ese momento, que los litros útiles cubren la cita, la reserva y el margen por faltas. Si no, calienta de red hasta cubrirlos, hasta que el termo esté lleno o hasta que empiece la cita. Con 0 se desactiva; también con el interruptor Guardián.",
           "notify_events": "Qué avisos se envían. Ninguno por defecto.",
           "notify_targets": "Entidades notify o acciones notify (por ejemplo notify.mobile_app_telefono) que reciben los avisos. Vacío: notificación persistente de Home Assistant.",
@@ -188,6 +194,8 @@
               "shortage_min_liters": "Falta: litros mínimos",
               "shortage_min_wh": "Falta: energía mínima que faltó",
               "model_error_min_liters": "Error de temperatura del modelo: litros mínimos",
+              "solar_deviation_threshold": "Previsión solar: desviación para replanificar",
+              "solar_deviation_minutes": "Previsión solar: tiempo de la desviación",
               "guests_liters_per_person": "Visitas: litros de ducha por persona de más"
             },
             "data_description": {
@@ -207,6 +215,8 @@
               "shortage_min_liters": "Una extracción cuenta como falta de agua caliente solo si al menos estos litros salieron por debajo del mínimo de confort (con sonda de salida de inmersión, después de la purga de la tubería), o si faltó la energía de abajo. Sin sonda de salida: solo las extracciones de al menos estos litros pueden ser una falta.",
               "shortage_min_wh": "Con sonda de salida, una falta de menos litros cuenta igualmente si al agua que salió por debajo del mínimo de confort le faltó al menos esta energía para llegar a la temperatura de ducha.",
               "model_error_min_liters": "Con sonda de salida de inmersión: las extracciones de menos litros no entran en el sensor *Error de temperatura del modelo* (se guardan igualmente, así que al cambiar este valor el sensor se recalcula al momento). Los 1-2 litros de un grifo apenas llevan el agua más allá de la tubería; súbelo a unos 8 litros para contar solo las duchas.",
+              "solar_deviation_threshold": "Con un sensor de producción solar: se hace un plan nuevo cuando la producción real se mantiene así de lejos de lo que el plan contaba durante el tiempo de abajo (como mucho uno cada 30 minutos por este motivo). Con 0 se desactiva.",
+              "solar_deviation_minutes": "Cuánto tiempo seguido debe mantenerse la producción más allá de la desviación de arriba antes de hacer un plan nuevo.",
               "guests_liters_per_person": "Con el interruptor *Visitas* encendido, cada persona de más añade estos litros a la temperatura de ducha a la demanda prevista de un día, repartidos por el día como el día habitual de ese tipo. Las citas suben en la misma proporción, hasta lo que da un termo lleno."
             }
           }
@@ -228,6 +238,8 @@
           "solar_forecast_entries": "Previsión de producción solar",
           "reserved_surplus_entity": "Excedente reservado (SolarSplit)",
           "regulator_output_switch": "Interruptor de salida del regulador",
+          "solar_production_sensor": "Potencia de producción solar",
+          "grid_target_entity": "Objetivo de red del regulador",
           "regulator_mode_entity": "Modo del regulador",
           "regulator_active_modes": "Modos del regulador que calientan",
           "regulator_uptime_sensor": "Tiempo encendido del regulador",
@@ -251,6 +263,8 @@
           "solar_forecast_entries": "Entradas de Forecast.Solar, Solcast u Open-Meteo Solar Forecast (varias se suman, p. ej. una por cada orientación del tejado). El plan cuenta con el excedente esperado: la previsión menos lo que consume la casa en cada hora, aprendido de la exportación a red.",
           "reserved_surplus_entity": "Opcional. Sensor Excedente reservado de SolarSplit: el excedente que se llevan las cargas que van delante del termo, en W por hora en su atributo `hours`. El plan lo resta del excedente previsto, para no contar con sol que no llegará al termo. Mientras el plan está en riesgo SolarSplit da prioridad al termo, y el plan cuenta entonces con todo el excedente. En modo cooperativo la reserva llega de SolarSplit por el protocolo de coordinación, y este sensor solo se usa mientras la sesión no es cooperativa.",
           "regulator_output_switch": "Interruptor que habilita la salida del regulador ('PWM enabled' de FreeDS). Con él, cuando la inyección se paga más de lo que cuesta calentar después, TankWise lo apaga para vender el excedente; se vuelve a encender antes de cualquier calentamiento.",
+          "solar_production_sensor": "Potencia real de los paneles solares ahora (W o kW). Con ella, la previsión solar del resto del día se corrige con lo que los paneles dan de verdad (entre la mitad y el doble de la previsión), y se hace un plan nuevo cuando la producción se aparta de lo que el plan contaba. Sin ella no se corrige nada.",
+          "grid_target_entity": "Número con la potencia de red que el regulador busca en modo automático, en W, positiva al importar (un derivador suele tenerlo en 0 o en unos vatios de exportación, por ejemplo -50 W). Con él, un calentamiento de red planificado en horas con excedente previsto deja el regulador en automático y sube este objetivo a la importación que el plan autoriza, en lugar del modo manual a plena potencia; el valor original se restaura al terminar. Ver «Usar importación autorizada en horas de sol» en los parámetros.",
           "regulator_mode_entity": "Selector con el modo del regulador. Una caída de potencia mientras está en un modo que no calienta (o no disponible) no es un corte del termostato.",
           "regulator_active_modes": "Modos del regulador que calientan. Por defecto, Auto y Manual.",
           "regulator_uptime_sensor": "Tiempo encendido del regulador (s). Si baja, se ha reiniciado: una caída de potencia cerca de un reinicio no es un corte del termostato.",
@@ -993,6 +1007,12 @@
           },
           "end": {
             "name": "Plan hasta"
+          },
+          "solar_forecast_factor": {
+            "name": "Factor de la previsión solar"
+          },
+          "expected_surplus": {
+            "name": "Excedente previsto"
           },
           "heatings": {
             "name": "Calentamientos"

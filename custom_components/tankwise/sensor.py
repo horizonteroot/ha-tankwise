@@ -46,6 +46,7 @@ from .entity import AppointmentEntity, LiveEntity, TankWiseEntity
 from .inputs import state_unit
 from .model.actuator import ActuatorState, ActuatorStatus, actuator_state
 from .model.demand import MIN_READY_DAYS, day_type
+from .model.optimizer import Plan
 from .model.tank import (
     MIN_BALANCE_SAMPLES,
     MIN_CUTOFF_SAMPLES,
@@ -54,7 +55,7 @@ from .model.tank import (
     ModelStatus,
 )
 from .model.target import Target, current_target
-from .planner import LEGIONELLA_STATES
+from .planner import LEGIONELLA_STATES, Planner
 
 PARALLEL_UPDATES = 0
 
@@ -267,6 +268,28 @@ def _forecast_attributes(coordinator: TankWiseCoordinator) -> dict[str, Any]:
 CURRENCY = "EUR"
 
 
+def _expected_surplus_between(
+    planner: Planner, plan: Plan, start: datetime, end: datetime
+) -> float:
+    """Surplus (kWh) the plan expects from ``start`` to ``end``."""
+    return sum(
+        kwh
+        for slot, kwh in zip(plan.slots, planner.expected_solar, strict=False)
+        if start <= slot.start < end
+    )
+
+
+def _expected_surplus_hours(planner: Planner, plan: Plan) -> dict[str, float]:
+    """Surplus (kWh) the plan expects in each hour that has some."""
+    hours: dict[str, float] = {}
+    for slot, kwh in zip(plan.slots, planner.expected_solar, strict=False):
+        if kwh <= 0:
+            continue
+        key = slot.start.replace(minute=0).isoformat()
+        hours[key] = round(hours.get(key, 0.0) + kwh, 3)
+    return hours
+
+
 def _plan_attributes(coordinator: TankWiseCoordinator) -> dict[str, Any]:
     planner = coordinator.planner
     plan = coordinator.data.plan
@@ -292,6 +315,12 @@ def _plan_attributes(coordinator: TankWiseCoordinator) -> dict[str, Any]:
         # Compact summary; the slot by slot plan is in the diagnostics and
         # the tankwise.get_plan service (too big for a state attribute).
         "end": plan.slots[-1].start.isoformat() if plan.slots else None,
+        # The factor the forecast of the rest of today was multiplied by
+        # (the real production against the forecast; 1 without the sensor)
+        # and the surplus the plan counts on, already corrected: per hour,
+        # and in each grid heating.
+        "solar_forecast_factor": round(planner.solar_factor, 2),
+        "expected_surplus": _expected_surplus_hours(planner, plan),
         "heatings": [
             {
                 "start": heating.start.isoformat(),
@@ -299,6 +328,12 @@ def _plan_attributes(coordinator: TankWiseCoordinator) -> dict[str, Any]:
                 "kwh": round(heating.energy_kwh, 2),
                 "cost": round(heating.cost, 3),
                 "rescue": heating.rescue,
+                "expected_surplus_kwh": round(
+                    _expected_surplus_between(
+                        planner, plan, heating.start, heating.end
+                    ),
+                    2,
+                ),
             }
             for heating in plan.heatings()
         ],

@@ -84,6 +84,12 @@ CONF_RESERVED_SURPLUS_ENTITY: Final = "reserved_surplus_entity"
 # Switch that enables the regulator output (FreeDS "PWM enabled"): off, the
 # surplus goes to the grid instead of the water heater.
 CONF_REGULATOR_OUTPUT_SWITCH: Final = "regulator_output_switch"
+# Real solar production now (W or kW): corrects the forecast of the day
+# and asks for a new plan when the sun leaves what the plan counted on.
+CONF_SOLAR_PRODUCTION_SENSOR: Final = "solar_production_sensor"
+# Number with the grid power the regulator aims at in automatic mode (W,
+# positive: import). Raised during a planned grid heating in solar hours.
+CONF_GRID_TARGET_ENTITY: Final = "grid_target_entity"
 # Until 0.8: a daily forecast sensor, not usable for an hourly plan.
 CONF_SOLAR_FORECAST_SENSOR: Final = "solar_forecast_sensor"
 CONF_AMBIENT_SENSOR: Final = "ambient_sensor"
@@ -129,6 +135,8 @@ OPTIONAL_INPUT_KEYS: Final = (
     CONF_SOLAR_FORECAST_ENTRIES,
     CONF_RESERVED_SURPLUS_ENTITY,
     CONF_REGULATOR_OUTPUT_SWITCH,
+    CONF_SOLAR_PRODUCTION_SENSOR,
+    CONF_GRID_TARGET_ENTITY,
     CONF_AMBIENT_SENSOR,
     CONF_WORKDAY_ENTITY,
     CONF_REGULATOR_MODE_ENTITY,
@@ -249,6 +257,15 @@ CONF_MODEL_ERROR_MIN_LITERS: Final = "model_error_min_liters"
 # adds to the demand of a day.
 CONF_GUESTS_LITERS_PER_PERSON: Final = "guests_liters_per_person"
 
+# Planned grid heating in solar hours (0.29): the regulator stays in
+# automatic with its grid target raised to the import the plan allows,
+# instead of manual mode at full power. It needs the grid target entity.
+CONF_GRID_ALLOWANCE: Final = "grid_allowance"
+# Solar forecast (0.29): a new plan when the real production stays this far
+# (%) from what the plan counted on for this long (min). 0 %: never.
+CONF_SOLAR_DEVIATION_THRESHOLD: Final = "solar_deviation_threshold"
+CONF_SOLAR_DEVIATION_MINUTES: Final = "solar_deviation_minutes"
+
 # Options flow section with the parameters most users never change.
 SECTION_ADVANCED: Final = "advanced"
 ADVANCED_PARAMETERS: Final = (
@@ -272,6 +289,8 @@ ADVANCED_PARAMETERS: Final = (
     "shortage_min_wh",
     "model_error_min_liters",
     "guests_liters_per_person",
+    "solar_deviation_threshold",
+    "solar_deviation_minutes",
 )
 
 # Hot water appointments (list of dicts in the options).
@@ -307,6 +326,9 @@ DEFAULT_GUESTS_LITERS_PER_PERSON: Final = 40.0  # L at the shower temperature
 DEFAULT_ANTI_LEGIONELLA_AWAY: Final = LEGIONELLA_AWAY_OFF
 DEFAULT_ANTI_LEGIONELLA_RETURN: Final = True
 DEFAULT_SOLAR_HEATING_AWAY: Final = True
+DEFAULT_GRID_ALLOWANCE: Final = True
+DEFAULT_SOLAR_DEVIATION_THRESHOLD: Final = 30  # %
+DEFAULT_SOLAR_DEVIATION_MINUTES: Final = 15  # min
 
 DEFAULT_PARAMETERS: Final = {
     CONF_VOLUME: DEFAULT_VOLUME,
@@ -343,6 +365,9 @@ DEFAULT_PARAMETERS: Final = {
     CONF_ANTI_LEGIONELLA_AWAY: DEFAULT_ANTI_LEGIONELLA_AWAY,
     CONF_ANTI_LEGIONELLA_RETURN: DEFAULT_ANTI_LEGIONELLA_RETURN,
     CONF_SOLAR_HEATING_AWAY: DEFAULT_SOLAR_HEATING_AWAY,
+    CONF_GRID_ALLOWANCE: DEFAULT_GRID_ALLOWANCE,
+    CONF_SOLAR_DEVIATION_THRESHOLD: DEFAULT_SOLAR_DEVIATION_THRESHOLD,
+    CONF_SOLAR_DEVIATION_MINUTES: DEFAULT_SOLAR_DEVIATION_MINUTES,
 }
 INTEGER_PARAMETERS: Final = (
     CONF_VOLUME,
@@ -357,6 +382,8 @@ INTEGER_PARAMETERS: Final = (
     CONF_GUARDIAN_MINUTES,
     CONF_NOTIFY_RISK_DEBOUNCE,
     CONF_SHORTAGE_MIN_WH,
+    CONF_SOLAR_DEVIATION_THRESHOLD,
+    CONF_SOLAR_DEVIATION_MINUTES,
 )
 
 # ---------------------------------------------------------------------------

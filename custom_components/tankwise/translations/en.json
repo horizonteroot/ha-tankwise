@@ -48,6 +48,8 @@
           "solar_forecast_entries": "Solar production forecast",
           "reserved_surplus_entity": "Reserved surplus (SolarSplit)",
           "regulator_output_switch": "Regulator output switch",
+          "solar_production_sensor": "Solar production power",
+          "grid_target_entity": "Regulator grid target",
           "regulator_mode_entity": "Regulator mode",
           "regulator_active_modes": "Regulator heating modes",
           "regulator_uptime_sensor": "Regulator uptime",
@@ -74,6 +76,8 @@
           "solar_forecast_entries": "Forecast.Solar, Solcast or Open-Meteo Solar Forecast entries (several are summed, e.g. one per roof plane). The plan counts on the expected surplus: the forecast minus what the house uses at each hour, learned from the grid export.",
           "reserved_surplus_entity": "Optional. SolarSplit's Reserved surplus sensor: the surplus that loads ahead of the water heater take, in W per hour in its `hours` attribute. The plan subtracts it from the expected surplus, so it does not count on sun the water heater will not get. While the plan is at risk SolarSplit gives the water heater priority, and the plan then counts on the whole surplus. In cooperative mode the reserve comes from SolarSplit through the coordination protocol, and this sensor is only used while the session is not cooperative.",
           "regulator_output_switch": "Switch that enables the regulator output (FreeDS 'PWM enabled'). With it, when the injection price pays more than heating later costs, TankWise switches it off so the surplus is sold; it is switched on again before any heating.",
+          "solar_production_sensor": "Real power of the solar panels now (W or kW). With it, the solar forecast of the rest of the day is corrected with what the panels really give (between half and twice the forecast), and a new plan is made when the production leaves what the plan counted on. Without it nothing is corrected.",
+          "grid_target_entity": "Number with the grid power the regulator aims at in automatic mode, in W, positive when importing (a diverter usually has it at 0 or a few watts of export, e.g. -50 W). With it, a planned grid heating in hours with expected surplus leaves the regulator in automatic and raises this target to the import the plan allows, instead of manual mode at full power; the original value is put back when the heating ends. See 'Use grid allowance during solar hours' in the parameters.",
           "regulator_mode_entity": "Select with the regulator mode. A power drop while it is in a mode that does not heat (or unavailable) is not a thermostat cut-off.",
           "regulator_active_modes": "Modes of the regulator that heat. Default: Auto and Manual.",
           "regulator_uptime_sensor": "Uptime of the regulator (s). A lower value means it restarted: a power drop around a restart is not a thermostat cut-off.",
@@ -144,6 +148,7 @@
           "anti_legionella_away": "Anti-legionella with the home empty",
           "anti_legionella_return": "Anti-legionella cycle on return",
           "solar_heating_away": "Heat with the sun with the home empty",
+          "grid_allowance": "Use grid allowance during solar hours",
           "guardian_minutes": "Guardian: check before each appointment",
           "notify_events": "Notifications",
           "notify_targets": "Notification targets",
@@ -159,6 +164,7 @@
           "anti_legionella_away": "What the weekly anti-legionella cycle does while the home is empty (the occupancy entity is off, or the mode is Holiday). With the home empty TankWise never heats from the grid. Off (default): no cycle is planned; if the sun takes the tank to 60 °C or more for an hour, it still counts. Sun only: the cycle is planned only in hours with enough expected surplus; without sun before the deadline it is not done. As usual: the weekly cycle is planned as with the home occupied, but only the sun can do it.",
           "anti_legionella_return": "On by default. When the home is occupied again (or the Holiday mode ends) and the last cycle is more than 7 days old, the next plan heats the tank to 60 °C or more for an hour, from the grid if needed, as soon as possible and before the first appointment, in the cheapest or sunniest hours of that margin. The Anti-legionella status sensor shows it as pending, and the 'Return cycle done' notice says when the taps can be run. Switch the occupancy entity on before you arrive to find the water already treated.",
           "solar_heating_away": "On by default: the solar surplus keeps heating the water of an empty home (it costs nothing). Off: TankWise switches the regulator output off for the whole absence and on again on return, only if it was on. It needs the 'Regulator output switch' of the optional inputs: without it this option has no effect. It has no effect either in a cooperative session with SolarSplit. A boost always heats.",
+          "grid_allowance": "On by default; it only acts with the 'Regulator grid target' of the optional inputs. A planned grid heating in a slot with expected surplus runs with the regulator in automatic and its grid target raised to the allowed import (the heater power less the expected surplus), so the regulator keeps following the sun: with more sun than expected it imports less, and with less sun or another load it does not import more than allowed (the tank then gets less than planned). The original target is put back at the end, also after a restart. Manual mode at full power, as always: without expected surplus, in a rescue recharge, with the guardian, in a boost, if the regulator does not take the value, and in a cooperative session with SolarSplit.",
           "guardian_minutes": "This many minutes before each appointment the guardian checks, with what the model measures then, that the useful litres cover the appointment, the reserve and the margin after shortages. If they do not, it heats from the grid until they do, the tank is full or the appointment starts. 0 switches it off; the Guardian switch does it too.",
           "notify_events": "Which notices are sent. None by default.",
           "notify_targets": "Notify entities or notify actions (for example notify.mobile_app_phone) that receive the notices. Empty: a persistent notification of Home Assistant.",
@@ -188,6 +194,8 @@
               "shortage_min_liters": "Shortage: minimum litres",
               "shortage_min_wh": "Shortage: minimum missing energy",
               "model_error_min_liters": "Model temperature error: minimum litres",
+              "solar_deviation_threshold": "Solar forecast: deviation for a new plan",
+              "solar_deviation_minutes": "Solar forecast: time of the deviation",
               "guests_liters_per_person": "Guests: shower litres per extra person"
             },
             "data_description": {
@@ -207,6 +215,8 @@
               "shortage_min_liters": "A draw counts as a hot water shortage only if at least these litres came out below the comfort minimum (with an immersion outlet probe, after the purge of the pipe), or if the energy below was missing. Without an outlet probe: only draws of at least these litres can be a shortage.",
               "shortage_min_wh": "With an outlet probe, a shortage of fewer litres still counts when the water that came out below the comfort minimum lacked at least this energy to reach the shower temperature.",
               "model_error_min_liters": "With an immersion outlet probe: draws of fewer litres are left out of the *Model temperature error* sensor (they are still kept, so changing this value recalculates the sensor at once). The 1-2 litres of a tap barely take the water past the pipe; raise it to some 8 litres to count showers only.",
+              "solar_deviation_threshold": "With a solar production sensor: a new plan is made when the real production stays this far from what the plan counted on for the time below (at most one every 30 minutes for this reason). 0 switches it off.",
+              "solar_deviation_minutes": "How long the production must stay beyond the deviation above, without a break, before a new plan is made.",
               "guests_liters_per_person": "With the *Guests* switch on, each extra person adds these litres at the shower temperature to the demand forecast of a day, spread over the day as the usual day of that type. The appointments rise in the same proportion, up to what a full tank gives."
             }
           }
@@ -228,6 +238,8 @@
           "solar_forecast_entries": "Solar production forecast",
           "reserved_surplus_entity": "Reserved surplus (SolarSplit)",
           "regulator_output_switch": "Regulator output switch",
+          "solar_production_sensor": "Solar production power",
+          "grid_target_entity": "Regulator grid target",
           "regulator_mode_entity": "Regulator mode",
           "regulator_active_modes": "Regulator heating modes",
           "regulator_uptime_sensor": "Regulator uptime",
@@ -251,6 +263,8 @@
           "solar_forecast_entries": "Forecast.Solar, Solcast or Open-Meteo Solar Forecast entries (several are summed, e.g. one per roof plane). The plan counts on the expected surplus: the forecast minus what the house uses at each hour, learned from the grid export.",
           "reserved_surplus_entity": "Optional. SolarSplit's Reserved surplus sensor: the surplus that loads ahead of the water heater take, in W per hour in its `hours` attribute. The plan subtracts it from the expected surplus, so it does not count on sun the water heater will not get. While the plan is at risk SolarSplit gives the water heater priority, and the plan then counts on the whole surplus. In cooperative mode the reserve comes from SolarSplit through the coordination protocol, and this sensor is only used while the session is not cooperative.",
           "regulator_output_switch": "Switch that enables the regulator output (FreeDS 'PWM enabled'). With it, when the injection price pays more than heating later costs, TankWise switches it off so the surplus is sold; it is switched on again before any heating.",
+          "solar_production_sensor": "Real power of the solar panels now (W or kW). With it, the solar forecast of the rest of the day is corrected with what the panels really give (between half and twice the forecast), and a new plan is made when the production leaves what the plan counted on. Without it nothing is corrected.",
+          "grid_target_entity": "Number with the grid power the regulator aims at in automatic mode, in W, positive when importing (a diverter usually has it at 0 or a few watts of export, e.g. -50 W). With it, a planned grid heating in hours with expected surplus leaves the regulator in automatic and raises this target to the import the plan allows, instead of manual mode at full power; the original value is put back when the heating ends. See 'Use grid allowance during solar hours' in the parameters.",
           "regulator_mode_entity": "Select with the regulator mode. A power drop while it is in a mode that does not heat (or unavailable) is not a thermostat cut-off.",
           "regulator_active_modes": "Modes of the regulator that heat. Default: Auto and Manual.",
           "regulator_uptime_sensor": "Uptime of the regulator (s). A lower value means it restarted: a power drop around a restart is not a thermostat cut-off.",
@@ -993,6 +1007,12 @@
           },
           "end": {
             "name": "Plan until"
+          },
+          "solar_forecast_factor": {
+            "name": "Solar forecast factor"
+          },
+          "expected_surplus": {
+            "name": "Expected surplus"
           },
           "heatings": {
             "name": "Heatings"

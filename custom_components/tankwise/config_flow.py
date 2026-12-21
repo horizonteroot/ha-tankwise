@@ -83,8 +83,10 @@ from .const import (
     CONF_ENERGY_SENSOR,
     CONF_ENERGY_TERM_FACTOR,
     CONF_EXPORT_POWER_SENSOR,
+    CONF_GRID_ALLOWANCE,
     CONF_GRID_EXPORT_SENSOR,
     CONF_GRID_IMPORT_SENSOR,
+    CONF_GRID_TARGET_ENTITY,
     CONF_GUARDIAN_MINUTES,
     CONF_GUESTS_LITERS_PER_PERSON,
     CONF_HEATER_SWITCH,
@@ -127,8 +129,11 @@ from .const import (
     CONF_SAFETY_CUT_ENTITY,
     CONF_SHORTAGE_MIN_LITERS,
     CONF_SHORTAGE_MIN_WH,
+    CONF_SOLAR_DEVIATION_MINUTES,
+    CONF_SOLAR_DEVIATION_THRESHOLD,
     CONF_SOLAR_FORECAST_ENTRIES,
     CONF_SOLAR_HEATING_AWAY,
+    CONF_SOLAR_PRODUCTION_SENSOR,
     CONF_TEMPERATURE_SENSOR,
     CONF_USABLE_FACTOR_DEFAULT,
     CONF_USEFUL_TEMPERATURE_MARGIN,
@@ -292,6 +297,9 @@ OPTIONAL_INPUTS_SCHEMA = vol.Schema(
         vol.Optional(CONF_EXPORT_POWER_SENSOR): _sensor_selector(
             SensorDeviceClass.POWER
         ),
+        vol.Optional(CONF_SOLAR_PRODUCTION_SENSOR): _sensor_selector(
+            SensorDeviceClass.POWER
+        ),
         vol.Optional(CONF_RESERVED_SURPLUS_ENTITY): _sensor_selector(
             SensorDeviceClass.POWER
         ),
@@ -303,6 +311,9 @@ OPTIONAL_INPUTS_SCHEMA = vol.Schema(
         ),
         vol.Optional(CONF_REGULATOR_OUTPUT_SWITCH): _entity_selector(
             [SWITCH_DOMAIN, INPUT_BOOLEAN_DOMAIN]
+        ),
+        vol.Optional(CONF_GRID_TARGET_ENTITY): _entity_selector(
+            [NUMBER_DOMAIN, INPUT_NUMBER_DOMAIN]
         ),
         vol.Optional(CONF_REGULATOR_MODE_ENTITY): _entity_selector(
             [SELECT_DOMAIN, INPUT_SELECT_DOMAIN]
@@ -409,6 +420,7 @@ PARAMETERS_SCHEMA = vol.Schema(
         ),
         vol.Required(CONF_ANTI_LEGIONELLA_RETURN): BooleanSelector(),
         vol.Required(CONF_SOLAR_HEATING_AWAY): BooleanSelector(),
+        vol.Required(CONF_GRID_ALLOWANCE): BooleanSelector(),
         vol.Required(CONF_GUARDIAN_MINUTES): _number_selector(
             0, 180, 5, UnitOfTime.MINUTES
         ),
@@ -493,6 +505,12 @@ PARAMETERS_SCHEMA = vol.Schema(
                     ),
                     vol.Required(CONF_MODEL_ERROR_MIN_LITERS): _number_selector(
                         0, 30, 0.5, UnitOfVolume.LITERS
+                    ),
+                    vol.Required(CONF_SOLAR_DEVIATION_THRESHOLD): _number_selector(
+                        0, 100, 5, PERCENTAGE
+                    ),
+                    vol.Required(CONF_SOLAR_DEVIATION_MINUTES): _number_selector(
+                        5, 120, 5, UnitOfTime.MINUTES
                     ),
                     vol.Required(CONF_GUESTS_LITERS_PER_PERSON): _number_selector(
                         5, 150, 5, UnitOfVolume.LITERS
@@ -654,6 +672,7 @@ def _validate_optional_inputs(
         CONF_GRID_IMPORT_SENSOR: (EnergyConverter.VALID_UNITS, ENERGY_STATE_CLASSES),
         CONF_GRID_EXPORT_SENSOR: (EnergyConverter.VALID_UNITS, ENERGY_STATE_CLASSES),
         CONF_EXPORT_POWER_SENSOR: (PowerConverter.VALID_UNITS, None),
+        CONF_SOLAR_PRODUCTION_SENSOR: (PowerConverter.VALID_UNITS, None),
         CONF_AMBIENT_SENSOR: (TemperatureConverter.VALID_UNITS, None),
         CONF_REGULATOR_SENSOR: (REGULATOR_UNITS, None),
         CONF_HOT_WATER_VOLUME_SENSOR: (
@@ -680,6 +699,7 @@ def _validate_optional_inputs(
         CONF_OCCUPANCY_ENTITY,
         CONF_WORKDAY_ENTITY,
         CONF_REGULATOR_OUTPUT_SWITCH,
+        CONF_GRID_TARGET_ENTITY,
         CONF_REGULATOR_MODE_ENTITY,
         CONF_REGULATOR_UPTIME_SENSOR,
         CONF_REGULATOR_RESTART_REASON_SENSOR,

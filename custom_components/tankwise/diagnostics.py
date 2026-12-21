@@ -49,8 +49,10 @@ def plan_report(coordinator: Any) -> dict[str, Any]:
     if plan is None:
         return {"mode": planner.mode.value, "plan": None}
     heating = plan.next_heating()
+    expected = planner.expected_solar
     return {
         "mode": planner.mode.value,
+        "solar_forecast_factor": round(planner.solar_factor, 3),
         "computed_at": planner.plan_computed.isoformat()
         if planner.plan_computed
         else None,
@@ -90,6 +92,9 @@ def plan_report(coordinator: Any) -> dict[str, Any]:
                 "start": slot.start.isoformat(),
                 "grid_kwh": round(slot.grid_kwh, 3),
                 "solar_kwh": round(slot.solar_kwh, 3),
+                "expected_surplus_kwh": round(expected[index], 3)
+                if index < len(expected)
+                else 0.0,
                 "solar_allowed": slot.solar_allowed,
                 "demand_kwh": round(slot.demand_kwh, 3),
                 "temperature": round(slot.temperature, 1),
@@ -99,7 +104,7 @@ def plan_report(coordinator: Any) -> dict[str, Any]:
                 "block": slot.block,
                 "shortfall_kwh": round(slot.shortfall_kwh, 3),
             }
-            for slot in plan.slots
+            for index, slot in enumerate(plan.slots)
         ],
     }
 
@@ -296,6 +301,10 @@ async def async_get_config_entry_diagnostics(
                 for moment, kwh in (coordinator.planner.solar_forecast or {}).items()
             },
             "solar_needed": coordinator.planner.solar_needed,
+            "forecast_factor": round(coordinator.planner.correction.factor, 3),
+            "planned_factor": round(coordinator.planner.solar_factor, 3),
+            "production_w": coordinator.data.readings.solar_production,
+            "deviation": coordinator.planner.correction.deviation,
             "power_request": list(coordinator.data.power_request),
         },
         "compensation": _compensation(coordinator),

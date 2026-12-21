@@ -35,7 +35,10 @@ from .const import (
     CONF_RESCUE,
     CONF_RESCUE_MARGIN_LITERS,
     CONF_RESERVED_SURPLUS_ENTITY,
+    CONF_SOLAR_DEVIATION_MINUTES,
+    CONF_SOLAR_DEVIATION_THRESHOLD,
     CONF_SOLAR_FORECAST_ENTRIES,
+    CONF_SOLAR_PRODUCTION_SENSOR,
     DEFAULT_MODE,
     REPLAN_DEVIATION,
     SETTING_MAX_TEMPERATURE,
@@ -52,6 +55,7 @@ from .model.compensation import (
     billing_period,
     free_surplus_values,
 )
+from .model.forecast_correction import ForecastCorrection
 from .model.ledger import Ledger
 from .model.legionella import (
     AwayPolicy,
@@ -129,6 +133,12 @@ class Planner:
         self.solar = SolarModel(dt_util.get_default_time_zone())
         # Summed solar production forecast, kWh per local hour start.
         self.solar_forecast: dict[datetime, float] | None = None
+        # The forecast of today corrected with the production really seen,
+        # the factor the plan in force counts on and the surplus it expects
+        # in each of its slots (kWh, already corrected).
+        self.correction = ForecastCorrection(dt_util.get_default_time_zone())
+        self.solar_factor = 1.0
+        self.expected_solar: list[float] = []
         self.anti_legionella = True
         self.legionella = LegionellaTracker()
         self._legionella_impossible = False
@@ -466,6 +476,8 @@ class Planner:
             if readings.ambient_temperature is not None
             else params.ambient_temperature
         )
+        # The sun of the rest of today, as the production says it is going.
+        self.solar_factor = self.correction.planned()
         data = build_plan_input(
             start=start,
             tz=start.tzinfo,
@@ -569,6 +581,7 @@ class Planner:
             ):
                 plan, data, self.solar_priority = with_priority, full, True
         self.plan = plan
+        self.expected_solar = list(data.solar_kwh or [])
         self.solar_needed = await self._async_solar_needed(data)
         self.plan_computed = dt_util.utcnow()
         self.plan_reason = reason
@@ -588,19 +601,52 @@ class Planner:
         self.solar_forecast = (
             await async_hourly_forecast(self.hass, entries, tz) if entries else None
         )
+        hour = dt_util.as_local(now).replace(minute=0, second=0, microsecond=0)
+        self._update_correction(now, readings, hour)
         if self.solar_forecast is None:
             if previous is not None:
                 self.request("solar")
             return
         if previous is None:
             self.request("solar")
-        hour = dt_util.as_local(now).replace(minute=0, second=0, microsecond=0)
         self.solar.observe(
             now,
             forecast_kwh=self.solar_forecast.get(hour, 0.0),
             export_total_kwh=readings.grid_export,
             heater_solar_kwh=heater_solar_kwh,
         )
+
+    def _update_correction(
+        self, now: datetime, readings: TankReadings, hour: datetime
+    ) -> None:
+        """Follow the real production; a new plan when it leaves the plan."""
+        coordinator = self.coordinator
+        configured = coordinator.config_entry.options.get(CONF_SOLAR_PRODUCTION_SENSOR)
+        forecast = self.solar_forecast
+        self.correction.observe(
+            now,
+            readings.solar_production if configured else None,
+            forecast.get(hour, 0.0) if forecast is not None else None,
+        )
+        if self.correction.deviated(
+            now,
+            threshold=float(coordinator.parameters[CONF_SOLAR_DEVIATION_THRESHOLD])
+            / 100,
+            duration=timedelta(
+                minutes=float(coordinator.parameters[CONF_SOLAR_DEVIATION_MINUTES])
+            ),
+        ):
+            self.request("solar_deviation")
+
+    def expected_surplus_at(self, now: datetime) -> float:
+        """Return the surplus (W) the plan in force expects in the slot of now."""
+        plan = self.plan
+        if plan is None or not plan.slots:
+            return 0.0
+        index = round((slot_start(now) - plan.slots[0].start) / SLOT)
+        if not 0 <= index < len(self.expected_solar):
+            return 0.0
+        return self.expected_solar[index] / 0.25 * 1000
 
     def update_reserved_surplus(self) -> None:
         """Read the surplus SolarSplit reserves for loads ahead of the heater.
@@ -647,7 +693,8 @@ class Planner:
             # or the regulator output kept off while the home is away.
             return [0.0] * HORIZON_SLOTS
         forecast = extend_forecast(
-            self.solar_forecast, start + timedelta(minutes=15 * HORIZON_SLOTS)
+            self.correction.apply(self.solar_forecast, start),
+            start + timedelta(minutes=15 * HORIZON_SLOTS),
         )
         surplus = self.solar.surplus(forecast)
         if reserved:

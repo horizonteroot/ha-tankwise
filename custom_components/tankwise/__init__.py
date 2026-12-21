@@ -125,6 +125,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: TankWiseConfigEntry) -> 
 async def async_unload_entry(hass: HomeAssistant, entry: TankWiseConfigEntry) -> bool:
     """Unload a config entry, saving the model state."""
     await entry.runtime_data.coordination.async_stop()
+    # A grid allowance in force: the regulator gets its grid target back.
+    await entry.runtime_data.controller.async_restore_grid_target()
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
         await entry.runtime_data.async_save_now()

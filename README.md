@@ -75,6 +75,14 @@ and no entity ID is fixed in the code.
 - Grid injection price, grid import and export energy, current export power.
 - Solar production forecast: one or more Forecast.Solar, Solcast or
   Open-Meteo Solar Forecast entries (summed).
+- Solar production power (W or kW): the real power of the panels now. With
+  it the forecast of the rest of the day follows what the panels really give
+  (see [Solar forecast correction and grid
+  allowance](#solar-forecast-correction-and-grid-allowance)).
+- Regulator grid target: the number with the grid power the regulator aims at
+  in automatic mode (W, positive when importing; a diverter usually has it
+  at 0 or a few watts of export). With it a planned grid heating in hours
+  with sun runs on a grid allowance, not in manual mode at full power.
 - Reserved surplus (SolarSplit): the surplus that loads ahead of the water
   heater take, so the plan does not count on sun the heater will not get (see
   [Coordination with other loads](#solar-surplus-and-anti-legionella)).
@@ -178,6 +186,7 @@ water region; everything TankWise learns by itself is folded under
 | Anti-legionella with the home empty: *Off* (no cycles while away), *Sun only* or *As usual* (see [Home away](#home-away)) | Off |
 | Anti-legionella cycle on return (a cycle before the water is used when somebody is back after more than 7 days without one) | On |
 | Heat with the sun with the home empty (off: the regulator output is switched off for the absence; it needs the *Regulator output switch*) | On |
+| Use grid allowance during solar hours (a planned grid heating with expected surplus runs with the regulator in automatic and its grid target raised to the allowed import; it needs the *Regulator grid target*; see [Grid allowance](#solar-forecast-correction-and-grid-allowance)) | On |
 | Guardian: check before each appointment (see [Guardian](#guardian)); 0 = off | 45 min |
 | Notifications: which notices are sent (plan at risk, guardian activated, confirmed hot water shortage, unusual demand, return cycle done; see [Notifications](#notifications)) | None |
 | Notification targets: notify entities or notify actions; empty = a persistent notification | None |
@@ -196,6 +205,8 @@ water region; everything TankWise learns by itself is folded under
 | *Advanced:* shortage, minimum litres (litres below the comfort minimum for a draw to count as a shortage) | 3 L |
 | *Advanced:* shortage, minimum missing energy (with an outlet probe, a shortage of fewer litres still counts from this energy missing) | 50 Wh |
 | *Advanced:* model temperature error, minimum litres (draws of fewer litres are left out of the *Model temperature error* sensor; they are still kept, so the sensor is recalculated when this changes. Some 8 L counts showers only) | 3 L |
+| *Advanced:* solar forecast, deviation for a new plan (with a *Solar production power* sensor: a new plan when the real production stays this far from what the plan counted on; 0 = off) | 30 % |
+| *Advanced:* solar forecast, time of the deviation (how long it must stay beyond it, without a break) | 15 min |
 | *Advanced:* guests, shower litres per extra person (what each extra person adds to the demand of a day while **Guests** is on; see [Guests and atypical days](#guests-and-atypical-days)) | 40 L |
 
 **Settings (number entities)**
@@ -395,7 +406,7 @@ contradict the plan are logged there.
 
 | Entity | Description |
 |--------|-------------|
-| Heating plan | Cost of the plan for the next 36 hours, with its grid heatings and appointment blocks (with `capacity_short_liters`) as attributes, and `solar_priority` (the plan counts on SolarSplit's priority). The slot by slot plan is too big for a state attribute: it is in the diagnostics and the `tankwise.get_plan` service |
+| Heating plan | Cost of the plan for the next 36 hours, with its grid heatings and appointment blocks (with `capacity_short_liters`) as attributes, `solar_priority` (the plan counts on SolarSplit's priority), `solar_forecast_factor` (the correction of the solar forecast the plan counts on, 1 without a production sensor), `expected_surplus` (kWh of surplus expected in each hour with some, already corrected) and, in each grid heating, `expected_surplus_kwh`. The slot by slot plan is too big for a state attribute: it is in the diagnostics and the `tankwise.get_plan` service |
 | Next heating | Start of the next grid heating, with its duration, energy and cost |
 | `<appointment>` predicted temperature | Temperature the plan expects when the block starts |
 | Water heater cost today / this month | Real cost: grid at the purchase price, surplus at its value |
@@ -813,6 +824,75 @@ and the whole surplus would cover it, TankWise counts on the whole surplus
 (no grid bought for sun that will come) and keeps **Plan at risk** on with
 the reason `solar_priority`, so the priority holds; it drops when the plan
 no longer needs it.
+
+### Solar forecast correction and grid allowance
+
+**The forecast follows the real production.** With the *Solar production
+power* input (the power of the panels now), TankWise compares what the
+panels gave in the last hour with what the forecast said for that time and
+multiplies the forecast of **the rest of today** by that ratio, smoothed
+over some ten minutes and kept between 0.5 and 2. A clear day with a
+cautious forecast then stops buying energy the sun is about to give, and a
+covered one stops counting on sun that is not coming. The factor starts at
+1 every day, needs a quarter of an hour of production to move, and goes
+back to 1 when the sensor is lost. Without the sensor nothing is corrected.
+
+The plan is made again every 15 minutes with the factor of that moment.
+Between two plans, a new one is made when the real production stays more
+than 30 % away from what the plan in force counted on for 15 minutes
+without a break (advanced options *Solar forecast: deviation for a new
+plan* and *time of the deviation*; 0 % switches it off), at most once every
+30 minutes for this reason. A production that goes in and out of the
+threshold asks for nothing. The **Heating plan** sensor shows the factor
+the plan counts on (`solar_forecast_factor`), the surplus expected hour by
+hour, already corrected (`expected_surplus`), and the surplus expected
+during each grid heating (`expected_surplus_kwh`).
+
+The house consumption of each hour is still learned against the forecast
+as it comes, as before.
+
+**Grid allowance.** A planned grid heating in manual mode runs the element
+at full power whatever the sun does. With the *Regulator grid target* input
+(the number with the grid power a diverter aims at in automatic, e.g.
+−50 W) and *Use grid allowance during solar hours* on (the default), a
+planned grid heating in a slot with expected surplus runs differently: the
+regulator **stays in automatic** and its grid target is raised to the
+import the plan allows, the heater power less the expected surplus
+(already corrected). With a 1600 W element and 870 W of surplus expected,
+730 W:
+
+| | Manual mode at full power | Grid allowance of 730 W |
+|---|---|---|
+| The sun there was expected (870 W of surplus) | 1600 W to the tank, 730 W imported | The same |
+| More sun (1210 W of surplus) | 1600 W to the tank, 390 W imported | The same |
+| Another load comes on (1900 W) | 1600 W to the tank, 2290 W imported | 40 W to the tank, 730 W imported |
+| A cloud | 1600 W to the tank, more imported | Less to the tank, 730 W imported |
+
+The allowance limits the import **at the cost of giving the tank less
+energy than planned** when there is less sun than expected or another load
+takes it. The next plans see a colder tank and plan again, and the
+[guardian](#guardian) still heats at full power before an appointment that
+is not covered.
+
+- When the heating ends or is cancelled the original target is put back,
+  and the order is repeated every minute until the regulator shows it. The
+  original value is saved at once: after a restart, or when the integration
+  is unloaded in the middle of a heating, it is put back at start-up or on
+  unload. A raised target never outlives its heating.
+- The target follows the plan: it is sent again when a new plan moves the
+  allowance by 50 W or more.
+- **Manual mode at full power, as always**, when: there is no *Regulator
+  grid target* or the option is off; the slot expects less than 100 W of
+  surplus; the heating is a rescue recharge, a boost, the guardian or the
+  degraded rule; the regulator is not available, does not take the value
+  (out of the limits of the number, or not shown 30 seconds after the
+  order; manual mode then for the rest of that heating); and in a
+  **cooperative session with SolarSplit**: the protocol has no message for
+  an import the plan allows, so SolarSplit would take it for a lack of
+  surplus.
+- Away there is no grid heating, so there is nothing to allow.
+- The **Requested power** sensor asks for the allowance, not for the full
+  power, while it lasts.
 
 ### Cooperative mode with SolarSplit
 

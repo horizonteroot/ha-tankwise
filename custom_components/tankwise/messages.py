@@ -109,6 +109,23 @@ MESSAGES: dict[str, dict[str, str]] = {
             "water run at every tap for a couple of minutes before the first "
             "shower."
         ),
+        "allowance": (
+            "Heating until {end} with the regulator in automatic and a grid "
+            "allowance of {watts} W ({surplus} W of surplus expected; plan: "
+            "{kwh} kWh at {price} €/kWh)"
+        ),
+        "allowance_done": (
+            "Grid target of the regulator back to {value} W: the heating with a "
+            "grid allowance is over"
+        ),
+        "allowance_restored": (
+            "Grid target of the regulator back to {value} W: a grid allowance "
+            "was left in force (restart or reload)"
+        ),
+        "allowance_failed": (
+            "The regulator did not take the grid target: this heating goes on "
+            "in manual mode"
+        ),
         "away": "Home empty and no solar heating while away: regulator output off",
         "away_done": (
             "Regulator output on again: the solar heating is no longer held back"
@@ -283,6 +300,23 @@ MESSAGES: dict[str, dict[str, str]] = {
         "notify_return_flush": (
             "El agua ya ha pasado el ciclo antilegionela: deja correr el agua "
             "caliente de cada grifo un par de minutos antes de la primera ducha."
+        ),
+        "allowance": (
+            "Calentando hasta las {end} con el regulador en automático y una "
+            "importación autorizada de {watts} W (excedente previsto: {surplus} W; "
+            "plan: {kwh} kWh a {price} €/kWh)"
+        ),
+        "allowance_done": (
+            "Objetivo de red del regulador de nuevo en {value} W: terminó el "
+            "calentamiento con importación autorizada"
+        ),
+        "allowance_restored": (
+            "Objetivo de red del regulador de nuevo en {value} W: había quedado "
+            "una importación autorizada en vigor (reinicio o recarga)"
+        ),
+        "allowance_failed": (
+            "El regulador no aceptó el objetivo de red: este calentamiento "
+            "sigue en modo manual"
         ),
         "away": (
             "Casa vacía y sin calentar con sol durante la ausencia: salida del "
