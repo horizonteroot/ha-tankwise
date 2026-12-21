@@ -23,11 +23,14 @@ from homeassistant.core import HomeAssistant, State
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_ANTI_LEGIONELLA_AWAY,
+    CONF_ANTI_LEGIONELLA_RETURN,
     CONF_BILLING_DAY,
     CONF_ENERGY_TERM_FACTOR,
     CONF_GRID_EXPORT_SENSOR,
     CONF_GRID_IMPORT_SENSOR,
     CONF_INJECTION_PRICE_SENSOR,
+    CONF_OCCUPANCY_ENTITY,
     CONF_PRICE_SENSOR,
     CONF_RESCUE,
     CONF_RESCUE_MARGIN_LITERS,
@@ -42,6 +45,7 @@ from .const import (
 )
 from .coordination import MESSAGE_SURPLUS_FORECAST
 from .messages import log
+from .model.away import AwayChange, AwayTracker
 from .model.compensation import (
     CompensationEstimate,
     CompensationTracker,
@@ -49,9 +53,17 @@ from .model.compensation import (
     free_surplus_values,
 )
 from .model.ledger import Ledger
-from .model.legionella import LegionellaTracker, choose_time, target_temperature
+from .model.legionella import (
+    AwayPolicy,
+    LegionellaTracker,
+    choose_return_time,
+    choose_time,
+    heating_slots,
+    return_cycle_due,
+    target_temperature,
+)
 from .model.optimizer import Plan, PlanInput, PlanSlot, optimise
-from .model.planning import HORIZON_SLOTS, Mode, build_plan_input
+from .model.planning import HORIZON_SLOTS, Mode, build_plan_input, is_away
 from .model.prices import DayPrices, SlotPrices, parse_hourly_prices, slot_prices
 from .model.solar import (
     SolarModel,
@@ -75,6 +87,17 @@ SOLAR_NEEDED_KWH = 0.1
 PRIORITY_HIGH = "high"
 PRIORITY_LOW = "low"
 PRIORITY_NONE = "none"
+# State of the anti-legionella protection (the Anti-legionella status sensor).
+LEGIONELLA_DISABLED = "disabled"
+LEGIONELLA_WEEKLY = "weekly"
+LEGIONELLA_RETURN_PENDING = "return_pending"
+LEGIONELLA_AWAY_PREFIX = "away_"
+LEGIONELLA_STATES = (
+    LEGIONELLA_DISABLED,
+    LEGIONELLA_WEEKLY,
+    LEGIONELLA_RETURN_PENDING,
+    *(f"{LEGIONELLA_AWAY_PREFIX}{policy.value}" for policy in AwayPolicy),
+)
 
 
 def slot_start(moment: datetime) -> datetime:
@@ -109,6 +132,10 @@ class Planner:
         self.anti_legionella = True
         self.legionella = LegionellaTracker()
         self._legionella_impossible = False
+        # Home away (occupancy off, or the holiday mode): its changes and
+        # the return cycle that follows a long absence.
+        self.away = AwayTracker()
+        self.is_away = False
         # The plan needs the surplus for comfort (SolarSplit priority).
         self.solar_needed = False
         # Surplus SolarSplit reserves for the loads ahead of the water heater
@@ -155,6 +182,11 @@ class Planner:
                 self.legionella = LegionellaTracker.from_dict(legionella)
             except ValueError as err:
                 _LOGGER.warning("Discarding stored anti-legionella state: %s", err)
+        if away := data.get("away"):
+            try:
+                self.away = AwayTracker.from_dict(away)
+            except ValueError as err:
+                _LOGGER.warning("Discarding stored away state: %s", err)
         if solar := data.get("solar"):
             try:
                 self.solar = SolarModel.from_dict(solar, self.ledger.tz)
@@ -171,6 +203,7 @@ class Planner:
             "solar": self.solar.as_dict(),
             "anti_legionella": self.anti_legionella,
             "legionella": self.legionella.as_dict(),
+            "away": self.away.as_dict(),
         }
 
     # ------------------------------------------------------------------
@@ -260,6 +293,7 @@ class Planner:
         if self.legionella.update(now, readings.temperature):
             self.log("anti_legionella_done")
             self.request("legionella")
+        await self._async_update_away(now, readings)
 
         reason = (
             None
@@ -277,6 +311,77 @@ class Planner:
             self.ledger.commit_slot(
                 slot.start, grid_kwh=slot.grid_kwh, cost=slot.cost, rescue=slot.rescue
             )
+
+    # ------------------------------------------------------------------
+    # Home away and the return cycle
+    # ------------------------------------------------------------------
+
+    @property
+    def away_policy(self) -> AwayPolicy:
+        """Return the anti-legionella policy while the home is away."""
+        try:
+            return AwayPolicy(self.coordinator.parameters[CONF_ANTI_LEGIONELLA_AWAY])
+        except ValueError:
+            return AwayPolicy.OFF
+
+    @property
+    def legionella_status(self) -> str:
+        """Return what the anti-legionella protection is doing now."""
+        if not self.anti_legionella:
+            return LEGIONELLA_DISABLED
+        if self.away.return_pending:
+            return LEGIONELLA_RETURN_PENDING
+        if self.is_away:
+            return f"{LEGIONELLA_AWAY_PREFIX}{self.away_policy.value}"
+        return LEGIONELLA_WEEKLY
+
+    async def _async_update_away(self, now: datetime, readings: TankReadings) -> None:
+        """Follow the absences; plan and close the return cycle.
+
+        One logbook entry when the home is left, with the policy in force;
+        nothing is repeated while the absence lasts. When somebody is back
+        and the last cycle is older than a week, the return cycle stays
+        pending until the probe has done it: then the notice goes out, once.
+        """
+        coordinator = self.coordinator
+        self.is_away = is_away(self.mode, readings.occupancy)
+        known = (
+            self.mode is Mode.HOLIDAY
+            or readings.occupancy is not None
+            or not coordinator.config_entry.options.get(CONF_OCCUPANCY_ENTITY)
+        )
+        change = self.away.update(now, away=self.is_away, known=known)
+        if change is AwayChange.LEFT:
+            self.log(
+                f"away_legionella_{self.away_policy.value}"
+                if self.anti_legionella
+                else "away_no_grid"
+            )
+            self.request("away")
+        elif change is AwayChange.RETURNED:
+            last = self.legionella.last_cycle
+            if (
+                self.anti_legionella
+                and coordinator.parameters[CONF_ANTI_LEGIONELLA_RETURN]
+                and return_cycle_due(last, now)
+            ):
+                self.away.start_return(now)
+                if last is None:
+                    self.log("return_cycle_planned_unknown")
+                else:
+                    self.log("return_cycle_planned", days=f"{(now - last).days}")
+            self.request("return")
+        if not self.away.return_pending:
+            return
+        if not (
+            self.anti_legionella and coordinator.parameters[CONF_ANTI_LEGIONELLA_RETURN]
+        ):
+            self.away.cancel_return()  # switched off meanwhile
+            self.request("legionella")
+        elif self.away.finish_return(self.legionella.last_cycle):
+            self.log("return_cycle_done")
+            self.request("legionella")
+            await coordinator.notifier.async_return_flush()
 
     @property
     def free_surplus(self) -> float:
@@ -533,8 +638,13 @@ class Planner:
         ``reserved``: W per hour that loads ahead of the water heater take
         (SolarSplit's Reserved surplus), subtracted from each hour.
         """
-        if self.solar_forecast is None or not self.coordinator.diverts_surplus:
-            # No forecast, or no regulator to send the surplus to the element.
+        if (
+            self.solar_forecast is None
+            or not self.coordinator.diverts_surplus
+            or self.coordinator.solar_blocked
+        ):
+            # No forecast, no regulator to send the surplus to the element,
+            # or the regulator output kept off while the home is away.
             return [0.0] * HORIZON_SLOTS
         forecast = extend_forecast(
             self.solar_forecast, start + timedelta(minutes=15 * HORIZON_SLOTS)
@@ -587,8 +697,20 @@ class Planner:
     def _legionella_target(
         self, start: datetime, tank: TankState, data: PlanInput
     ) -> tuple[int, float] | None:
-        """Return the anti-legionella (slot, temperature) of the plan, if due."""
-        if not self.anti_legionella or not self.legionella.due(start):
+        """Return the anti-legionella (slot, temperature) of the plan, if due.
+
+        With the home away the policy of the option decides: no cycle,
+        only in sunny hours, or as usual (the plan has no grid then). The
+        return cycle goes before everything else: as soon as possible and
+        before the first appointment.
+        """
+        if not self.anti_legionella:
+            return None
+        returning = self.away.return_pending
+        policy = self.away_policy if self.is_away and not returning else None
+        if not returning and (
+            policy is AwayPolicy.OFF or not self.legionella.due(start)
+        ):
             return None
         target = target_temperature(
             tank.cutoff_temperature,
@@ -601,27 +723,58 @@ class Planner:
                     "anti_legionella_impossible",
                     cutoff=f"{tank.cutoff_temperature:.1f}",
                 )
+            self.away.cancel_return()  # it cannot be done either
             return None
         self._legionella_impossible = False
+        # The cycle is followed on the probe; the plan works with the water.
+        target -= tank.probe_offset
+        solar_kwh = data.solar_kwh or [0.0] * data.slots
+        heater_slot_kwh = tank.heater_power_w / 1000 * data.slot_minutes / 60
+        if returning:
+            starts = [block.first for block in data.blocks if block.first >= 0]
+            index = choose_return_time(
+                start,
+                first_appointment=min(starts) if starts else None,
+                needed_slots=heating_slots(
+                    volume_l=data.volume_l,
+                    rise=target - data.initial_temperature,
+                    heater_power_w=tank.heater_power_w,
+                    capacity_factor=data.capacity_factor,
+                    slot_minutes=data.slot_minutes,
+                ),
+                slot_minutes=data.slot_minutes,
+                buy=data.buy,
+                surplus_value=data.surplus_value,
+                solar_kwh=solar_kwh,
+                heater_slot_kwh=heater_slot_kwh,
+            )
+            return (min(index, data.slots - 1), target)
+        deadline = self.legionella.deadline(start)
+        solar_only = policy is AwayPolicy.SOLAR_ONLY
+        if solar_only and deadline <= start + timedelta(hours=1):
+            # Overdue while away: the next sunny hour, whenever it comes.
+            deadline = start + SLOT * data.slots
         moment = choose_time(
             start,
-            self.legionella.deadline(start),
+            deadline,
             slot_minutes=data.slot_minutes,
             buy=data.buy,
             surplus_value=data.surplus_value,
-            solar_kwh=data.solar_kwh or [0.0] * data.slots,
-            heater_slot_kwh=tank.heater_power_w / 1000 * data.slot_minutes / 60,
+            solar_kwh=solar_kwh,
+            heater_slot_kwh=heater_slot_kwh,
+            allow_grid=not solar_only,
         )
         if moment is None:
-            if self.legionella.deadline(start) > start + timedelta(hours=1):
+            if solar_only:
+                # No sunny hour: not done, and never moved to the grid.
+                return None
+            if deadline > start + timedelta(hours=1):
                 # No sun expected and the deadline beyond the horizon: wait,
                 # the sun may still do it.
                 return None
             # Deadline already past: as soon as possible (in an hour).
             moment = start + timedelta(hours=1)
         index = int((moment - start) / SLOT)
-        # The cycle is followed on the probe; the plan works with the water.
-        target -= tank.probe_offset
         return (index, target) if 0 <= index < data.slots else None
 
     def _account_real(

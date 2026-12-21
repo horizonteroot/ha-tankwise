@@ -22,6 +22,7 @@ from .const import (
     DOMAIN,
     NOTICE_GUARDIAN,
     NOTICE_PLAN_AT_RISK,
+    NOTICE_RETURN_FLUSH,
     NOTICE_SHORTAGE,
     NOTICE_UNUSUAL_DEMAND,
 )
@@ -150,6 +151,14 @@ class Notifier:
             return
         await self.async_send(
             NOTICE_UNUSUAL_DEMAND, message(self.hass, "notify_unusual_demand")
+        )
+
+    async def async_return_flush(self) -> None:
+        """The return cycle is done: the taps must run before the first shower."""
+        if not self.enabled(NOTICE_RETURN_FLUSH):
+            return
+        await self.async_send(
+            NOTICE_RETURN_FLUSH, message(self.hass, "notify_return_flush")
         )
 
     async def async_boost_skipped(self, temperature: float, target: float) -> None:

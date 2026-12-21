@@ -21,6 +21,9 @@ must be in manual mode (full power from the grid) or in automatic mode
 * Selling the surplus: when the plan prefers to export the surplus (the
   injection pays more than heating later costs), the regulator output is
   switched off; it is switched on again afterwards and before any heating.
+* Home away without solar heating (an option): the regulator output is
+  switched off for the whole absence and on again when somebody is back,
+  only if TankWise switched it off. A boost still switches it on.
 * Regulator lost: if the regulator becomes unavailable while TankWise had it
   in manual mode (or the element heats outside the plan) and is still
   unavailable after a margin, the heater switch is opened as a last resort.
@@ -104,6 +107,8 @@ class Reason(StrEnum):
     SELL = "sell"
     SELL_DONE = "sell_done"
     HEAT = "heat"
+    AWAY = "away"
+    AWAY_DONE = "away_done"
     GUARDIAN = "guardian"
     GUARDIAN_DONE = "guardian_done"
 
@@ -272,6 +277,9 @@ class ControlInput:
     sell_surplus: bool = False
     # Regulator output switch (None: not configured or unavailable).
     output: bool | None = None
+    # The home is away and the sun must not heat the water meanwhile: the
+    # regulator output stays off until somebody is back.
+    block_surplus: bool = False
     # A maintenance window is open: safeties still act, but a cut is not
     # counted as a sign of a lost regulator.
     maintenance: bool = False
@@ -323,6 +331,8 @@ class Controller:
         # Persistent: TankWise switched the manual mode on / the switch off.
         self.owns_manual = False
         self.owns_output_off = False
+        # The output is off for the absence (not to sell the surplus).
+        self.output_off_away = False
         self.heater_cut = False
         self.cut_context: str | None = None
         self.cut_released: CutHold | None = None
@@ -355,6 +365,7 @@ class Controller:
         return {
             "owns_manual": self.owns_manual,
             "owns_output_off": self.owns_output_off,
+            "output_off_away": self.output_off_away,
             "heater_cut": self.heater_cut,
             "cut_context": self.cut_context,
             "cut_released": self.cut_released.value if self.cut_released else None,
@@ -381,6 +392,9 @@ class Controller:
             # by something else: it is not closed.
             controller._release(CutHold.CONTEXT)
         controller.owns_output_off = bool(data.get("owns_output_off", False))
+        controller.output_off_away = controller.owns_output_off and bool(
+            data.get("output_off_away", False)
+        )
         controller.cuts = [
             datetime.fromisoformat(value) for value in data.get("cuts", [])
         ]
@@ -689,24 +703,39 @@ class Controller:
         heat: bool,
         reason: Reason,
     ) -> None:
-        """Switch the regulator output: off to sell the surplus, on to heat."""
+        """Switch the regulator output: off to sell the surplus, on to heat.
+
+        Also off while the home is away and the sun must not heat the water
+        (``block_surplus``): then only an output that was on is switched
+        off and taken as TankWise's own, so one that was already off stays
+        off when somebody is back.
+        """
         if data.output is None:
             return
         if heat:
             if not data.output:
                 decision.add(Action.OUTPUT_ON, Reason.HEAT)
-            self.owns_output_off = False
+            self.owns_output_off = self.output_off_away = False
+        elif data.block_surplus and data.active:
+            if data.output and not self.owns_output_off:
+                decision.add(Action.OUTPUT_OFF, Reason.AWAY)
+                self.owns_output_off = self.output_off_away = True
         elif sell and data.active:
             if data.output and not self.owns_output_off:
                 decision.add(Action.OUTPUT_OFF, Reason.SELL)
             self.owns_output_off = True
+            self.output_off_away = False
         elif self.owns_output_off:
             if not data.output:
                 decision.add(
                     Action.OUTPUT_ON,
-                    Reason.SELL_DONE if reason is Reason.SELL else reason,
+                    Reason.AWAY_DONE
+                    if self.output_off_away
+                    else Reason.SELL_DONE
+                    if reason is Reason.SELL
+                    else reason,
                 )
-            self.owns_output_off = False
+            self.owns_output_off = self.output_off_away = False
 
     def _send(
         self, decision: Decision, action: Action, reason: Reason, now: datetime

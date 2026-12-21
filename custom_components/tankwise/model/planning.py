@@ -6,6 +6,7 @@ Modes:
 
 * ``auto``: P90 demand; ``eco``: P50; ``comfort``: P90 plus 20 %;
 * ``holiday``: no demand, no grid heating (solar surplus only);
+* home not occupied (the occupancy entity is off), in any mode: as ``holiday``;
 * ``shadow``: like ``auto``, the plan is published but nothing is controlled;
 * ``off``: no plan.
 
@@ -41,6 +42,18 @@ class Mode(StrEnum):
     HOLIDAY = "holiday"
     SHADOW = "shadow"
     OFF = "off"
+
+
+def is_away(mode: Mode, occupied: bool | None) -> bool:
+    """Return True while nobody uses the hot water: the home is away.
+
+    The occupancy entity is off, or the mode is ``holiday``. Both behave
+    alike everywhere: no demand, no appointments, no reserve and no grid
+    heating. ``occupied`` None (no occupancy entity, or its state is not
+    known) is an occupied home. This is the one definition of "away": the
+    plan, the controller and the coordinator all ask it here.
+    """
+    return occupied is False or mode is Mode.HOLIDAY
 
 
 def _quantile(mode: Mode) -> float:
@@ -153,8 +166,7 @@ def build_plan_input(
     if mode is Mode.OFF:
         return None
     slots = len(prices.buy)
-    holiday = mode is Mode.HOLIDAY
-    away = occupied is False or holiday
+    away = is_away(mode, occupied)
     quantile, factor = _quantile(mode), _factor(mode)
     if away:
         demand = [0.0] * slots
@@ -199,7 +211,9 @@ def build_plan_input(
         if away
         else energy_from_liters(reserve_liters, shower_temperature, mains_temperature),
         terminal_price=prices.terminal_value(),
-        allow_grid=not holiday,
+        # Away: the grid heats nothing. The cycle of the return is planned
+        # once somebody is back, so it never needs the grid while away.
+        allow_grid=not away,
         rescue=rescue,
         stratified=stratified,
         comfort_min_temperature=comfort_min_temperature,

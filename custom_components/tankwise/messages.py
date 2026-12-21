@@ -79,6 +79,40 @@ MESSAGES: dict[str, dict[str, str]] = {
             "The anti-legionella cycle cannot be planned: the thermostat cuts off "
             "at {cutoff} °C, below 60 °C"
         ),
+        "away_no_grid": "Home empty: no grid heating until somebody is back",
+        "away_legionella_off": (
+            "Home empty: no grid heating and no anti-legionella cycles until "
+            "somebody is back (a cycle the sun does still counts)"
+        ),
+        "away_legionella_solar_only": (
+            "Home empty: no grid heating; anti-legionella cycles only in hours "
+            "with enough sun"
+        ),
+        "away_legionella_normal": (
+            "Home empty: no grid heating; the weekly anti-legionella cycle "
+            "goes on with the sun only"
+        ),
+        "return_cycle_planned": (
+            "Somebody is back after {days} days without an anti-legionella "
+            "cycle: a return cycle is planned before the hot water is used"
+        ),
+        "return_cycle_planned_unknown": (
+            "Somebody is back and no anti-legionella cycle is known: a return "
+            "cycle is planned before the hot water is used"
+        ),
+        "return_cycle_done": (
+            "Return cycle done: let the hot water run at every tap before the "
+            "first shower"
+        ),
+        "notify_return_flush": (
+            "The water has been through the anti-legionella cycle: let the hot "
+            "water run at every tap for a couple of minutes before the first "
+            "shower."
+        ),
+        "away": "Home empty and no solar heating while away: regulator output off",
+        "away_done": (
+            "Regulator output on again: the solar heating is no longer held back"
+        ),
         "sell": (
             "Selling the solar surplus ({price} €/kWh pays more than heating "
             "later): regulator output off"
@@ -218,6 +252,45 @@ MESSAGES: dict[str, dict[str, str]] = {
         "anti_legionella_impossible": (
             "No se puede planificar el ciclo antilegionela: el termostato corta a "
             "{cutoff} °C, por debajo de 60 °C"
+        ),
+        "away_no_grid": (
+            "Casa vacía: sin calentar desde la red hasta que vuelva alguien"
+        ),
+        "away_legionella_off": (
+            "Casa vacía: sin calentar desde la red y sin ciclos antilegionela "
+            "hasta que vuelva alguien (un ciclo que haga el sol sigue contando)"
+        ),
+        "away_legionella_solar_only": (
+            "Casa vacía: sin calentar desde la red; ciclos antilegionela solo "
+            "en horas con sol suficiente"
+        ),
+        "away_legionella_normal": (
+            "Casa vacía: sin calentar desde la red; el ciclo antilegionela "
+            "semanal sigue solo con el sol"
+        ),
+        "return_cycle_planned": (
+            "Ha vuelto alguien tras {days} días sin ciclo antilegionela: se "
+            "planifica un ciclo de vuelta antes de usar el agua caliente"
+        ),
+        "return_cycle_planned_unknown": (
+            "Ha vuelto alguien y no consta ningún ciclo antilegionela: se "
+            "planifica un ciclo de vuelta antes de usar el agua caliente"
+        ),
+        "return_cycle_done": (
+            "Ciclo de vuelta hecho: deja correr el agua caliente de cada grifo "
+            "antes de la primera ducha"
+        ),
+        "notify_return_flush": (
+            "El agua ya ha pasado el ciclo antilegionela: deja correr el agua "
+            "caliente de cada grifo un par de minutos antes de la primera ducha."
+        ),
+        "away": (
+            "Casa vacía y sin calentar con sol durante la ausencia: salida del "
+            "regulador apagada"
+        ),
+        "away_done": (
+            "Salida del regulador encendida de nuevo: ya no se retiene el "
+            "calentamiento con sol"
         ),
         "sell": (
             "Vendiendo el excedente solar ({price} €/kWh paga más que calentar "

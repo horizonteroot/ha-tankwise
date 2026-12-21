@@ -71,6 +71,8 @@ from .const import (
     CONF_ACTUATOR_TYPE,
     CONF_AMBIENT_SENSOR,
     CONF_AMBIENT_TEMPERATURE,
+    CONF_ANTI_LEGIONELLA_AWAY,
+    CONF_ANTI_LEGIONELLA_RETURN,
     CONF_APPOINTMENTS,
     CONF_BILLING_DAY,
     CONF_BOOST_AS_SHORTAGE,
@@ -126,6 +128,7 @@ from .const import (
     CONF_SHORTAGE_MIN_LITERS,
     CONF_SHORTAGE_MIN_WH,
     CONF_SOLAR_FORECAST_ENTRIES,
+    CONF_SOLAR_HEATING_AWAY,
     CONF_TEMPERATURE_SENSOR,
     CONF_USABLE_FACTOR_DEFAULT,
     CONF_USEFUL_TEMPERATURE_MARGIN,
@@ -142,6 +145,7 @@ from .const import (
     DEFAULT_PARAMETERS,
     DOMAIN,
     INTEGER_PARAMETERS,
+    LEGIONELLA_AWAY_POLICIES,
     NOTICES,
     OPTIONAL_INPUT_KEYS,
     PROBE_POSITIONS,
@@ -395,6 +399,16 @@ PARAMETERS_SCHEMA = vol.Schema(
         vol.Optional(CONF_SAFETY_AUTOMATIONS): EntitySelector(
             EntitySelectorConfig(domain="automation", multiple=True)
         ),
+        # Home away: the occupancy entity is off, or the mode is holiday.
+        vol.Required(CONF_ANTI_LEGIONELLA_AWAY): SelectSelector(
+            SelectSelectorConfig(
+                options=list(LEGIONELLA_AWAY_POLICIES),
+                translation_key=CONF_ANTI_LEGIONELLA_AWAY,
+                mode=SelectSelectorMode.LIST,
+            )
+        ),
+        vol.Required(CONF_ANTI_LEGIONELLA_RETURN): BooleanSelector(),
+        vol.Required(CONF_SOLAR_HEATING_AWAY): BooleanSelector(),
         vol.Required(CONF_GUARDIAN_MINUTES): _number_selector(
             0, 180, 5, UnitOfTime.MINUTES
         ),

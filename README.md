@@ -70,7 +70,8 @@ and no entity ID is fixed in the code.
   Recommended; without it the power is integrated.
 - Regulator output (%), e.g. the FreeDS PWM output.
 - Entity that tells whether the regulator is master of the water heater.
-- Home occupied.
+- Home occupied: while it is off the home is away (see
+  [Home away](#home-away)).
 - Grid injection price, grid import and export energy, current export power.
 - Solar production forecast: one or more Forecast.Solar, Solcast or
   Open-Meteo Solar Forecast entries (summed).
@@ -174,8 +175,11 @@ water region; everything TankWise learns by itself is folded under
 | Water heater plug or relay (only with an on/off plug or relay) | None |
 | Cooperative mode with SolarSplit (see [Cooperative mode](#cooperative-mode-with-solarsplit)) | Off |
 | Safety automations (see [Conflicting automations](#conflicting-automations)) | None |
+| Anti-legionella with the home empty: *Off* (no cycles while away), *Sun only* or *As usual* (see [Home away](#home-away)) | Off |
+| Anti-legionella cycle on return (a cycle before the water is used when somebody is back after more than 7 days without one) | On |
+| Heat with the sun with the home empty (off: the regulator output is switched off for the absence; it needs the *Regulator output switch*) | On |
 | Guardian: check before each appointment (see [Guardian](#guardian)); 0 = off | 45 min |
-| Notifications: which notices are sent (plan at risk, guardian activated, confirmed hot water shortage; see [Notifications](#notifications)) | None |
+| Notifications: which notices are sent (plan at risk, guardian activated, confirmed hot water shortage, unusual demand, return cycle done; see [Notifications](#notifications)) | None |
 | Notification targets: notify entities or notify actions; empty = a persistent notification | None |
 | Plan at risk: notify after (the plan must stay at risk this long) | 10 min |
 | *Advanced:* heating power (initial value, then learned) | 1500 W |
@@ -313,6 +317,7 @@ are translated.
 | Plan at risk (binary) | On when hot water cannot be guaranteed: an appointment needs more than a full tank gives, the usual demand is not covered, or the regulator or the probe is unavailable before an appointment; also while the plan counts on SolarSplit's priority (`solar_priority`, see [Coordination with other loads](#solar-surplus-and-anti-legionella)). `reasons` attribute |
 | Modelled temperature | Equivalent (mixed) tank temperature tracked by the model: the stored energy as a temperature. Its attributes give the **temperature profile in layers** the model counts the useful litres on (not recorded): `layers` (from the bottom up, each with `volume_l` and `temperature`; one layer per 10 L of the tank, so 5 for 50 L and 15 for 150 L), `tank_volume_l`, `uniform` (true for a mixed tank: every layer at the mean), `comfort_temperature`, `liters_above_comfort`, `comfort_boundary_height` (height of the comfort boundary from the bottom, 0 to 1: 0 when everything is above it, 1 when everything is below), `outlet_temperature` and `inlet_temperature`. The energy of the layers is the stored energy. With the probe in the sheath and a hot water meter the tank is kept in [two layers](#how-the-tank-model-works): `thermocline_liters` (litres of cold water below the hot layer), `hot_layer_temperature`, `lower_layer_temperature` (the water below the thermocline, which a heating warms first; the same as the hot layer when the tank is one layer) and `reconcile_source` (what last set the hot layer: `outlet`, `sheath`, or `none` when it is the model alone); they are empty otherwise |
 | Target temperature | What the tank is being heated to, or will be next. Attributes: `source` (`boost`: the boost target; `plan`: the temperature the plan reaches with the heating in progress or its next grid heating; `anti_legionella`: the target of the cycle when that heating is the cycle's; `idle`: nothing scheduled from the grid, so the surplus the plan expects next, or the thermostat cut-off when none is expected), `start` (expected start, empty once started), `end`, `heating` (the element draws power now), `origin` (`grid`, `solar`, `rescue` or `boost`), `energy_kwh`, `minimum` and `maximum` (the safety maximum) |
+| Anti-legionella status | What the anti-legionella protection is doing: `weekly` (the weekly cycle), `away_off`, `away_solar_only` or `away_normal` (the home is away, with the policy of the option), `return_pending` (the return cycle is planned and not done yet) or `disabled` (the switch is off). Attributes: `away`, `away_since`, `away_policy`, `return_cycle_pending`, `return_cycle_since` and `solar_heating_blocked` (see [Home away](#home-away)) |
 | Actuator | What switches the element and what it is doing: `automatic` or `manual` (regulator), `on` or `off` (plug), `none`. Attributes: `type` (`regulator`, `switch`, `none`), `mode`, `regulator_mode` (the regulator's own mode entity), `percent` (regulator output, 0 to 100; a sensor in W is compared with the learned power), `on`, `heating`, `power_w`, `entity_id` (the entity TankWise switches) and `pending_mode` (the state TankWise has just ordered and the actuator has not confirmed yet, for a few seconds at most; empty otherwise). It follows the entities of the actuator as they change, without waiting for the next sample |
 | Estimated outlet temperature | Temperature of the hot layer at the outlet. With the probe at the top, what it sees: the modelled temperature plus the expected stratification. With the probe in the thermostat's sheath, the temperature of the last full charge less the losses (draws do not lower it while hot water remains) |
 | Model status | `calibrated`, `learning` or `uncertain`; attributes `reason`, `missing` (what is needed to calibrate), the `samples` of each learned parameter, the rest windows not used for the heat losses by reason (`loss_rejections`, `last_loss_rejection`), the intervals between cut-offs not used for the energy balance (`loss_balance_rejections`), and the time constant of the mixing of the hot layer at rest (`mixing_tau_hours`, 6 h until learned) |
@@ -380,7 +385,7 @@ forecast of its block by what was missing, not only by a fixed uplift.
 | Auto | Usual demand of a strong day (P90) |
 | Eco | Usual demand of a normal day (P50): cheaper, more risk |
 | Comfort | P90 plus 20 % |
-| Holiday | No grid heating, solar surplus only |
+| Holiday | No grid heating, solar surplus only: the home is away (see [Home away](#home-away)) |
 | Shadow (default) | Publishes the plan without acting |
 | Off | No plan, no action |
 
@@ -439,6 +444,7 @@ texts are in English or Spanish, after the language of Home Assistant.
 | Guardian activated | The guardian starts heating for an appointment |
 | Confirmed hot water shortage | A draw ends with a shortage that passed the filters below (litres missing and lowest temperature, when measured) |
 | Unusual demand | Before 20:00, today's draws are more than 20 % over the P90 of the usual day, with Guests off and the day not marked: "More hot water than usual is being used today. Are there guests? Switch Guests on or mark the day as atypical." Once a day |
+| Return cycle done | The anti-legionella cycle planned when somebody came back is done: "The water has been through the anti-legionella cycle: let the hot water run at every tap for a couple of minutes before the first shower." Once per return (see [Home away](#home-away)) |
 
 ## Control and safeties
 
@@ -871,7 +877,60 @@ whose surplus is worth least exported). Only when no sun is expected before
 the deadline is it heated from the grid, at the cheapest hour, and not while
 the deadline is still beyond the 36-hour horizon (the sun may yet come).
 When the tank reaches 60 °C for an hour by itself (e.g. on sunny days),
-nothing extra is heated.
+nothing extra is heated. With the home away the weekly cycle follows the
+option *Anti-legionella with the home empty*: see [Home away](#home-away).
+
+### Home away
+
+The home is **away** while the *Home occupied* entity is off, or while the
+mode is **Holiday**. Both behave alike. An occupancy entity that is unknown
+or unavailable is an occupied home.
+
+- **No grid.** While away the plan has no demand, no appointments, no
+  reserve, and it buys nothing from the grid: not for the tank, not for the
+  anti-legionella cycle. Keeping at 60 °C a water nobody will use is money
+  and wear for nothing. A boost still heats, and so do the safeties.
+- **Anti-legionella with the home empty** (Options → Parameters):
+
+  | Value | While away |
+  |-------|------------|
+  | Off (default) | No cycle is planned. The tracker keeps watching the probe: if the sun takes the tank to 60 °C or more for an hour, it counts as a cycle |
+  | Sun only | The cycle is planned only at the end of an hour with enough expected surplus (70 % of the heater power in each of its slots), before the deadline or, once the deadline is past, in the next such hour. Without sun it is not done and it never moves to the grid |
+  | As usual | The weekly cycle is planned as with the home occupied, but only the sun can do it: the plan has no grid while away |
+
+  One logbook entry says which policy applies when the home is left; nothing
+  is repeated while the absence lasts.
+- **Return cycle** (*Anti-legionella cycle on return*, on by default). What
+  protects is a cycle right before the water is used again. When the home
+  is occupied again (or the Holiday mode ends) and the last cycle is more
+  than 7 days old, the next plan takes the tank to the cycle's target
+  (61.5 °C, limited below the thermostat cut-off) with the grid allowed: as
+  soon as possible and so that the hour at 60 °C or more is over before the
+  first appointment, in the cheapest or sunniest hours of that margin
+  (within 6 hours when no appointment is in sight). With no time before the
+  first appointment it is done as soon as possible; the appointment is
+  kept. Until the probe has done the hour, the **Anti-legionella status**
+  sensor says `return_pending`; then the logbook says so and the notice
+  *Return cycle done* (choose it in [Notifications](#notifications)) asks
+  to let the hot water run at every tap for a couple of minutes before the
+  first shower. If the home is left again first, the cycle is dropped and
+  the next return decides.
+
+  **Switch the occupancy entity on before you arrive** (some hours ahead,
+  from the phone or with an automation on the way home) to find the water
+  already treated.
+- **Heat with the sun with the home empty** (on by default: it is free).
+  Off, TankWise switches the *Regulator output switch* off for the whole
+  absence, in the modes that act, and on again on return; only an output
+  that was on is switched, so one that was already off stays off. The plan
+  then counts on no surplus, so *Sun only* plans nothing. Without that
+  switch the option does nothing. It does nothing either in a cooperative
+  session with SolarSplit: the protocol has no message to say that the
+  water heater wants no energy, and SolarSplit would keep the surplus
+  reserved for an output that is off. A boost always switches the output
+  on and heats.
+
+Days away are still not learned from, as before.
 
 ## Services
 

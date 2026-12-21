@@ -141,6 +141,9 @@
           "boost_as_shortage": "Contar el Boost como falta de agua",
           "cooperative_mode": "Modo cooperativo con SolarSplit",
           "safety_automations": "Automatizaciones de seguridad",
+          "anti_legionella_away": "Antilegionela con la casa vacía",
+          "anti_legionella_return": "Ciclo antilegionela al volver",
+          "solar_heating_away": "Calentar con sol con la casa vacía",
           "guardian_minutes": "Guardián: comprobación antes de cada cita",
           "notify_events": "Avisos",
           "notify_targets": "Destinos de los avisos",
@@ -153,6 +156,9 @@
           "boost_as_shortage": "Desactivado por defecto: un Boost puede tener cualquier motivo y no cambia el perfil de uso. Activado, la previsión alrededor de la hora de cada Boost sube como tras una falta de agua.",
           "cooperative_mode": "Desactivado por defecto. Cuando SolarSplit gestiona el mismo termo, las dos integraciones intercambian un saludo y un latido por el bus de Home Assistant (ver docs/coordination-protocol.md). En esta versión solo comprueban que la otra está y está sana: no cambia ninguna decisión.",
           "safety_automations": "Automatizaciones de seguridad que solo apagan el termo o el modo manual (por ejemplo, un corte si el triac se queda conduciendo). TankWise no las considera un conflicto. No pongas aquí automatizaciones que enciendan el termo.",
+          "anti_legionella_away": "Qué hace el ciclo antilegionela semanal mientras la casa está vacía (la entidad de ocupación está apagada, o el modo es Vacaciones). Con la casa vacía TankWise nunca calienta desde la red. Desactivado (por defecto): no se planifica ningún ciclo; si el sol lleva el termo a 60 °C o más durante una hora, cuenta igualmente. Solo con sol: el ciclo se planifica solo en horas con excedente previsto suficiente; si no hay sol antes del plazo, no se hace. Como siempre: el ciclo semanal se planifica como con la casa ocupada, pero solo lo puede hacer el sol.",
+          "anti_legionella_return": "Activado por defecto. Cuando la casa vuelve a estar ocupada (o se sale del modo Vacaciones) y el último ciclo tiene más de 7 días, el siguiente plan lleva el termo a 60 °C o más durante una hora, desde la red si hace falta, en cuanto se pueda y antes de la primera cita, en las horas más baratas o con más sol de ese margen. El sensor Estado del antilegionela lo muestra como pendiente, y el aviso «Ciclo de vuelta hecho» dice cuándo dejar correr los grifos. Enciende la entidad de ocupación antes de llegar para encontrar el agua ya tratada.",
+          "solar_heating_away": "Activado por defecto: el excedente solar sigue calentando el agua de la casa vacía (es gratis). Desactivado: TankWise apaga la salida del regulador durante toda la ausencia y la vuelve a encender al volver, solo si estaba encendida. Necesita el «Interruptor de la salida del regulador» de las entradas opcionales: sin él esta opción no tiene efecto. Tampoco tiene efecto en una sesión cooperativa con SolarSplit. Un Boost siempre calienta.",
           "guardian_minutes": "Estos minutos antes de cada cita el guardián comprueba, con lo que el modelo mide en ese momento, que los litros útiles cubren la cita, la reserva y el margen por faltas. Si no, calienta de red hasta cubrirlos, hasta que el termo esté lleno o hasta que empiece la cita. Con 0 se desactiva; también con el interruptor Guardián.",
           "notify_events": "Qué avisos se envían. Ninguno por defecto.",
           "notify_targets": "Entidades notify o acciones notify (por ejemplo notify.mobile_app_telefono) que reciben los avisos. Vacío: notificación persistente de Home Assistant.",
@@ -385,7 +391,15 @@
         "plan_at_risk": "Plan en riesgo",
         "guardian": "Guardián activado",
         "shortage": "Falta de agua caliente confirmada",
-        "unusual_demand": "Demanda inusual (¿visitas?)"
+        "unusual_demand": "Demanda inusual (¿visitas?)",
+        "return_flush": "Ciclo de vuelta hecho: deja correr los grifos"
+      }
+    },
+    "anti_legionella_away": {
+      "options": {
+        "off": "Desactivado: sin ciclos durante la ausencia",
+        "solar_only": "Solo con sol",
+        "normal": "Como siempre (solo con sol, sin red)"
       }
     }
   },
@@ -1191,6 +1205,12 @@
           "enabled": {
             "name": "Activado"
           },
+          "status": {
+            "name": "Estado"
+          },
+          "return_cycle_pending": {
+            "name": "Ciclo de vuelta pendiente"
+          },
           "deadline": {
             "name": "Fecha límite"
           },
@@ -1211,6 +1231,37 @@
           },
           "current_period": {
             "name": "Periodo en curso"
+          }
+        }
+      },
+      "anti_legionella_status": {
+        "name": "Estado del antilegionela",
+        "state": {
+          "disabled": "Desactivado",
+          "weekly": "Ciclo semanal",
+          "return_pending": "Ciclo de vuelta pendiente",
+          "away_off": "Casa vacía: sin ciclos",
+          "away_solar_only": "Casa vacía: solo con sol",
+          "away_normal": "Casa vacía: ciclo semanal con sol"
+        },
+        "state_attributes": {
+          "away": {
+            "name": "Casa vacía"
+          },
+          "away_since": {
+            "name": "Casa vacía desde"
+          },
+          "away_policy": {
+            "name": "Política durante la ausencia"
+          },
+          "return_cycle_pending": {
+            "name": "Ciclo de vuelta pendiente"
+          },
+          "return_cycle_since": {
+            "name": "Ciclo de vuelta pendiente desde"
+          },
+          "solar_heating_blocked": {
+            "name": "Calentamiento con sol retenido"
           }
         }
       },

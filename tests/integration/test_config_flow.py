@@ -362,6 +362,9 @@ async def test_options_parameters_with_advanced_section(
         "boost_as_shortage",
         "cooperative_mode",
         "safety_automations",
+        "anti_legionella_away",
+        "anti_legionella_return",
+        "solar_heating_away",
         "guardian_minutes",
         "notify_events",
         "notify_targets",
@@ -379,8 +382,11 @@ async def test_options_parameters_with_advanced_section(
             "boost_as_shortage": True,
             "cooperative_mode": True,
             "safety_automations": ["automation.stuck_triac_cut"],
+            "anti_legionella_away": "solar_only",
+            "anti_legionella_return": False,
+            "solar_heating_away": False,
             "guardian_minutes": 30.0,
-            "notify_events": ["guardian", "shortage"],
+            "notify_events": ["guardian", "shortage", "return_flush"],
             "notify_targets": ["notify.mobile_app_phone"],
             "notify_risk_debounce": 15.0,
             "advanced": {
@@ -409,8 +415,11 @@ async def test_options_parameters_with_advanced_section(
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert mock_entry.options == {
+        "anti_legionella_away": "solar_only",
+        "anti_legionella_return": False,
+        "solar_heating_away": False,
         "guardian_minutes": 30,
-        "notify_events": ["guardian", "shortage"],
+        "notify_events": ["guardian", "shortage", "return_flush"],
         "notify_targets": ["notify.mobile_app_phone"],
         "notify_risk_debounce": 15,
         "outlet_purge_liters": 1.2,

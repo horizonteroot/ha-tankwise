@@ -97,6 +97,7 @@ from .const import (
     CONF_RESCUE,
     CONF_SHORTAGE_MIN_LITERS,
     CONF_SHORTAGE_MIN_WH,
+    CONF_SOLAR_HEATING_AWAY,
     CONF_TEMPERATURE_SENSOR,
     CONF_USABLE_FACTOR_DEFAULT,
     CONF_USEFUL_TEMPERATURE_MARGIN,
@@ -144,6 +145,7 @@ from .coordination import (
     MESSAGE_HEATER_NEED,
     MESSAGE_SOLAR_VALUE,
     MESSAGE_URGENCY,
+    STATE_COOPERATIVE,
     Coordination,
 )
 from .inputs import (
@@ -183,7 +185,7 @@ from .model.guests import (
 from .model.ledger import Totals
 from .model.maintenance import MaintenanceStatus, MaintenanceTracker
 from .model.optimizer import Plan
-from .model.planning import Mode
+from .model.planning import Mode, is_away
 from .model.reclose import RecloseLearner
 from .model.replay import (
     ROLE_AMBIENT,
@@ -316,6 +318,8 @@ class TankWiseData:
     power_request: tuple[float, str] = (0.0, "none")
     # Last anti-legionella cycle really done (60 °C or more for an hour).
     legionella_last: datetime | None = None
+    # What the anti-legionella protection is doing (weekly, away, return).
+    legionella_status: str | None = None
     # Compensation and energy term of the billing period (None: no grid meters
     # or no injection price).
     compensation: CompensationEstimate | None = None
@@ -1169,6 +1173,24 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         return switch
 
     @property
+    def solar_blocked(self) -> bool:
+        """Return True while the sun must not heat the water: away, by option.
+
+        The home is away, *Solar heating while away* is off and there is a
+        regulator output switch to keep off. Not in a cooperative session
+        with SolarSplit: the protocol has no message to say the water heater
+        wants no energy, and SolarSplit would keep the surplus reserved for
+        an output that is off.
+        """
+        return (
+            self.planner.is_away
+            and not self.parameters[CONF_SOLAR_HEATING_AWAY]
+            and bool(self.config_entry.options.get(CONF_REGULATOR_OUTPUT_SWITCH))
+            and self.diverts_surplus
+            and self.coordination.state != STATE_COOPERATIVE
+        )
+
+    @property
     def diverts_surplus(self) -> bool:
         """Return True if the surplus reaches the element by itself."""
         return self.actuator_type == ACTUATOR_REGULATOR
@@ -1902,6 +1924,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             risk_reasons=risk_reasons,
             power_request=power_request,
             legionella_last=self.planner.legionella.last_cycle,
+            legionella_status=self.planner.legionella_status,
             maintenance=maintenance,
             compensation=self.planner.compensation_estimate,
             temperature_error=self.temperature_error.summary(
@@ -2054,7 +2077,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             for appointment in self.appointments
         }
         at_risk: list[str] = []
-        if occupancy is False or self.planner.mode is Mode.HOLIDAY:
+        if is_away(self.planner.mode, occupancy):
             return requirements, at_risk  # appointments are suspended
         plan = self.planner.plan
         if plan is not None:

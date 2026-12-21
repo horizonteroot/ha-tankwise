@@ -107,7 +107,7 @@ from .model.control import (
 )
 from .model.demand import ShortageMark
 from .model.guardian import EVENT_STARTED, Guarded, Guardian, Intervention
-from .model.planning import Mode
+from .model.planning import Mode, is_away
 
 if TYPE_CHECKING:
     from .coordinator import TankReadings, TankWiseCoordinator
@@ -547,6 +547,7 @@ class TankWiseController:
                 guardian=guardian,
                 sell_surplus=self._sell_surplus(now, tank),
                 output=readings.regulator_output,
+                block_surplus=coordinator.solar_blocked,
                 maintenance=maintenance,
                 heater_switch_context=switch_state.context.id
                 if switch_state is not None
@@ -590,10 +591,8 @@ class TankWiseController:
         they are covered, the tank is full or the appointment starts.
         """
         coordinator = self.coordinator
-        suspended = readings.occupancy is False or coordinator.planner.mode in (
-            Mode.HOLIDAY,
-            Mode.OFF,
-        )
+        mode = coordinator.planner.mode
+        suspended = is_away(mode, readings.occupancy) or mode is Mode.OFF
         local = dt_util.as_local(now)
         guarded = [
             Guarded(
@@ -784,7 +783,7 @@ class TankWiseController:
         workdays: dict,
     ) -> tuple[list[Due], bool]:
         """Return the next appointments and whether there are none at all."""
-        if readings.occupancy is False or self.coordinator.planner.mode is Mode.HOLIDAY:
+        if is_away(self.coordinator.planner.mode, readings.occupancy):
             return [], False  # appointments suspended, no fixed windows either
         local = dt_util.as_local(now)
         enabled = [

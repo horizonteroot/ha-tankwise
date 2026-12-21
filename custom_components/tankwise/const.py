@@ -209,12 +209,32 @@ NOTICE_PLAN_AT_RISK: Final = "plan_at_risk"
 NOTICE_GUARDIAN: Final = "guardian"
 NOTICE_SHORTAGE: Final = "shortage"
 NOTICE_UNUSUAL_DEMAND: Final = "unusual_demand"
+# The return cycle is done: let the hot taps run before the first shower.
+NOTICE_RETURN_FLUSH: Final = "return_flush"
 NOTICES: Final = (
     NOTICE_PLAN_AT_RISK,
     NOTICE_GUARDIAN,
     NOTICE_SHORTAGE,
     NOTICE_UNUSUAL_DEMAND,
+    NOTICE_RETURN_FLUSH,
 )
+# Home away (0.28): the occupancy entity is off, or the mode is holiday.
+# Anti-legionella cycles while away: off, solar_only or normal.
+CONF_ANTI_LEGIONELLA_AWAY: Final = "anti_legionella_away"
+LEGIONELLA_AWAY_OFF: Final = "off"
+LEGIONELLA_AWAY_SOLAR_ONLY: Final = "solar_only"
+LEGIONELLA_AWAY_NORMAL: Final = "normal"
+LEGIONELLA_AWAY_POLICIES: Final = (
+    LEGIONELLA_AWAY_OFF,
+    LEGIONELLA_AWAY_SOLAR_ONLY,
+    LEGIONELLA_AWAY_NORMAL,
+)
+# An anti-legionella cycle when somebody is back after more than a week
+# without one, before the water is used.
+CONF_ANTI_LEGIONELLA_RETURN: Final = "anti_legionella_return"
+# The solar surplus heats the water while away. Off: the regulator output
+# is switched off for the absence (it needs the regulator output switch).
+CONF_SOLAR_HEATING_AWAY: Final = "solar_heating_away"
 # Immersion outlet probe (0.23): litres of water standing in the pipe that
 # leave before the tank's (0: found in each draw from the readings).
 CONF_OUTLET_PURGE_LITERS: Final = "outlet_purge_liters"
@@ -284,6 +304,9 @@ DEFAULT_SHORTAGE_MIN_LITERS: Final = 3.0  # L
 DEFAULT_SHORTAGE_MIN_WH: Final = 50  # Wh
 DEFAULT_MODEL_ERROR_MIN_LITERS: Final = 3.0  # L
 DEFAULT_GUESTS_LITERS_PER_PERSON: Final = 40.0  # L at the shower temperature
+DEFAULT_ANTI_LEGIONELLA_AWAY: Final = LEGIONELLA_AWAY_OFF
+DEFAULT_ANTI_LEGIONELLA_RETURN: Final = True
+DEFAULT_SOLAR_HEATING_AWAY: Final = True
 
 DEFAULT_PARAMETERS: Final = {
     CONF_VOLUME: DEFAULT_VOLUME,
@@ -317,6 +340,9 @@ DEFAULT_PARAMETERS: Final = {
     CONF_SHORTAGE_MIN_WH: DEFAULT_SHORTAGE_MIN_WH,
     CONF_MODEL_ERROR_MIN_LITERS: DEFAULT_MODEL_ERROR_MIN_LITERS,
     CONF_GUESTS_LITERS_PER_PERSON: DEFAULT_GUESTS_LITERS_PER_PERSON,
+    CONF_ANTI_LEGIONELLA_AWAY: DEFAULT_ANTI_LEGIONELLA_AWAY,
+    CONF_ANTI_LEGIONELLA_RETURN: DEFAULT_ANTI_LEGIONELLA_RETURN,
+    CONF_SOLAR_HEATING_AWAY: DEFAULT_SOLAR_HEATING_AWAY,
 }
 INTEGER_PARAMETERS: Final = (
     CONF_VOLUME,

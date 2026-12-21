@@ -7,6 +7,68 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-21
+
+The home away. With the occupancy entity off (a holiday, a weekend out),
+TankWise could still buy grid energy for the weekly anti-legionella cycle:
+money and wear to keep at 60 °C a water nobody was going to use. What
+protects is a cycle right before the water is used again.
+
+### Added
+
+- **Anti-legionella with the home empty** (Options → Parameters, *Off* by
+  default): what the weekly cycle does while the home is away. *Off*: no
+  cycle is planned, and one the sun does still counts. *Sun only*: planned
+  only in hours with enough expected surplus, never moved to the grid. *As
+  usual*: planned as with the home occupied, with the sun alone.
+- **Return cycle** (*Anti-legionella cycle on return*, on by default). When
+  the home is occupied again, or the Holiday mode ends, and the last cycle
+  is more than 7 days old, the next plan does a cycle with the grid
+  allowed: as soon as possible and over before the first appointment, in
+  the cheapest or sunniest hours of that margin; as soon as possible when
+  there is no time, without cancelling the appointment. The occupancy
+  entity can be switched on before arriving to find the water treated.
+- **Notice *Return cycle done*** (`return_flush`, to choose in
+  *Notifications*), once per return: "The water has been through the
+  anti-legionella cycle: let the hot water run at every tap for a couple of
+  minutes before the first shower."
+- **Sensor *Anti-legionella status***
+  (`sensor.tankwise_anti_legionella_status`): `weekly`, `away_off`,
+  `away_solar_only`, `away_normal`, `return_pending` or `disabled`, with the
+  attributes `away`, `away_since`, `away_policy`, `return_cycle_pending`,
+  `return_cycle_since` and `solar_heating_blocked`. *Last anti-legionella
+  cycle* gains the attributes `status` and `return_cycle_pending`.
+- **Heat with the sun with the home empty** (on by default). Off, the
+  *Regulator output switch* is switched off for the absence and on again on
+  return, only if it was on. It needs that switch, and it does nothing in a
+  cooperative session with SolarSplit (the protocol has no message for it).
+  A boost always heats.
+
+### Changed
+
+- **With the home away the plan never uses the grid.** An occupancy entity
+  that is off now behaves exactly as the Holiday mode: until now it removed
+  the demand, the appointments and the reserve but left the grid allowed.
+  A boost and the safeties are as they were.
+- One logbook entry when the home is left says which anti-legionella policy
+  applies; nothing is repeated while the absence lasts.
+- "Away" is defined in one place (`model/planning.py`, `is_away`) for the
+  plan, the controller and the coordinator.
+
+### Fixed
+
+- With the home empty and no sun expected, an overdue anti-legionella cycle
+  was planned from the grid "as soon as possible", every week.
+
+### When updating
+
+Nothing to do. No migration: the three new options take their defaults (no
+cycles while away, return cycle on, solar heating while away on), and
+nothing learned is lost. The store gains the state of the absence, which an
+older version ignores. With the home occupied nothing changes. To get the
+notice of the return cycle, tick *Return cycle done* in Options → Parameters
+→ Notifications. The coordination protocol and SolarSplit are untouched.
+
 ## [0.27.0] - 2026-12-21
 
 Heating by layers, and a probe in the sheath that corrects only what it can

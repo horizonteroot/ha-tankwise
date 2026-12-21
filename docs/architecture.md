@@ -30,7 +30,8 @@ coordinator ──► tank model ──► draws ──► demand profile ──
 | `model/solar.py` | Expected solar surplus from the production forecast |
 | `model/optimizer.py` | Dynamic programming over the 36-hour horizon |
 | `model/control.py` | Controller state machine: orders, safeties, degraded rule, boost |
-| `model/legionella.py` | Anti-legionella tracking and scheduling |
+| `model/legionella.py` | Anti-legionella tracking and scheduling, the policy while away and the time of the return cycle |
+| `model/away.py` | Absences (occupancy off or holiday mode) and the pending return cycle |
 | `bootstrap.py` | Rebuilds the models from the recorder history |
 | `planner.py`, `controller.py` | Home Assistant glue: prices, forecast, logbook, service calls, repairs |
 
@@ -448,6 +449,43 @@ Dynamic programming over 144 slots of 15 minutes:
   counts any period of the probe at 60 °C or more for an hour, whatever
   heated it, follows it to its end, saves it across restarts and tolerates
   a gap of readings up to 15 minutes.
+- **Home away (0.28)**: `planning.is_away` is the one definition (the
+  occupancy entity is off, or the mode is holiday; an unknown occupancy is
+  an occupied home). The plan, the controller (guardian, appointments of
+  the degraded rule) and the coordinator all ask it there. Away, the plan
+  has `allow_grid` off: a weekly cycle bought to keep at 60 °C a water that
+  nobody uses is money and wear for nothing, and what protects is a cycle
+  right before the water is used again.
+  - *Weekly cycle while away* (`legionella.AwayPolicy`, the option
+    *Anti-legionella with the home empty*): `off` plans nothing (the
+    tracker still counts a cycle the sun does), `solar_only` uses
+    `choose_time` without its grid fallback (and, past the deadline, any
+    sunny hour of the horizon), `normal` plans as always and lets the
+    optimiser reach the target with the sun alone. The target is a penalty
+    of the optimiser, not a shortfall: a cycle the sun cannot do never puts
+    the plan at risk.
+  - *Return cycle* (`away.AwayTracker`, saved in the store): the tracker
+    follows the known states only, so an occupancy entity that is
+    unavailable for a while is neither a departure nor a return, and a
+    restart while away keeps the absence. On a return with the last cycle
+    older than `CYCLE_PERIOD` the cycle is pending until the probe has done
+    an hour at 60 °C or more since. While pending, the target of the plan
+    comes from `legionella.choose_return_time`: every slot at which the
+    tank can be hot (the heating time from now, at least) and that leaves
+    the hour of the cycle before the first appointment block is valued by
+    the slots of heating before it (the surplus value where the expected
+    surplus covers 70 % of the heater, the purchase price elsewhere), and
+    the cheapest wins, the earliest on a tie. Without such a slot, as soon
+    as possible; without appointments, within `RETURN_WINDOW` (6 h). The
+    plan is made again every slot, so "as soon as possible" follows the
+    tank. Leaving again drops the pending cycle.
+  - *Solar heating while away* off: the controller keeps the regulator
+    output off (`ControlInput.block_surplus`, the same ownership as selling
+    the surplus, but only an output that was on is taken) and the plan
+    counts on no surplus. Not in a cooperative session: the protocol has no
+    message for "the water heater wants no energy" (`accepts_heat` is what
+    the thermostat does, `wanted_w` is not used by SolarSplit), so it is
+    left out there rather than invented.
 - **Runs**: grid heating runs of more than two hours (counting the heating
   already done) are split with a pause and the plan is computed again. From
   0.23 the pause goes before the last two hours of the run

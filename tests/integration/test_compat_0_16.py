@@ -78,6 +78,9 @@ NEW_IN_0_26 = (
     "guests_until",
     "mark_today_atypical",
 )
+# 0.28.0: what the anti-legionella protection is doing (weekly cycle, home
+# away, return cycle pending).
+NEW_IN_0_28 = ("anti_legionella_status",)
 NEW_ENTITIES = (
     "insufficient_capacity",
     "coordination",
@@ -86,6 +89,7 @@ NEW_ENTITIES = (
     *NEW_IN_0_24,
     *NEW_IN_0_25_2,
     *NEW_IN_0_26,
+    *NEW_IN_0_28,
 )
 NEW_ENTITIES_OF = {
     "compat_0_20_2": (
@@ -94,10 +98,17 @@ NEW_ENTITIES_OF = {
         *NEW_IN_0_24,
         *NEW_IN_0_25_2,
         *NEW_IN_0_26,
+        *NEW_IN_0_28,
     ),
     **dict.fromkeys(
         RELEASES_0_22,
-        (*NEW_IN_0_23, *NEW_IN_0_24, *NEW_IN_0_25_2, *NEW_IN_0_26),
+        (
+            *NEW_IN_0_23,
+            *NEW_IN_0_24,
+            *NEW_IN_0_25_2,
+            *NEW_IN_0_26,
+            *NEW_IN_0_28,
+        ),
     ),
 }
 NEW_SERVICES = [

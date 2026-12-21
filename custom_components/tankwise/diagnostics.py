@@ -301,7 +301,14 @@ async def async_get_config_entry_diagnostics(
         "compensation": _compensation(coordinator),
         "anti_legionella": {
             "enabled": coordinator.planner.anti_legionella,
+            "status": coordinator.planner.legionella_status,
             **coordinator.planner.legionella.as_dict(),
+        },
+        "away": {
+            "now": coordinator.planner.is_away,
+            "policy": coordinator.planner.away_policy.value,
+            "solar_blocked": coordinator.solar_blocked,
+            **coordinator.planner.away.as_dict(),
         },
         "reconciliations": [
             item.as_dict() for item in coordinator.model.reconciliations

@@ -12,6 +12,15 @@ When the next deadline (last cycle + 7 days) comes close, the plan gets a
 target temperature, preferably at the end of an hour with expected surplus
 before the deadline; from the grid only when no sun is expected before it.
 
+With the home away the weekly cycle makes no sense: nobody uses the water,
+and what protects is a cycle right before it is used again. The policy while
+away is an option (:class:`AwayPolicy`): no cycles (the tracker still counts
+the ones the sun does), cycles only in sunny hours, or as with the home
+occupied; never from the grid, which the plan does not use while away. When
+somebody is back and the last cycle is older than a week, a return cycle is
+planned as soon as possible and before the first appointment
+(:func:`choose_return_time`), with the grid allowed.
+
 This module is pure Python and must not import Home Assistant.
 """
 
@@ -20,6 +29,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from enum import StrEnum
+import math
 from typing import Any
 
 CYCLE_TEMPERATURE = 60.0
@@ -43,6 +54,22 @@ MAX_GAP = timedelta(minutes=15)
 # An hour is sunny when the expected surplus covers this share of the heater
 # in every slot of it.
 SUNNY_SHARE = 0.7
+# Return cycle without an appointment in the horizon: done within this long.
+RETURN_WINDOW = timedelta(hours=6)
+# Energy to heat one litre of water by one degree (kWh).
+_KWH_PER_LITER_K = 0.001163
+
+
+class AwayPolicy(StrEnum):
+    """Anti-legionella cycles while the home is away (an option)."""
+
+    # No cycle is planned. A cycle the sun does still counts.
+    OFF = "off"
+    # Planned only in hours with enough expected surplus; never moved to
+    # the grid, not even past the deadline.
+    SOLAR_ONLY = "solar_only"
+    # Planned as with the home occupied; the plan has no grid while away.
+    NORMAL = "normal"
 
 
 @dataclass(frozen=True, slots=True)
@@ -195,6 +222,7 @@ def choose_time(
     surplus_value: Sequence[float],
     solar_kwh: Sequence[float],
     heater_slot_kwh: float,
+    allow_grid: bool = True,
 ) -> datetime | None:
     """Choose when the tank must be hot: after the cheapest hour to heat.
 
@@ -204,7 +232,7 @@ def choose_time(
     one whose surplus is worth least exported. Only when no sunny hour comes
     before the deadline does the grid heat it, at the cheapest hour; and not
     while the deadline is beyond the horizon (the sun may still come). None:
-    no time chosen now.
+    no time chosen now. ``allow_grid`` False: sunny hours only.
     """
     per_hour = 60 // slot_minutes
     sunny_best: tuple[float, int] | None = None
@@ -226,7 +254,73 @@ def choose_time(
         score = sum(buy[index] for index in window) / per_hour
         if grid_best is None or score < grid_best[0] - 1e-9:
             grid_best = (score, first + per_hour)
-    best = sunny_best or (grid_best if within else None)
+    best = sunny_best or (grid_best if within and allow_grid else None)
     if best is None:
         return None
     return start + timedelta(minutes=slot_minutes * best[1])
+
+
+def return_cycle_due(last_cycle: datetime | None, now: datetime) -> bool:
+    """Return True if somebody coming back needs a cycle before using the water.
+
+    The last cycle is older than the weekly period, or none is known.
+    """
+    return last_cycle is None or now - last_cycle > CYCLE_PERIOD
+
+
+def heating_slots(
+    *,
+    volume_l: float,
+    rise: float,
+    heater_power_w: float,
+    capacity_factor: float,
+    slot_minutes: int,
+) -> int:
+    """Return the slots the element needs to heat the tank by ``rise`` °C."""
+    if rise <= 0 or heater_power_w <= 0:
+        return 1
+    energy = volume_l * _KWH_PER_LITER_K * rise / max(capacity_factor, 0.1)
+    hours = energy / (heater_power_w / 1000)
+    return max(1, math.ceil(hours * 60 / slot_minutes))
+
+
+def choose_return_time(
+    start: datetime,
+    *,
+    first_appointment: int | None,
+    needed_slots: int,
+    slot_minutes: int,
+    buy: Sequence[float],
+    surplus_value: Sequence[float],
+    solar_kwh: Sequence[float],
+    heater_slot_kwh: float,
+) -> int:
+    """Choose the slot at which the tank must be hot for the return cycle.
+
+    The cycle (an hour at 60 °C or more) must be over before the first
+    appointment: the tank is hot an hour before it starts
+    (``first_appointment`` is its slot; None: no appointment in the horizon,
+    then within :data:`RETURN_WINDOW`). Within that margin the heating goes
+    where it costs least: each candidate is valued by the ``needed_slots``
+    before it, a sunny slot at what its surplus is worth and any other at
+    the purchase price; the earliest one wins a tie. When the margin is too
+    short for the heating, as soon as possible: ``needed_slots`` from now.
+    """
+    per_hour = 60 // slot_minutes
+    needed = max(1, needed_slots)
+    if first_appointment is None:
+        latest = int(RETURN_WINDOW / timedelta(minutes=slot_minutes))
+    else:
+        latest = first_appointment - per_hour
+    latest = min(latest, len(buy))
+    best: tuple[float, int] | None = None
+    for end in range(needed, latest + 1):
+        cost = sum(
+            surplus_value[index]
+            if solar_kwh[index] >= SUNNY_SHARE * heater_slot_kwh
+            else buy[index]
+            for index in range(end - needed, end)
+        )
+        if best is None or cost < best[0] - 1e-9:
+            best = (cost, end)
+    return best[1] if best is not None else needed

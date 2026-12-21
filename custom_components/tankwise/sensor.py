@@ -54,6 +54,7 @@ from .model.tank import (
     ModelStatus,
 )
 from .model.target import Target, current_target
+from .planner import LEGIONELLA_STATES
 
 PARALLEL_UPDATES = 0
 
@@ -454,6 +455,21 @@ def _insufficient_capacity_attributes(
     }
 
 
+def _legionella_status_attributes(coordinator: TankWiseCoordinator) -> dict[str, Any]:
+    planner = coordinator.planner
+    away = planner.away
+    return {
+        "away": planner.is_away,
+        "away_since": away.since.isoformat() if away.away and away.since else None,
+        "away_policy": planner.away_policy.value,
+        "return_cycle_pending": away.return_pending,
+        "return_cycle_since": away.return_since.isoformat()
+        if away.return_since
+        else None,
+        "solar_heating_blocked": coordinator.solar_blocked,
+    }
+
+
 def _legionella_attributes(coordinator: TankWiseCoordinator) -> dict[str, Any]:
     planner = coordinator.planner
     now = dt_util.utcnow()
@@ -462,6 +478,8 @@ def _legionella_attributes(coordinator: TankWiseCoordinator) -> dict[str, Any]:
     tracker = planner.legionella
     return {
         "enabled": planner.anti_legionella,
+        "status": planner.legionella_status,
+        "return_cycle_pending": planner.away.return_pending,
         "deadline": tracker.deadline(now).isoformat(),
         "planned_at": planned[0].isoformat() if planned else None,
         "planned_temperature": round(planned[1], 1) if planned else None,
@@ -724,6 +742,15 @@ SENSORS: tuple[TankWiseSensorDescription, ...] = (
         device_class=SensorDeviceClass.TIMESTAMP,
         value_fn=lambda data: data.legionella_last,
         attributes_fn=_legionella_attributes,
+        requires_tank=False,
+    ),
+    TankWiseSensorDescription(
+        key="anti_legionella_status",
+        translation_key="anti_legionella_status",
+        device_class=SensorDeviceClass.ENUM,
+        options=list(LEGIONELLA_STATES),
+        value_fn=lambda data: data.legionella_status,
+        attributes_fn=_legionella_status_attributes,
         requires_tank=False,
     ),
     _money("cost_today", lambda data: data.totals_today.real_cost),

@@ -141,6 +141,9 @@
           "boost_as_shortage": "Count a boost as a hot water shortage",
           "cooperative_mode": "Cooperative mode with SolarSplit",
           "safety_automations": "Safety automations",
+          "anti_legionella_away": "Anti-legionella with the home empty",
+          "anti_legionella_return": "Anti-legionella cycle on return",
+          "solar_heating_away": "Heat with the sun with the home empty",
           "guardian_minutes": "Guardian: check before each appointment",
           "notify_events": "Notifications",
           "notify_targets": "Notification targets",
@@ -153,6 +156,9 @@
           "boost_as_shortage": "Off by default: a boost can have any reason and does not change the usage profile. On, the forecast around the time of each boost is raised like after a shortage.",
           "cooperative_mode": "Off by default. When SolarSplit manages the same water heater, both integrations exchange a hello and a heartbeat on the Home Assistant bus (see docs/coordination-protocol.md). In this version they only check that the other one is there and healthy: no decision changes.",
           "safety_automations": "Safety automations that only switch the water heater or the manual mode off (for example, a cut if the triac gets stuck conducting). TankWise does not count them as a conflict. Do not add automations that switch the water heater on.",
+          "anti_legionella_away": "What the weekly anti-legionella cycle does while the home is empty (the occupancy entity is off, or the mode is Holiday). With the home empty TankWise never heats from the grid. Off (default): no cycle is planned; if the sun takes the tank to 60 °C or more for an hour, it still counts. Sun only: the cycle is planned only in hours with enough expected surplus; without sun before the deadline it is not done. As usual: the weekly cycle is planned as with the home occupied, but only the sun can do it.",
+          "anti_legionella_return": "On by default. When the home is occupied again (or the Holiday mode ends) and the last cycle is more than 7 days old, the next plan heats the tank to 60 °C or more for an hour, from the grid if needed, as soon as possible and before the first appointment, in the cheapest or sunniest hours of that margin. The Anti-legionella status sensor shows it as pending, and the 'Return cycle done' notice says when the taps can be run. Switch the occupancy entity on before you arrive to find the water already treated.",
+          "solar_heating_away": "On by default: the solar surplus keeps heating the water of an empty home (it costs nothing). Off: TankWise switches the regulator output off for the whole absence and on again on return, only if it was on. It needs the 'Regulator output switch' of the optional inputs: without it this option has no effect. It has no effect either in a cooperative session with SolarSplit. A boost always heats.",
           "guardian_minutes": "This many minutes before each appointment the guardian checks, with what the model measures then, that the useful litres cover the appointment, the reserve and the margin after shortages. If they do not, it heats from the grid until they do, the tank is full or the appointment starts. 0 switches it off; the Guardian switch does it too.",
           "notify_events": "Which notices are sent. None by default.",
           "notify_targets": "Notify entities or notify actions (for example notify.mobile_app_phone) that receive the notices. Empty: a persistent notification of Home Assistant.",
@@ -385,7 +391,15 @@
         "plan_at_risk": "Plan at risk",
         "guardian": "Guardian activated",
         "shortage": "Confirmed hot water shortage",
-        "unusual_demand": "Unusual demand (guests?)"
+        "unusual_demand": "Unusual demand (guests?)",
+        "return_flush": "Return cycle done: run the hot taps"
+      }
+    },
+    "anti_legionella_away": {
+      "options": {
+        "off": "Off: no cycles while away",
+        "solar_only": "Sun only",
+        "normal": "As usual (sun only, no grid)"
       }
     }
   },
@@ -1191,6 +1205,12 @@
           "enabled": {
             "name": "Enabled"
           },
+          "status": {
+            "name": "Status"
+          },
+          "return_cycle_pending": {
+            "name": "Return cycle pending"
+          },
           "deadline": {
             "name": "Deadline"
           },
@@ -1211,6 +1231,37 @@
           },
           "current_period": {
             "name": "Period in progress"
+          }
+        }
+      },
+      "anti_legionella_status": {
+        "name": "Anti-legionella status",
+        "state": {
+          "disabled": "Disabled",
+          "weekly": "Weekly cycle",
+          "return_pending": "Return cycle pending",
+          "away_off": "Home empty: no cycles",
+          "away_solar_only": "Home empty: sun only",
+          "away_normal": "Home empty: weekly cycle with the sun"
+        },
+        "state_attributes": {
+          "away": {
+            "name": "Home empty"
+          },
+          "away_since": {
+            "name": "Home empty since"
+          },
+          "away_policy": {
+            "name": "Policy while away"
+          },
+          "return_cycle_pending": {
+            "name": "Return cycle pending"
+          },
+          "return_cycle_since": {
+            "name": "Return cycle pending since"
+          },
+          "solar_heating_blocked": {
+            "name": "Solar heating held back"
           }
         }
       },

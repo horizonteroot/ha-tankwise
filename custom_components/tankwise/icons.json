@@ -122,6 +122,16 @@
       "last_anti_legionella": {
         "default": "mdi:bacteria-outline"
       },
+      "anti_legionella_status": {
+        "default": "mdi:shield-check-outline",
+        "state": {
+          "return_pending": "mdi:shield-alert-outline",
+          "disabled": "mdi:shield-off-outline",
+          "away_off": "mdi:home-export-outline",
+          "away_solar_only": "mdi:home-export-outline",
+          "away_normal": "mdi:home-export-outline"
+        }
+      },
       "model_accuracy": {
         "default": "mdi:target"
       },
