@@ -500,7 +500,7 @@ async def test_in_a_cooperative_session_the_output_is_left_alone(
     freezer: FrozenDateTimeFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The protocol has no message for "the heater wants no energy"."""
+    """A SolarSplit that does not know the ``solar_opt_out`` message."""
     calls = await _setup(hass, mock_entry, freezer)
     coordinator = mock_entry.runtime_data
     monkeypatch.setattr(coordinator.coordination, "state", STATE_COOPERATIVE)

@@ -207,6 +207,7 @@ async def async_get_config_entry_diagnostics(
         "coordination": {
             **coordinator.coordination.diagnostics(),
             "reserve_source": coordinator.planner.reserve_source,
+            "requests": coordinator.requests.attributes(),
         },
         "parameters": asdict(params),
         "settings": dict(coordinator.settings),
@@ -317,6 +318,7 @@ async def async_get_config_entry_diagnostics(
             "now": coordinator.planner.is_away,
             "policy": coordinator.planner.away_policy.value,
             "solar_blocked": coordinator.solar_blocked,
+            "output_blocked": coordinator.output_blocked,
             **coordinator.planner.away.as_dict(),
         },
         "reconciliations": [

@@ -63,13 +63,15 @@ participant's. The canonical copy lives in `ha-solarsplit` (see *Governance*).
 | Session | Detection, hello, heartbeat, bye, the mode states and the fallback to independent. The *Cooperative mode* option and the *Coordination* sensor. | Done (SolarSplit 0.6.0, TankWise 0.17.0) |
 | `regulable` data | The data messages of the water heater (need, capacity, urgency, value of the sun, grid heating plan; solar allocation, surplus forecast, solar state, power margin). | Done (SolarSplit 0.7.0, TankWise 0.19.0) |
 | `regulable` ownership | In cooperative mode only the participant writes to the regulator. | Defined only |
+| `regulable` requests | What the water heater asks of SolarSplit: `grid_allowance` (an import the plan allows is not a lack of surplus) and `solar_opt_out` (the water heater wants no sun), both answered with `request_result`. | Done (SolarSplit 0.14.0, TankWise 0.30.0) |
 | Standard | Any integration can be a participant; one session per pair; the hello's `profile`; the urgency's `kind`. | Done (SolarSplit 0.13.0) |
 | `switched` | Relay loads with a daily objective: `load_need`, `run_request`, `hold`, `safety_stop`; `load_plan`, `stop_notice`, `request_result`, `load_state`. | Done (SolarSplit 0.13.0, PoolWise 0.8.0) |
 
 Until the ownership of the `regulable` profile is implemented, each integration keeps
 writing what it writes in independent mode (SolarSplit the heater's limit, TankWise its
 mode and manual switch). The data messages only change what they know: see *Use of the
-data* below.
+data* below. The two requests of the profile change what SolarSplit does with the
+heater's limit and with the import it sees, never who writes what.
 
 ## Detection
 
@@ -167,7 +169,10 @@ the other entry goes away.
 **Capabilities.** A data message is only sent if the receiver announced its capability.
 A side that only implements the session announces none. TankWise and SolarSplit announce
 the nine data messages of the `regulable` profile; SolarSplit also announces those of the
-`switched` profile and the common ones, which an older participant ignores.
+`switched` profile and the common ones, which an older participant ignores. From
+SolarSplit 0.14.0 and TankWise 0.30.0 both also announce `grid_allowance` and
+`solar_opt_out`, and TankWise announces `request_result`: with a side that does not
+announce them, neither request is sent and both work as they did before.
 
 ## Heartbeat
 
@@ -196,7 +201,8 @@ only sends it once the other side announced it. They are addressed to the peer o
 session and only sent while the state is `cooperative`. "On change" means when the value
 changes enough to matter, at most once a minute unless stated; a message sent "on change"
 only is also sent again at least every 15 min. Requests and their answers (`run_request`,
-`hold`, `safety_stop`, `request_result`, `stop_notice`) are sent at once.
+`hold`, `safety_stop`, `grid_allowance`, `solar_opt_out`, `request_result`, `stop_notice`)
+are sent at once.
 
 Received data only counts while the state is `cooperative`. It is dropped when the state
 leaves `cooperative` and on every hello (a hello opens or renews the session, so the
@@ -214,8 +220,9 @@ independent mode until the ownership is implemented (SolarSplit the limit, the
 participant its mode and manual switch); after it, only the participant.
 
 From the participant: `heater_need`, `capacity_now`, `urgency` (common), `solar_value`,
-`grid_heating_plan`. From SolarSplit: `solar_allocation`, `surplus_forecast`,
-`solar_state`, `power_margin`.
+`grid_heating_plan`, `grid_allowance`, `solar_opt_out`. From SolarSplit:
+`solar_allocation`, `surplus_forecast`, `solar_state`, `power_margin`, and
+`request_result` (common) in answer to the last two.
 
 ### `heater_need`: water heater need
 
@@ -281,7 +288,7 @@ From SolarSplit. With every heartbeat while there is solar production, and on ch
 
 | Field | Type | Unit | Meaning |
 | --- | --- | --- | --- |
-| `now_w` | float | W | Surplus allocated to the heater now. |
+| `now_w` | float | W | Surplus allocated to the heater now. The import of a grid allowance in force is not surplus and is not counted. |
 | `today_kwh` | float | kWh | Surplus the heater has got today. |
 | `priority` | int | | The heater's place in SolarSplit's priority walk now (1 = first). |
 
@@ -296,6 +303,91 @@ From SolarSplit. When its plans or the forecast change, and at least every hour.
 
 Replaces the *Reserved surplus* sensor that TankWise reads today.
 
+### `grid_allowance`: an import the plan allows
+
+From the participant. At once, and again with every heartbeat while it lasts.
+
+A planned grid heating can run with the regulator in automatic and its grid target
+raised, so that it takes the surplus there is and only the rest from the grid. That
+import is wanted. Without this message SolarSplit would take it for a lack of surplus
+and switch off the loads behind the heater, and its limit of the regulator would hold
+the import back.
+
+| Field | Type | Unit | Meaning |
+| --- | --- | --- | --- |
+| `action` | str | | `grant` or `release`. |
+| `id` | str | | The heating run it is for, chosen by the participant (TankWise: the start of the run). A `grant` with the `id` in force renews it; with another `id` it replaces it. |
+| `watts` | float | W | The import allowed: the most the heater may take from the grid now. With `grant`. |
+| `until` | str | ISO 8601 | When the allowance ends if it is not renewed or released before: the end of the heating run. With `grant`. |
+
+One allowance is in force at most. It ends when it is released, at `until`, on a hello,
+when the session leaves `cooperative`, and when SolarSplit cannot carry it out any more.
+While it is in force SolarSplit:
+
+- does not take the import for a lack of surplus. The import authorized is the smallest
+  of `watts` (as accepted), the import measured and the power the heater draws. That much
+  is added to what the relay loads behind the heater in the walk have to stay on, so
+  they are not switched off because of it. It never switches a load on: the sun the
+  loads are given is the real one.
+- does not hand out the power the heater leaves free: the heater is not saturated, its
+  claim stays, and a load that follows the grid by itself (a grid-feed load) is told the
+  grid without the authorized import.
+- raises the heater's limit to what it would assign plus the watts accepted, never over
+  the load's maximum, and puts the normal limit back when the allowance ends.
+- respects the house's power limit (the contracted power less the grid margin, see
+  `power_margin`) at every `grant`: the room is that limit less what the rest of the
+  house imports. With room for less than asked the allowance is accepted for that much
+  (`trimmed: true`, with the `watts` accepted); with room for less than 50 W it is
+  rejected, or ended if it was in force (`grid_limit`).
+
+It is answered with a `request_result`, at every `grant`: `accepted` with the `watts`
+accepted, `until` and `trimmed`; `rejected` with the reason (`grid_limit`, `shadow`,
+`paused`, `unmanaged`, `unavailable`, `not_supported`, `invalid`, `expired`); and `ended`
+when an allowance in force stops (`released`, `expired`, or one of the reasons above).
+A `release` of an allowance that is not in force is not answered.
+
+The participant uses the allowance only once it is accepted, and then the watts accepted.
+Rejected, ended, without the capability on the other side, or without an answer in 30 s,
+it heats as it does alone when there is no allowance (TankWise: manual mode at full
+power, for the rest of that heating run). While it waits for the answer it imports
+nothing on purpose. It releases the allowance when the heating ends or goes on in manual
+mode.
+
+### `solar_opt_out`: the water heater wants no sun
+
+From the participant. At once, and again with every heartbeat while it is active.
+
+| Field | Type | Unit | Meaning |
+| --- | --- | --- | --- |
+| `active` | bool | | True: the load wants no surplus until further notice. False: it wants it again. |
+| `reason` | str | | Why: `away` (the home is empty and the sun must not heat it), or any other code of the participant. Optional. |
+| `until` | str or null | ISO 8601 | When it ends by itself. Null: when the participant says so. Optional. |
+
+While it is active SolarSplit treats the heater as a load that takes nothing: it is
+saturated at once, nothing is reserved for it, its limit goes to its minimum, and
+the surplus goes to the next loads in the walk or to the grid. Its reason is `opt_out`.
+This rules whatever the load's own conditions say (the global condition, the season):
+see *Behaviour*. It ends when the participant sends `active: false`, at `until`, on a
+hello, when the session leaves `cooperative`, and when SolarSplit cannot carry it out
+any more; SolarSplit then manages the limit as usual.
+
+It never holds back what the participant takes from the grid:
+
+- the participant sends `active: false` before any heating from the grid (TankWise: a
+  boost, the guardian, a rescue, a planned grid heating, the anti-legionella cycle of the
+  return), and `active: true` again afterwards if it still wants no sun;
+- SolarSplit does not apply it while the regulator is in the participant's manual mode,
+  nor while a grid allowance is in force.
+
+It is answered with a `request_result` (`id` null), at every message with `active: true`:
+`accepted`, or `rejected` with the reason (`shadow`, `paused`, `unmanaged`, `unavailable`,
+`not_supported`, `invalid`, `expired`); and `ended` when an active one stops (`released`,
+`expired`, or one of the reasons above). When it is rejected or ended by SolarSplit, or
+not answered in 30 s, the participant keeps the sun out by its own means if it has them
+(TankWise: it switches the regulator output off, as it does alone), and hands over when
+SolarSplit accepts. Without the capability on the other side nothing is sent and the
+participant does what it did before the message existed.
+
 ### Use of the data
 
 The data messages change what each side knows in a cooperative session, not who writes
@@ -308,6 +400,10 @@ to the regulator:
 | SolarSplit | `capacity_now` without `accepts_heat` (or null), with `max_w` 0: the heater is saturated at once, once the surplus it leaves is seen. | The same. |
 | SolarSplit | `heater_w` of `capacity_now`: when it is below the heater's limit, it is the most the heater is taken to draw (what is reserved for it, and what "below its limit" means). | The heater's limit. |
 | TankWise | `reserved_if_not_urgent` of `surplus_forecast`: the reserve subtracted from the expected surplus. | The *Reserved surplus* sensor, if configured. |
+| SolarSplit | `grid_allowance`: the authorized import is not a lack of surplus for the loads behind the heater, the power the heater leaves free is not handed out, and the heater's limit is raised by the allowance. | Nothing: the import counts as any other. |
+| TankWise | The `request_result` of `grid_allowance`: the watts accepted are the grid target of the regulator in a planned grid heating with sun. | Its own figure (the heater power less the expected surplus). Manual mode at full power when SolarSplit does not accept. |
+| SolarSplit | `solar_opt_out`: the heater is saturated, nothing is reserved for it and its limit is closed. | Nothing: the heater takes the surplus by its place in the walk. |
+| TankWise | The `request_result` of `solar_opt_out`: accepted, the regulator output is left alone and the plan counts on no sun. | Switching the regulator output off itself. |
 
 The heater SolarSplit applies TankWise's data to is the regulable load whose regulator
 entities TankWise announced (the same entity or device), or else its first regulable
@@ -471,12 +567,17 @@ From SolarSplit. At once.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `request` | str | The message type it answers: `run_request`, `hold` or `safety_stop`. |
-| `id` | str or null | The `id` of the request; null for a safety stop. |
+| `request` | str | The message type it answers: `run_request`, `hold`, `safety_stop`, `grid_allowance` or `solar_opt_out`. |
+| `id` | str or null | The `id` of the request; null for a safety stop and for a solar opt-out. |
 | `status` | str | `accepted`, `rejected` or `ended`. |
 | `reason` | str or null | Why it was rejected or ended. Rejected: `shadow`, `unmanaged`, `paused`, `blocked`, `manual`, `unavailable` (the load is not managed: see `load_state`), `grid_limit` (the house's power limit), `water_heater_priority` (the arbitration), `safety_stop`, `not_supported`, `invalid`. Ended: `completed`, `cancelled`, `released`, `expired`, `acknowledged`, or one of the reasons above. |
-| `until` | str or null | Accepted: until when it runs or holds (ISO 8601). |
-| `trimmed` | bool | A hold accepted for less time than asked. Optional. |
+| `until` | str or null | Accepted: until when it runs, holds or is in force (ISO 8601). |
+| `trimmed` | bool | A hold accepted for less time than asked, or a grid allowance accepted for fewer watts than asked. Optional. |
+| `watts` | float | A grid allowance accepted: the import SolarSplit agreed to (W). Optional. |
+
+A participant that sends `grid_allowance` or `solar_opt_out` announces `request_result`
+too, since it needs the answer; SolarSplit only sends an answer to a participant that
+announced it.
 
 ### `solar_state`: solar state
 
@@ -522,7 +623,9 @@ When several needs meet, SolarSplit decides in this order:
 
 Every run SolarSplit starts for a request, and every load a hold keeps on, respects the
 house's power limit: over it, the request is rejected or the load is switched off
-(`grid_limit`).
+(`grid_limit`). A grid allowance respects it too: it is trimmed to the room there is, or
+rejected. A grid allowance does not change the order of the walk: it only keeps the
+loads behind the heater from paying for an import that is wanted.
 
 ## Mode states
 
@@ -560,9 +663,13 @@ The state is evaluated on every message received and every 60 s.
 | Both, cooperative off on a side | Proposed. Works as independent. | Proposed. Works as independent. |
 | Both, cooperative on, `regulable` | Cooperative. It sends its need, capacity, urgency and the value of the sun, and plans its grid heating as in independent mode. Once the ownership is implemented it is the only writer to the regulator, and turns the solar allocation into the regulator's limit and mode. | Cooperative. It uses the participant's urgency and capacity, and sends the allocation, the forecast and the reserve, the solar state and the power margin. Once the ownership is implemented it does not write to the regulator. Without solar production it does not act on the heater. |
 | Both, cooperative on, `switched` | Cooperative. It sends its need and its urgency, asks for runs and holds, and never switches the relay nor the *Manage* switch. | Cooperative. It is the only one that switches the relay: by its plan, by the surplus and by the participant's requests. |
+| `regulable`, the heater's own conditions fail in SolarSplit (the global condition, the season, its eligibility entity) | Nothing changes for it: the session stays cooperative and it keeps sending its data. | The session and the other loads are not affected: the conditions are per load. The heater is not limited: SolarSplit gives its limit the maximum back if it had lowered it, does not count its power as assigned surplus, reserves nothing for it and shows the reason (`global_condition`…). The regulator then takes what its own automatic mode finds. A solar opt-out rules over this: see the next row. |
+| `regulable`, a solar opt-out active | It sent `solar_opt_out` and leaves the regulator output alone while SolarSplit accepts; it withdraws it before any heating from the grid. | The heater's limit is closed and nothing is reserved for it, also while the global condition or the season would leave the heater unlimited: the wish of the participant goes first. Not while the regulator is in the participant's manual mode, nor during a grid allowance. |
+| `regulable`, a grid allowance in force | It heats with the regulator in automatic and its grid target at the watts accepted. | The authorized import does not switch the loads behind the heater off, the heater's limit is raised by it, and nothing the heater leaves free is handed out. |
+| `regulable`, a request rejected, ended or not answered in 30 s | It does what it does alone: manual mode at full power instead of the allowance, the regulator output off instead of the opt-out. | It says why (`request_result`) and manages the heater as without the request. |
 | `switched`, the load not managed (`load_state`) | Works as independent for as long as it lasts, with the session open. | Rejects the requests and says why. |
-| The participant's heartbeat lost | — | Degraded for that session. It drops the participant's data and requests (a safety stop stays) and works as independent: the entities of the load again. `regulable`: once the ownership is implemented, it gives the heater's limit its maximum back and leaves the regulator in its automatic mode. |
-| SolarSplit's heartbeat lost | Degraded. It keeps going alone, with what it knows without SolarSplit. | — |
+| The participant's heartbeat lost | — | Degraded for that session. It drops the participant's data and requests (a safety stop stays; a grid allowance and a solar opt-out end, and the heater's limit goes back to normal) and works as independent: the entities of the load again. `regulable`: once the ownership is implemented, it gives the heater's limit its maximum back and leaves the regulator in its automatic mode. |
+| SolarSplit's heartbeat lost | Degraded. It keeps going alone, with what it knows without SolarSplit: no grid allowance is agreed (its own rule again) and it keeps the sun out itself if it wants none. | — |
 | Incompatible versions | Independent and a repair issue. | Independent and a repair issue, for that session only. |
 | Firmware update of the device | Its maintenance window opens: heartbeats keep going with `maintenance: true`, the device's unavailability is not a failure of the peer, and the owner of the device does not write to it until the window ends; then it writes its value again. | The same: `maintenance: true`, no write to the device during the window, and the session is kept. |
 
@@ -578,7 +685,8 @@ The state is evaluated on every message received and every 60 s.
   `last_heartbeat` (time of the last heartbeat received), `last_message` (type, sender
   and time of the last message received), `peer` (the other entry's domain and ID),
   `peer_cooperative` and `cooperative_enabled`; and `data_received`, the time each data
-  message type last arrived (empty outside `cooperative`). In SolarSplit, with several
+  message type last arrived (empty outside `cooperative`); and `grid_allowance` and
+  `solar_opt_out`, the request in force or asked and its answer. In SolarSplit, with several
   participants, the state and these attributes are those of the session that most needs
   attention (`degraded`, then `proposed`, then `cooperative`, then `independent`), and
   the attribute `participants` lists every session with the same fields, its profile and
@@ -686,6 +794,38 @@ at night:
              "until": "2026-12-19T22:00:00+00:00"}}
 ```
 
+TankWise, in a cooperative session, starts a planned grid heating at 14:00 with 250 W of
+surplus expected and a 1500 W element; the house's power limit leaves room for 800 W:
+
+```json
+{"protocol": 1, "type": "grid_allowance", "sender": "tankwise", "entry_id": "01J...TW", "to": "01J...SS",
+ "sent_at": "2026-12-21T13:00:00+00:00",
+ "payload": {"action": "grant", "id": "2026-12-21T14:00:00+01:00", "watts": 1250,
+             "until": "2026-12-21T15:00:00+01:00"}}
+```
+
+```json
+{"protocol": 1, "type": "request_result", "sender": "solarsplit", "entry_id": "01J...SS", "to": "01J...TW",
+ "sent_at": "2026-12-21T13:00:00+00:00",
+ "payload": {"request": "grid_allowance", "id": "2026-12-21T14:00:00+01:00", "status": "accepted",
+             "reason": null, "until": "2026-12-21T15:00:00+01:00", "trimmed": true, "watts": 800}}
+```
+
+The home is left empty, with the sun not wanted while away:
+
+```json
+{"protocol": 1, "type": "solar_opt_out", "sender": "tankwise", "entry_id": "01J...TW", "to": "01J...SS",
+ "sent_at": "2026-12-22T08:00:00+00:00",
+ "payload": {"active": true, "reason": "away", "until": null}}
+```
+
+```json
+{"protocol": 1, "type": "request_result", "sender": "solarsplit", "entry_id": "01J...SS", "to": "01J...TW",
+ "sent_at": "2026-12-22T08:00:00+00:00",
+ "payload": {"request": "solar_opt_out", "id": null, "status": "accepted", "reason": null,
+             "until": null}}
+```
+
 ## Protocol changelog
 
 | Date | Version | Change |
@@ -694,3 +834,4 @@ at night:
 | 2026-12-06 | 1 | The data messages of the water heater. |
 | 2026-12-12 | 1 | `capacity_now` gains the optional `accepts_heat` and `heater_w`. |
 | 2026-12-19 | 1 | The protocol becomes the standard for any participant: one session per pair, the optional `profile` of the hello (`regulator_entities` now means the entities of the device managed), the optional `kind` of `urgency`, the common `safety_stop` and `request_result`, the profile `switched` (`load_need`, `run_request`, `hold`, `load_state`, `load_plan`, `stop_notice`) and the arbitration. Nothing changes for the `regulable` profile. No new version: only new capabilities and optional fields. |
+| 2026-12-21 | 1 | Two requests of the `regulable` profile, each its own capability: `grid_allowance` (an import the participant's plan allows, with `watts`, `until` and the `id` of the heating run) and `solar_opt_out` (the load wants no sun). `request_result` answers them: the new `request` values, the optional `watts`, `trimmed` also for watts, and the reason `expired` for a rejection. *Behaviour* says what SolarSplit does with a regulable load whose own conditions fail, and that the opt-out rules over it. No new version: only new capabilities and optional fields. |

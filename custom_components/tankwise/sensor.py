@@ -1207,8 +1207,11 @@ class CoordinationSensor(TankWiseEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Agreed version, last heartbeat and last message received."""
-        return self.coordinator.coordination.attributes()
+        """Agreed version, last heartbeat and message, and the requests in force."""
+        return {
+            **self.coordinator.coordination.attributes(),
+            **self.coordinator.requests.attributes(),
+        }
 
 
 class HistoryImportSensor(TankWiseEntity, SensorEntity):

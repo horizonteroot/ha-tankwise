@@ -510,11 +510,14 @@ def _surplus_forecast(watts: float) -> dict[str, Any]:
 async def test_hello_announces_the_data_messages(
     hass: HomeAssistant, cooperative_entry: MockConfigEntry
 ) -> None:
-    """TankWise implements every data message of version 1."""
+    """TankWise implements every data message of version 1, and its requests."""
     peer = FakeSolarSplit(hass)
     await _start(hass, cooperative_entry)
     (hello,) = peer.sent("hello")
-    assert sorted(hello["payload"]["capabilities"]) == sorted(ALL_DATA)
+    capabilities = hello["payload"]["capabilities"]
+    # The nine of the first releases come first, as they always did.
+    assert sorted(capabilities[:9]) == sorted(ALL_DATA)
+    assert capabilities[9:] == ["grid_allowance", "solar_opt_out", "request_result"]
 
 
 async def test_no_data_to_a_peer_that_did_not_announce_it(

@@ -352,7 +352,7 @@ async def test_a_cooperative_session_is_manual_mode(
     freezer: FrozenDateTimeFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The protocol has no message for an import the plan allows."""
+    """A SolarSplit that does not know the ``grid_allowance`` message."""
     calls = await _setup(hass, mock_entry, freezer)
     coordinator = mock_entry.runtime_data
     monkeypatch.setattr(coordinator.coordination, "state", STATE_COOPERATIVE)

@@ -22,9 +22,11 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import (
+    CALLBACK_TYPE,
     Event,
     EventStateChangedData,
     EventStateReportedData,
+    HassJob,
     HomeAssistant,
     State,
     callback,
@@ -35,6 +37,7 @@ from homeassistant.helpers import (
     issue_registry as ir,
 )
 from homeassistant.helpers.event import (
+    async_call_later,
     async_track_state_change_event,
     async_track_state_report_event,
 )
@@ -149,6 +152,7 @@ from .coordination import (
     STATE_COOPERATIVE,
     Coordination,
 )
+from .coordination_requests import ANSWER_TIMEOUT, STATUS_REFUSED, Requests
 from .inputs import (
     InputError,
     parse_bool,
@@ -405,7 +409,12 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             regulator_entities=self._regulator_entities,
             maintenance=lambda: self.maintenance_status(dt_util.utcnow()).active,
             capabilities=DATA_CAPABILITIES,
+            on_result=lambda payload: self.requests.on_result(payload),
         )
+        # What TankWise asks of SolarSplit: the grid allowance of a planned
+        # heating, and no sun while the home is away.
+        self.requests = Requests(self.coordination, self._async_requests_changed)
+        self._requests_timer: CALLBACK_TYPE | None = None
         # Cold water sensor (cistern or inlet pipe), and the readings of the
         # outlet probe and of the hot water meter since the last sample.
         self.mains_sensor = MainsSensor(
@@ -1176,22 +1185,101 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         return switch
 
     @property
-    def solar_blocked(self) -> bool:
-        """Return True while the sun must not heat the water: away, by option.
-
-        The home is away, *Solar heating while away* is off and there is a
-        regulator output switch to keep off. Not in a cooperative session
-        with SolarSplit: the protocol has no message to say the water heater
-        wants no energy, and SolarSplit would keep the surplus reserved for
-        an output that is off.
-        """
+    def no_sun_wanted(self) -> bool:
+        """Return True while the sun should not heat the water: away, by option."""
         return (
             self.planner.is_away
             and not self.parameters[CONF_SOLAR_HEATING_AWAY]
-            and bool(self.config_entry.options.get(CONF_REGULATOR_OUTPUT_SWITCH))
             and self.diverts_surplus
-            and self.coordination.state != STATE_COOPERATIVE
         )
+
+    @property
+    def _has_output_switch(self) -> bool:
+        return bool(self.config_entry.options.get(CONF_REGULATOR_OUTPUT_SWITCH))
+
+    @property
+    def output_blocked(self) -> bool:
+        """Return True while TankWise itself keeps the regulator output off.
+
+        The home is away, *Solar heating while away* is off and there is a
+        regulator output switch to keep off. In a cooperative session
+        SolarSplit keeps the sun out instead (``solar_opt_out``): the output
+        is then left alone, or SolarSplit would keep the surplus reserved
+        for an output that is off. TankWise switches it off there only when
+        SolarSplit knows the message and does not carry it out. With a
+        SolarSplit that does not know the message nothing is done, as
+        before it existed.
+        """
+        if not self.no_sun_wanted or not self._has_output_switch:
+            return False
+        coordination = self.coordination
+        if coordination.cooperative and not coordination.started:
+            return False  # SolarSplit has not been greeted yet: wait for it
+        if coordination.state != STATE_COOPERATIVE:
+            return True
+        return self.requests.opt_out_status == STATUS_REFUSED
+
+    @property
+    def solar_blocked(self) -> bool:
+        """Return True while the sun is kept out of the tank: the plan counts on none.
+
+        By SolarSplit in a cooperative session, as long as it knows the
+        message and has not said no; else by TankWise through the regulator
+        output switch, if there is one.
+        """
+        if not self.no_sun_wanted:
+            return False
+        if self.coordination.state != STATE_COOPERATIVE:
+            return self._has_output_switch
+        if not self.requests.opt_out_supported:
+            return False
+        return (
+            self.requests.opt_out_status != STATUS_REFUSED or self._has_output_switch
+        )
+
+    def update_solar_opt_out(self, now: datetime, *, heating: bool) -> None:
+        """Tell SolarSplit whether the water heater wants no sun now.
+
+        Never while TankWise heats from the grid (a boost, the guardian, a
+        planned heating with or without a grid allowance, a rescue, the
+        anti-legionella cycle of the return): the refusal is withdrawn
+        first, so it cannot hold that heating back.
+        """
+        self.requests.solar_opt_out(
+            now, self.no_sun_wanted and self.controller.active and not heating
+        )
+
+    @callback
+    def _async_requests_changed(self) -> None:
+        """SolarSplit answered a request, or ended one: decide again now."""
+        self.config_entry.async_create_task(
+            self.hass, self.async_refresh(), "tankwise_request_result"
+        )
+
+    @callback
+    def async_watch_requests(self) -> None:
+        """Look again when an answer of SolarSplit is overdue."""
+        if not self.requests.awaiting or self._requests_timer is not None:
+            return
+
+        @callback
+        def _overdue(_now: datetime) -> None:
+            self._requests_timer = None
+            if self.requests.awaiting:
+                self._async_requests_changed()
+
+        self._requests_timer = async_call_later(
+            self.hass,
+            ANSWER_TIMEOUT + timedelta(seconds=1),
+            HassJob(_overdue, cancel_on_shutdown=True),
+        )
+
+    @callback
+    def async_cancel_requests_timer(self) -> None:
+        """Stop waiting for an answer (the entry is being unloaded)."""
+        if self._requests_timer is not None:
+            self._requests_timer()
+            self._requests_timer = None
 
     @property
     def diverts_surplus(self) -> bool:

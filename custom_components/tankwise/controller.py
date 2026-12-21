@@ -549,6 +549,15 @@ class TankWiseController:
             else None
         )
 
+        # The refusal of the sun never holds a heating from the grid back:
+        # SolarSplit is told before any order of this step goes out.
+        coordinator.update_solar_opt_out(
+            now,
+            heating=self.boost is not None
+            or guardian
+            or bool(plan_heat)
+            or bool(degraded is not None and degraded.heat),
+        )
         decision = self.state.step(
             ControlInput(
                 now=now,
@@ -568,8 +577,12 @@ class TankWiseController:
                 guardian=guardian,
                 sell_surplus=self._sell_surplus(now, tank),
                 output=readings.regulator_output,
-                block_surplus=coordinator.solar_blocked,
-                grid_allowance=self._grid_allowance(now, tank),
+                block_surplus=coordinator.output_blocked,
+                grid_allowance=self._grid_allowance(
+                    now,
+                    tank,
+                    heating=plan_heat is True and self.boost is None and not guardian,
+                ),
                 grid_target=self._grid_target(),
                 maintenance=maintenance,
                 heater_switch_context=switch_state.context.id
@@ -598,6 +611,7 @@ class TankWiseController:
             # Saved at once: a restart must know what to give back.
             await coordinator.async_save_now()
         self.risk_reasons = self._risk_reasons(now, temperature, dues, degraded)
+        coordinator.async_watch_requests()
 
     async def _async_guardian(
         self,
@@ -791,8 +805,63 @@ class TankWiseController:
             return None
         return value if math.isfinite(value) else None
 
-    def _grid_allowance(self, now: datetime, tank: TankState) -> float | None:
+    def _grid_allowance(
+        self, now: datetime, tank: TankState, *, heating: bool
+    ) -> float | None:
         """Return the import (W) the planned grid heating of now may take.
+
+        Alone, what the plan allows (:meth:`_plan_allowance`). In a
+        cooperative session SolarSplit must agree to it first (it would take
+        the import for a lack of surplus and switch other loads off, and its
+        limit of the regulator would hold the import back): TankWise asks
+        while the plan heats (``heating``), uses what SolarSplit accepts,
+        which may be less, and tells it when the heating ends. None, and
+        manual mode at full power: SolarSplit does not know the message,
+        says no or does not answer in half a minute. 0: allowed, nothing to
+        import yet (the answer is awaited).
+        """
+        coordinator = self.coordinator
+        coordination, requests = coordinator.coordination, coordinator.requests
+        allowance = self._plan_allowance(now, tank)
+        if coordination.state != STATE_COOPERATIVE:
+            requests.release_allowance()
+            if (
+                allowance is not None
+                and coordination.cooperative
+                and not coordination.started
+            ):
+                return 0.0  # SolarSplit has not been greeted yet: wait for it
+            return allowance
+        if allowance is None or not heating or self.state.allowance_refused:
+            requests.release_allowance()
+            return None
+        start, end = self._heating_run(now)
+        granted = requests.grid_allowance(
+            now, dt_util.as_local(start).isoformat(), allowance, end
+        )
+        if granted is None or granted <= 0:
+            return granted
+        state = self.hass.states.get(
+            coordinator.config_entry.options.get(CONF_GRID_TARGET_ENTITY) or ""
+        )
+        try:
+            lowest = float(state.attributes.get("min", 0.0)) if state else 0.0
+        except TypeError, ValueError:
+            return None
+        return granted if granted >= lowest else None
+
+    def _heating_run(self, now: datetime) -> tuple[datetime, datetime]:
+        """Return the start and end of the planned grid heating run of now."""
+        plan = self.coordinator.planner.plan
+        for run in plan.heatings() if plan is not None else []:
+            if run.start <= now < run.end:
+                return run.start, run.end
+        slot = self.coordinator.planner.current_slot(now)
+        start = now if slot is None else slot.start
+        return start, start + SLOT
+
+    def _plan_allowance(self, now: datetime, tank: TankState) -> float | None:
+        """Return the import (W) the plan allows the grid heating of now.
 
         The heater power less the surplus the plan expects in this slot
         (already corrected with the real production): with the regulator in
@@ -800,10 +869,7 @@ class TankWiseController:
         there is and only the rest from the grid. None, and the heating
         runs in manual mode at full power as always: without the grid
         target entity or with the option off, without surplus expected, in
-        a rescue recharge, when the regulator would not take the value, and
-        in a cooperative session with SolarSplit (it would see the import
-        and switch other loads off, and the regulator would fill the gap
-        with more water heater).
+        a rescue recharge and when the regulator would not take the value.
         """
         coordinator = self.coordinator
         entity_id = coordinator.config_entry.options.get(CONF_GRID_TARGET_ENTITY)
@@ -811,7 +877,6 @@ class TankWiseController:
             not entity_id
             or not coordinator.parameters[CONF_GRID_ALLOWANCE]
             or not coordinator.diverts_surplus
-            or coordinator.coordination.state == STATE_COOPERATIVE
         ):
             return None
         planner = coordinator.planner

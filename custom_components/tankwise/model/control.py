@@ -32,7 +32,9 @@ must be in manual mode (full power from the grid) or in automatic mode
   mode. Never for a boost, the guardian, a rescue or the degraded rule.
 * Home away without solar heating (an option): the regulator output is
   switched off for the whole absence and on again when somebody is back,
-  only if TankWise switched it off. A boost still switches it on.
+  only if TankWise switched it off. A boost still switches it on. In a
+  cooperative session SolarSplit keeps the sun out instead (its limit of
+  the regulator goes to its minimum) and the output is left alone.
 * Regulator lost: if the regulator becomes unavailable while TankWise had it
   in manual mode (or the element heats outside the plan) and is still
   unavailable after a margin, the heater switch is opened as a last resort.
@@ -306,7 +308,8 @@ class ControlInput:
     block_surplus: bool = False
     # Grid allowance (W) for the planned grid heating of now: the import the
     # plan allows with the regulator in automatic. None: not applicable (no
-    # grid target entity, no surplus expected, a rescue, cooperative mode...).
+    # grid target entity, no surplus expected, a rescue, SolarSplit said no...).
+    # 0: allowed, with nothing to import yet (SolarSplit's answer is awaited).
     grid_allowance: float | None = None
     # The grid target of the regulator now (W); None: unknown or none.
     grid_target: float | None = None
@@ -751,6 +754,11 @@ class Controller:
             self._allowance_failed = True
             return None
         return max(0.0, data.grid_allowance)
+
+    @property
+    def allowance_refused(self) -> bool:
+        """Whether the regulator refused the grid target during this heating."""
+        return self._allowance_failed
 
     def allowance_failed(self) -> None:
         """The order for the grid target could not be sent: manual mode."""

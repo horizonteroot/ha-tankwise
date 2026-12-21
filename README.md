@@ -185,8 +185,8 @@ water region; everything TankWise learns by itself is folded under
 | Safety automations (see [Conflicting automations](#conflicting-automations)) | None |
 | Anti-legionella with the home empty: *Off* (no cycles while away), *Sun only* or *As usual* (see [Home away](#home-away)) | Off |
 | Anti-legionella cycle on return (a cycle before the water is used when somebody is back after more than 7 days without one) | On |
-| Heat with the sun with the home empty (off: the regulator output is switched off for the absence; it needs the *Regulator output switch*) | On |
-| Use grid allowance during solar hours (a planned grid heating with expected surplus runs with the regulator in automatic and its grid target raised to the allowed import; it needs the *Regulator grid target*; see [Grid allowance](#solar-forecast-correction-and-grid-allowance)) | On |
+| Heat with the sun with the home empty (off: the sun does not heat the water for the absence. Alone, the regulator output is switched off, which needs the *Regulator output switch*; in a cooperative session SolarSplit keeps the surplus for other loads; see [Home away](#home-away)) | On |
+| Use grid allowance during solar hours (a planned grid heating with expected surplus runs with the regulator in automatic and its grid target raised to the allowed import; it needs the *Regulator grid target*; in a cooperative session SolarSplit must accept it; see [Grid allowance](#solar-forecast-correction-and-grid-allowance)) | On |
 | Guardian: check before each appointment (see [Guardian](#guardian)); 0 = off | 45 min |
 | Notifications: which notices are sent (plan at risk, guardian activated, confirmed hot water shortage, unusual demand, return cycle done; see [Notifications](#notifications)) | None |
 | Notification targets: notify entities or notify actions; empty = a persistent notification | None |
@@ -350,7 +350,7 @@ are translated.
 | Thermostat cut-off temperature (diagnostic, disabled by default) | Median of the last 20 cut-offs (from 3; with 2 within 1 °C, their mean; before, the configured one), never above the highest cut-off observed + 1 °C. Attributes `reclose_margin` (how far below the cut-off the thermostat closes again: the median of the last 10 recloses observed, within 1.5 and 8 °C; 3 °C until the first one), `reclose_samples` and `last_reclose_rejection` (why the last reclose was not used: `draw`, `not_offered`, `maintenance`, `no_temperature`, `above_cutoff`) |
 | Effective capacity factor (diagnostic, disabled by default) | Share of the heating energy seen by the probe |
 | Mains water temperature (diagnostic) | Value in use and its source |
-| Coordination (diagnostic) | State of the coordination with SolarSplit: `independent`, `proposed`, `cooperative` or `degraded`; attributes `agreed_version`, `last_heartbeat`, `last_message`, `peer`, `peer_cooperative`, `cooperative_enabled` and `data_received` (see [Cooperative mode](#cooperative-mode-with-solarsplit)) |
+| Coordination (diagnostic) | State of the coordination with SolarSplit: `independent`, `proposed`, `cooperative` or `degraded`; attributes `agreed_version`, `last_heartbeat`, `last_message`, `peer`, `peer_cooperative`, `cooperative_enabled`, `data_received`, and what was asked of SolarSplit and what it answered in `grid_allowance` (`id`, `watts`, `until`, `status`, `reason`, `accepted_w`, `trimmed`) and `solar_opt_out` (`active`, `reason`, `status`, `answer`) (see [Cooperative mode](#cooperative-mode-with-solarsplit)) |
 
 The diagnostics include the learned parameters, the history import result,
 the observed days of the usage profile and the last 50 draws.
@@ -886,10 +886,22 @@ is not covered.
   surplus; the heating is a rescue recharge, a boost, the guardian or the
   degraded rule; the regulator is not available, does not take the value
   (out of the limits of the number, or not shown 30 seconds after the
-  order; manual mode then for the rest of that heating); and in a
-  **cooperative session with SolarSplit**: the protocol has no message for
-  an import the plan allows, so SolarSplit would take it for a lack of
-  surplus.
+  order; manual mode then for the rest of that heating).
+- In a **cooperative session with SolarSplit** the allowance is agreed with
+  it first, because SolarSplit would take the import for a lack of surplus
+  and switch other loads off, and its limit of the regulator would hold the
+  import back. TankWise sends `grid_allowance` (the watts, the end of the
+  heating run and its id) when the heating starts and again every minute.
+  While it is in force SolarSplit does not count that import against the
+  loads behind the water heater, does not hand out the power the heater
+  leaves free and raises the limit of the regulator by the allowance.
+  SolarSplit may accept less than asked because of the power limit of the
+  house: TankWise then uses what was accepted. When the heating ends
+  TankWise releases the allowance. **Manual mode at full power** when
+  SolarSplit says no (the power limit of the house, shadow mode, paused,
+  the water heater not managed), ends the allowance, does not answer in 30
+  seconds, or is older than 0.14.0 and does not know the message. While the
+  answer is awaited the regulator stays in automatic with its own target.
 - Away there is no grid heating, so there is nothing to allow.
 - The **Requested power** sensor asks for the allowance, not for the full
   power, while it lasts.
@@ -923,6 +935,13 @@ on each other. The contract between them is
   of the sun per hour and its planned grid heating. SolarSplit sends the solar
   state, the power margin, the sun allocated to the heater and the expected
   and reserved surplus per hour.
+- TankWise also asks two things of SolarSplit (0.14.0 or later), each
+  answered with a `request_result`: the **grid allowance** of a planned
+  grid heating in hours with sun (see [Grid
+  allowance](#solar-forecast-correction-and-grid-allowance)) and **no sun
+  for an empty home** when *Heat with the sun with the home empty* is off
+  (see [Home away](#home-away)). The **Coordination** sensor shows both
+  and the answers in its attributes `grid_allowance` and `solar_opt_out`.
 - TankWise then plans with the reserve SolarSplit sends instead of reading
   the *Reserved surplus* input, and SolarSplit takes the heater's urgency from
   TankWise's message instead of *Plan at risk*. TankWise still writes the
@@ -1004,11 +1023,23 @@ or unavailable is an occupied home.
   absence, in the modes that act, and on again on return; only an output
   that was on is switched, so one that was already off stays off. The plan
   then counts on no surplus, so *Sun only* plans nothing. Without that
-  switch the option does nothing. It does nothing either in a cooperative
-  session with SolarSplit: the protocol has no message to say that the
-  water heater wants no energy, and SolarSplit would keep the surplus
-  reserved for an output that is off. A boost always switches the output
+  switch the option does nothing. A boost always switches the output
   on and heats.
+
+  In a **cooperative session with SolarSplit** (0.14.0 or later) TankWise
+  does not touch the output: it tells SolarSplit that the water heater
+  wants no sun (`solar_opt_out`, sent again every minute). SolarSplit then
+  closes the power limit of the regulator, reserves nothing for the water
+  heater and gives the surplus to its next loads or to the grid; no
+  *Regulator output switch* is needed. The refusal never holds a heating
+  from the grid back: TankWise withdraws it before a boost, the guardian,
+  a rescue or the anti-legionella cycle of the return, and when somebody is
+  back. If SolarSplit cannot do it (shadow mode, paused, the water heater
+  not managed) or does not answer in 30 seconds, TankWise switches the
+  output off itself as it does alone, and hands over when SolarSplit
+  accepts. With an older SolarSplit the option does nothing in a
+  cooperative session, as before. In `degraded` TankWise is alone and
+  switches the output off.
 
 Days away are still not learned from, as before.
 

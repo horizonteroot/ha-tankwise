@@ -7,6 +7,85 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-21
+
+Two things TankWise now asks of SolarSplit in a cooperative session, for a
+water heater behind a diverter. Until now both were left out there: the grid
+allowance of 0.29.0 was manual mode at full power, and *Heat with the sun
+with the home empty* did nothing. Both are new messages of the
+[coordination protocol](docs/coordination-protocol.md), each one its own
+capability.
+
+### Added
+
+- **Grid allowance agreed with SolarSplit** (`grid_allowance`, SolarSplit
+  0.14.0 or later). In a cooperative session a planned grid heating in a
+  slot with expected surplus asks SolarSplit for its allowance: the watts,
+  the end of the heating run and its id, sent when the heating starts and
+  again every minute. SolarSplit then does not take that import for a lack
+  of surplus (the loads behind the water heater stay on), does not hand out
+  the power the heater leaves free and raises its limit of the regulator by
+  the allowance.
+  - TankWise uses the allowance only once SolarSplit accepts it, and then
+    the watts accepted: fewer than asked when the power limit of the house
+    leaves no room for more.
+  - Manual mode at full power, as in 0.29.0, when SolarSplit rejects it or
+    ends it (the power limit of the house, shadow mode, paused, the water
+    heater not managed), does not answer in 30 seconds, or is an older
+    version that does not know the message. While the answer is awaited the
+    regulator stays in automatic with its own grid target.
+  - The allowance is released when the heating ends or goes on in manual
+    mode (a boost, the guardian, the end of the sun), and asked again after
+    a restart of either side in the middle of a heating. The original grid
+    target of the regulator is kept and put back as before.
+- **No sun for an empty home, through SolarSplit** (`solar_opt_out`,
+  SolarSplit 0.14.0 or later). With *Heat with the sun with the home empty*
+  off and the home away, in a cooperative session TankWise tells SolarSplit
+  that the water heater wants no sun, again every minute. SolarSplit closes
+  its limit of the regulator, reserves nothing for the water heater and
+  gives the surplus to its next loads or to the grid. No *Regulator output
+  switch* is needed for it, and the plan counts on no sun.
+  - It never holds a heating from the grid back: TankWise withdraws it
+    before a boost, the guardian, a rescue, a planned grid heating and the
+    anti-legionella cycle of the return, and when somebody is back.
+  - When SolarSplit cannot do it (shadow mode, paused, the water heater not
+    managed) or does not answer in 30 seconds, TankWise switches the
+    regulator output off itself, as it does alone, and switches it on again
+    when SolarSplit takes over.
+- The **Coordination** sensor shows what was asked and what SolarSplit
+  answered in the attributes `grid_allowance` (`id`, `watts`, `until`,
+  `status`, `reason`, `accepted_w`, `trimmed`) and `solar_opt_out`
+  (`active`, `reason`, `status`, `answer`); both are in the diagnostics too.
+
+### Changed
+
+- The help of **Cooperative mode with SolarSplit** said that the two
+  integrations only checked that the other one was there. It now says what
+  changes in a cooperative session: the urgency, the capacity, the reserve
+  of surplus, the grid allowance and the solar opt-out. The help of *Heat
+  with the sun with the home empty* and of *Use grid allowance during solar
+  hours*, and the README, say what each does in a cooperative session.
+- TankWise announces three more capabilities in its hello: `grid_allowance`,
+  `solar_opt_out` and `request_result`.
+
+### When updating
+
+- **Update both: TankWise 0.30.0 and SolarSplit 0.14.0.** Each one works
+  with an older version of the other, but then neither request is used and
+  everything is as in 0.29.0: manual mode at full power for a planned grid
+  heating in a cooperative session, and nothing done about the sun of an
+  empty home there.
+- No new option, no migration and nothing learned is lost.
+- For the grid allowance: the *Regulator grid target* of the optional
+  inputs and *Use grid allowance during solar hours* (on by default), as in
+  0.29.0. In SolarSplit, the contracted power must be configured for the
+  power limit of the house to trim it.
+- For an empty home without sun: switch *Heat with the sun with the home
+  empty* off. SolarSplit must be acting on the water heater (shadow mode
+  off, its master switch on, the heater's **Manage** on); otherwise
+  TankWise does it itself, which needs the *Regulator output switch*.
+- Outside a cooperative session nothing changes.
+
 ## [0.29.0] - 2026-12-21
 
 A planned grid heating with the sun out. On 21 December the plan bought the

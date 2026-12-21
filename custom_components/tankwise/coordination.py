@@ -45,6 +45,11 @@ MESSAGE_SOLAR_ALLOCATION = "solar_allocation"
 MESSAGE_SURPLUS_FORECAST = "surplus_forecast"
 MESSAGE_SOLAR_STATE = "solar_state"
 MESSAGE_POWER_MARGIN = "power_margin"
+# Requests of the water heater's side, and SolarSplit's answer to them: the import a
+# planned grid heating takes on purpose, and no sun for now.
+MESSAGE_GRID_ALLOWANCE = "grid_allowance"
+MESSAGE_SOLAR_OPT_OUT = "solar_opt_out"
+MESSAGE_REQUEST_RESULT = "request_result"
 DATA_MESSAGES: dict[str, tuple[str, ...]] = {
     "tankwise": (
         MESSAGE_HEATER_NEED,
@@ -52,18 +57,34 @@ DATA_MESSAGES: dict[str, tuple[str, ...]] = {
         MESSAGE_URGENCY,
         MESSAGE_SOLAR_VALUE,
         MESSAGE_GRID_HEATING_PLAN,
+        MESSAGE_GRID_ALLOWANCE,
+        MESSAGE_SOLAR_OPT_OUT,
     ),
     "solarsplit": (
         MESSAGE_SOLAR_ALLOCATION,
         MESSAGE_SURPLUS_FORECAST,
         MESSAGE_SOLAR_STATE,
         MESSAGE_POWER_MARGIN,
+        MESSAGE_REQUEST_RESULT,
     ),
 }
-# Both sides implement every data message of version 1: each one sends its own and
-# understands the other side's.
-DATA_CAPABILITIES: tuple[str, ...] = tuple(
-    kind for kinds in DATA_MESSAGES.values() for kind in kinds
+# Requests and their answers: acted on when they arrive, not kept as "the last value".
+REQUEST_MESSAGES: tuple[str, ...] = (MESSAGE_GRID_ALLOWANCE, MESSAGE_SOLAR_OPT_OUT)
+# Both sides implement the nine data messages of the first releases, in the order they
+# have always been announced; then the requests and their answer.
+DATA_CAPABILITIES: tuple[str, ...] = (
+    MESSAGE_HEATER_NEED,
+    MESSAGE_CAPACITY_NOW,
+    MESSAGE_URGENCY,
+    MESSAGE_SOLAR_VALUE,
+    MESSAGE_GRID_HEATING_PLAN,
+    MESSAGE_SOLAR_ALLOCATION,
+    MESSAGE_SURPLUS_FORECAST,
+    MESSAGE_SOLAR_STATE,
+    MESSAGE_POWER_MARGIN,
+    MESSAGE_GRID_ALLOWANCE,
+    MESSAGE_SOLAR_OPT_OUT,
+    MESSAGE_REQUEST_RESULT,
 )
 # A changed value is sent at most once a minute. Update cycles are not exact, so
 # an interval counts as elapsed a few seconds early.
@@ -117,6 +138,7 @@ class Coordination:
         regulator_entities: Callable[[], Iterable[str]],
         maintenance: Callable[[], bool] = lambda: False,
         capabilities: Iterable[str] = (),
+        on_result: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         """Set up the session; nothing is sent until async_start."""
         self.hass = hass
@@ -127,6 +149,12 @@ class Coordination:
         self._regulator_entities = regulator_entities
         self._maintenance = maintenance
         self.capabilities = tuple(capabilities)
+        self._on_result = on_result
+        # Whether async_start has run: before it nobody has been greeted yet.
+        self.started = False
+        # Counts the sessions: a hello, or a session that becomes cooperative, starts a
+        # new one, and the requests made in the one before must be made again.
+        self.epoch = 0
         self.state = STATE_INDEPENDENT
         self.peer: Peer | None = None
         self.last_heartbeat: datetime | None = None  # last heartbeat received
@@ -154,6 +182,7 @@ class Coordination:
         )
         if self._peer_entries():
             self._send(MESSAGE_HELLO, self._hello_payload(reply=False))
+        self.started = True
         self._update()
 
     async def async_stop(self) -> None:
@@ -286,6 +315,18 @@ class Coordination:
         self._sent[kind] = (payload, now)
         return True
 
+    def send(self, kind: str, payload: dict[str, Any]) -> bool:
+        """Send a message at once (a request); False when it cannot go out."""
+        if not self.can_send(kind):
+            return False
+        assert self.peer is not None
+        self._send(kind, payload, to=self.peer.entry_id)
+        return True
+
+    def peer_announced(self, kind: str) -> bool:
+        """Whether the peer of the session announced this message type in its hello."""
+        return self.peer is not None and kind in self.peer.capabilities
+
     def received(self, kind: str) -> dict[str, Any] | None:
         """The last payload of this type from the peer; None outside cooperative."""
         if self.state != STATE_COOPERATIVE:
@@ -364,6 +405,12 @@ class Coordination:
             return  # a message type of a later phase or version: ignored
         self.last_message = {"type": kind, "sender": sender, "time": now.isoformat()}
         self._update()
+        if (
+            kind == MESSAGE_REQUEST_RESULT
+            and self.state == STATE_COOPERATIVE
+            and self._on_result is not None
+        ):
+            self._on_result(payload)
 
     def _on_hello(self, entry_id: str, payload: dict[str, Any], now: datetime) -> None:
         versions = tuple(
@@ -389,6 +436,7 @@ class Coordination:
         # until it sends it again.
         self._sent.clear()
         self._received.clear()
+        self.epoch += 1
         if not (
             current is not None
             and current.entry_id != entry_id
@@ -414,7 +462,8 @@ class Coordination:
             or kind not in self.capabilities
         ):
             return False
-        self._received[kind] = (payload, now)
+        if kind != MESSAGE_REQUEST_RESULT:
+            self._received[kind] = (payload, now)
         return True
 
     def _on_heartbeat(
@@ -485,6 +534,7 @@ class Coordination:
             self._sent.clear()
         elif self.state != STATE_COOPERATIVE:
             self._sent.clear()  # a new cooperative session: send everything
+            self.epoch += 1
         if state == STATE_COOPERATIVE:
             self._was_cooperative = True
         elif state in (STATE_INDEPENDENT, STATE_PROPOSED):

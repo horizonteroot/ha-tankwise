@@ -507,10 +507,14 @@ Dynamic programming over 144 slots of 15 minutes:
   - *Solar heating while away* off: the controller keeps the regulator
     output off (`ControlInput.block_surplus`, the same ownership as selling
     the surplus, but only an output that was on is taken) and the plan
-    counts on no surplus. Not in a cooperative session: the protocol has no
-    message for "the water heater wants no energy" (`accepts_heat` is what
-    the thermostat does, `wanted_w` is not used by SolarSplit), so it is
-    left out there rather than invented.
+    counts on no surplus. In a cooperative session SolarSplit keeps the
+    sun out instead (`solar_opt_out`, 0.30): `coordinator.no_sun_wanted` is
+    the wish, `output_blocked` whether TankWise itself keeps the output
+    off (alone, or when SolarSplit knows the message and refuses or does
+    not answer) and `solar_blocked` whether the plan counts on no sun. The
+    controller withdraws the refusal before any heating from the grid
+    (`update_solar_opt_out`, called before the step). With a SolarSplit
+    that does not know the message nothing is done, as in 0.28.
 - **Runs**: grid heating runs of more than two hours (counting the heating
   already done) are split with a pause and the plan is computed again. From
   0.23 the pause goes before the last two hours of the run
@@ -557,10 +561,20 @@ after the order, or an order that fails, ends the allowance for that
 heating: manual mode at full power. The Home Assistant controller gives the
 allowance (`heater power − Planner.expected_surplus_at(now)`) only with the
 entity and the option, a planned grid slot that is not a rescue, 100 W or
-more of expected surplus, a value inside the limits of the number, and
-outside a cooperative session: `docs/coordination-protocol.md` has no
-message for an import the plan allows, and SolarSplit would read it as a
-lack of surplus. The safeties are unchanged: every one of them gives the
+more of expected surplus and a value inside the limits of the number
+(`controller._plan_allowance`). In a cooperative session (0.30) the
+allowance is agreed with SolarSplit first, which would read the import as a
+lack of surplus: `coordination_requests.Requests` sends `grid_allowance`
+with the id of the heating run (its start), the watts and the end of the
+run, again every minute, and hands the controller what SolarSplit accepted
+(less than asked when it was trimmed), 0 while the answer is awaited (the
+regulator stays in automatic with its own target) or None, which is manual
+mode at full power: rejected, ended by SolarSplit, no answer in 30 seconds
+(`ANSWER_TIMEOUT`; a timer asks for an update when it is due) or a
+SolarSplit that did not announce `grid_allowance` and `request_result`.
+The allowance is released when the heating ends or goes on in manual mode,
+and asked again after every new hello (`Coordination.epoch`), since
+SolarSplit drops it then. The safeties are unchanged: every one of them gives the
 regulator back in automatic, which is where an allowance already has it,
 and the original target goes back with them.
 
@@ -1020,6 +1034,14 @@ the next 24 h; 0 where the plan sells the surplus or the tank is full) and
 and never stops the update. The planner takes the reserve from SolarSplit's
 `surplus_forecast` (`reserved_if_not_urgent`) while it is received, and from
 the *Reserved surplus* input otherwise (`reserve_source` in the diagnostics).
+
+**Requests (0.30).** `coordination_requests.py` holds what TankWise asks of
+SolarSplit, `grid_allowance` and `solar_opt_out`, and its answers
+(`request_result`, handed over by `Coordination` through `on_result` and
+never kept with the data messages). They are sent at once with
+`Coordination.send()`, only in a cooperative session and only when the peer
+announced the message and `request_result`. An answer that changes what
+TankWise may do asks for an update of the coordinator at once.
 
 `accepts_heat` tells SolarSplit whether the tank takes heat if it is offered
 power now, so that SolarSplit reserves the surplus for the heater or gives it to
