@@ -1,2 +1,6 @@
 pytest-homeassistant-custom-component
+# Home Assistant 2026.10 pins habluetooth 7 for its own bluetooth component;
+# nothing pins it for the test plugin, and habluetooth 10 dropped a helper
+# the plugin's fixtures patch (habluetooth.util.recover_adapter).
+habluetooth>=7,<8
 ruff
