@@ -135,6 +135,8 @@ NEW_TANK_KEYS = {
     "cold_liters": None,
     "hot_source": None,
     "hot_anchored": None,
+    # 0.27.0: the tank is uniform (the probe in the sheath tells the hot layer).
+    "uniform": True,
 }
 # Added inside the stored meter check by 0.23.0 (the full charge under way).
 NEW_METER_CHECK_KEYS = {"full", "full_checked", "liters_since_full", "volume"}

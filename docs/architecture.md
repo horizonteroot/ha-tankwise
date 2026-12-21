@@ -774,6 +774,33 @@ published and planned with.
   layer (`SOURCE_SHEATH`). With the probe in the cold water (below half the
   way from the mains to the hot layer) the cold layer is at least the volume
   below the probe; the hot layer is not touched.
+- **0.27: heating by layers and a narrower probe.** Two draws of 20/12
+  found the top 7 °C hotter than the model. (1) A 2 L draw read 51.6 °C
+  "steady" at the outlet with the fitting still warming up and the hot layer
+  was set there; nine minutes later 19 L came out at 57.2 °C. An outlet
+  reading now lowers the hot layer only once the draw has run
+  `OUTLET_LOWER_MIN_L` (`_anchor_hot`, and the same at the end of the draw);
+  a reading above the model always counts. (2) A heating left the tank
+  uniform at 54 °C; 9 L drawn afterwards took the probe in the sheath from
+  57.8 to 49.4 °C (mains water comes in next to it) and at rest
+  `_sheath_layers` brought the hot layer and the mean down to it, 4 °C in an
+  hour, with the outlet still at 52.6 °C three hours later. The offset of
+  the probe was learned on a uniform tank, so the probe now tells the hot
+  layer only while `_uniform` holds: set by a cut-off (`_calibrate`) and by
+  `_settle_layers` when the tank is one layer with the element heating,
+  cleared by a draw of `SHEATH_UNIFORM_MAX_DRAW_L` (`_take_litres`), kept in
+  the store (`uniform`; a store of 0.26 starts uniform with fewer cold
+  litres than that). With two layers and the probe in the lower one
+  (`_cold_liters` beyond the volume below it, less the margin) only the
+  lower layer is corrected: the mean by `liters / V` of the excess, at rest
+  and while heating. `_update_hot` no longer mixes the hot layer into the
+  mean while the element heats: the energy goes into the lower layer, the
+  hot one only loses its losses, and they merge within `LAYER_MERGE_MARGIN`.
+  `TankState.lower_layer_temperature` publishes the lower layer. Replayed
+  over the 18 real draws of 8 L or more of 18-20/12
+  (`tests/fixtures/sheath_2026-12-18_20.json`): 1.24 °C of mean error with
+  0.26.2 (the sensor read 1.34), 0.75 °C with 0.27.0, the worst from 6.8 to
+  1.6 °C.
 - `raw_useful_liters` and `profile` use the two layers
   (`layered_useful_liters`, `layered_profile`) when they are followed and the
   linear profile otherwise. `usable_factor_now` skips the tepid share while

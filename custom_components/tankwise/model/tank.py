@@ -318,6 +318,20 @@ SHEATH_COLD_SHARE = 0.5
 SHEATH_HEATING_TAU = timedelta(minutes=5)
 # The two layers are one again when the cold one is this close to the hot one.
 LAYER_MERGE_MARGIN = 0.5  # °C
+# 0.27. The offset of the probe in the sheath was learned on a uniform tank
+# (after thermostat cut-offs). It tells the temperature of the hot layer only
+# while the tank is still uniform: left so by a cut-off, or by a heating that
+# brought the lower layer up to the hot one, with no draw of this many litres
+# since. A draw lets mains water in next to the probe, low in the tank
+# (20/12: 9 L drawn from a uniform tank at 54 °C took the probe from 57.8 to
+# 49.4 °C while the outlet still gave 53.3 °C, and 52.6 °C three hours later).
+SHEATH_UNIFORM_MAX_DRAW_L = 3.0
+# An immersion outlet probe reads the water that flows past it, never more:
+# any reading can raise the hot layer. It lowers it only once the draw has
+# run this many litres: before that the fitting is still warming up, however
+# steady it looks (20/12 16:38: a 2 L draw "steady" at 51.6 °C left the hot
+# layer at 50.1 °C; nine minutes later 19 L came out at 57.2 °C).
+OUTLET_LOWER_MIN_L = 3.0
 # The hot layer counts as measured (outlet, or the probe inside it) for this
 # long after the reading; later it is the model's again.
 HOT_ANCHOR_FRESH = timedelta(hours=3)
@@ -1115,6 +1129,10 @@ class TankState:
     thermocline_liters: float | None = None
     hot_layer_temperature: float | None = None
     reconcile_source: str | None = None
+    # 0.27. The temperature of the lower layer (the water below the
+    # thermocline, which a heating warms first); the mean when the tank is
+    # one layer. None: the layers are not followed.
+    lower_layer_temperature: float | None = None
     # 0.25.1, for the plan: k_use by temperature of a hot layer a probe has
     # measured, and the hours that measurement still stands (0: not measured).
     usable_curve_measured: tuple[tuple[float, float], ...] = ()
@@ -1398,6 +1416,11 @@ class TankModel:
         self._cold_liters: float | None = None
         self._hot_source: str | None = None
         self._hot_anchored: datetime | None = None
+        # 0.27. The tank was left uniform (a thermostat cut-off, or a heating
+        # that merged the layers) and no draw of SHEATH_UNIFORM_MAX_DRAW_L
+        # has been made since: the probe in the sheath can tell the
+        # temperature of the hot layer.
+        self._uniform = True
         # Accuracy samples of an older basis dropped when the store was read.
         self.accuracy_discarded = 0
         # When the water heater was replaced (``reset_tank``): a history
@@ -2440,6 +2463,7 @@ class TankModel:
         self._cold_liters = None
         self._hot_source = None
         self._hot_anchored = None
+        self._uniform = True
         self._equivalent = None
         self._calibration_count = 0
         self._last_calibration = None
@@ -2714,6 +2738,8 @@ class TankModel:
             "cold_liters": self._cold_liters,
             "hot_source": self._hot_source,
             "hot_anchored": _iso(self._hot_anchored),
+            # 0.27: new key only (an older version ignores it).
+            "uniform": self._uniform,
         }
 
     @classmethod
@@ -2916,6 +2942,15 @@ class TankModel:
                 source if source in (SOURCE_OUTLET, SOURCE_SHEATH) else None
             )
             model._hot_anchored = _from_iso(data.get("hot_anchored"))
+            uniform = data.get("uniform")
+            if isinstance(uniform, bool):
+                model._uniform = uniform
+            else:
+                # Saved before 0.27: uniform unless a draw has left cold
+                # water below the hot layer.
+                model._uniform = (model._cold_liters or 0.0) < (
+                    SHEATH_UNIFORM_MAX_DRAW_L
+                )
             last = data.get("last_draw_reconciliation")
             model.last_draw_reconciliation = (
                 dict(last) if isinstance(last, dict) else None
@@ -3167,7 +3202,12 @@ class TankModel:
         """Follow the hot layer at the top: losses lower it, heating raises it.
 
         Draws do not: cold water enters at the bottom and the water at the
-        top leaves at its temperature until it runs out (plug flow).
+        top leaves at its temperature until it runs out (plug flow). Nor
+        does a heating while there is colder water below: the element is at
+        the bottom, the water it heats rises only as far as water as warm as
+        itself, and the energy goes into the lower layer (it is in the mean)
+        until that one reaches the hot layer. Then they are one and the
+        whole tank heats (:meth:`_settle_layers`).
         """
         if self._equivalent is None:
             return
@@ -3175,7 +3215,7 @@ class TankModel:
         rate = self._ua / (params.heat_capacity * 1000)  # 1/h
         hours = elapsed.total_seconds() / 3600
         hot = ambient + (hot - ambient) * math.exp(-rate * hours)
-        if hot > self._equivalent:
+        if hot > self._equivalent and self._heater.state is not HeaterState.HEATING:
             # At rest the hot layer mixes with the water below it: its excess
             # over the mean fades (1-2/12: 49-54 °C over a 34 °C mean in the
             # evening, 38-39 °C the next morning).
@@ -3220,6 +3260,11 @@ class TankModel:
             self._hot = mean
             self._hot_source = None
             self._hot_anchored = None
+        if liters <= 0 and self._heater.state is HeaterState.HEATING:
+            # One layer with the element heating it from the bottom (the
+            # heating brought the lower layer up to the hot one, or a draw
+            # found no hotter water at the top): uniform, as after a cut-off.
+            self._uniform = True
         self._cold_liters = liters
 
     def _sheath_steady(self, now: datetime) -> bool:
@@ -3242,22 +3287,30 @@ class TankModel:
     ) -> None:
         """Use a settled probe in the sheath for what it can say of the layers.
 
-        With the thermocline below it (fewer litres drawn since the tank was
-        mixed than the tank holds below the probe, less a margin) the probe
-        is inside the hot layer: a hot layer the model holds hotter than the
-        probe reads is brought down to it, and the energy with it. With the
-        cold water at the probe it only says where the thermocline is: at
-        the probe or above it. The temperature of the hot layer is then the
-        outlet's business, never the probe's.
+        The probe sits low in the tank, next to the thermostat and the cold
+        water inlet, and its offset over the water was learned on a uniform
+        tank. So it tells the temperature of the hot layer only while the
+        tank is still uniform (:attr:`_uniform`: a cut-off or a heating that
+        merged the layers, and no draw of a few litres since): then a hot
+        layer the model holds hotter than the probe reads is brought down to
+        it, and the energy with it.
+
+        With two layers it is the lower one the probe is in, once the litres
+        drawn reach the volume below it (less a margin): a lower layer the
+        model holds warmer than the probe reads is brought down to it, and
+        the hot layer is left alone. Its temperature is then the outlet's
+        business, never the probe's. A cold probe also says where the
+        thermocline is: at the probe or above it. With fewer litres drawn
+        the probe is between the two and says nothing.
 
         The probe is slow, so it is used once it has stopped moving, with no
         draw for :data:`SHEATH_REST`. And while the element heats and the
         probe rises with it: the thermostat shares the sheath and has not
-        opened, so the hot layer is not above the probe either, and the
-        model follows it at once (:data:`SHEATH_HEATING_TAU`); that says
-        nothing of where the layers are, and is no measurement of the hot
-        layer. A probe that does not move while the element heats is not in
-        the water being heated: it bounds nothing.
+        opened, so the water around it (the lower layer, or the whole of a
+        uniform tank) is not above the probe either, and the model follows
+        it at once (:data:`SHEATH_HEATING_TAU`); that is no measurement of
+        the hot layer. A probe that does not move while the element heats is
+        not in the water being heated: it bounds nothing.
         """
         if (
             params.probe_at_top
@@ -3278,11 +3331,13 @@ class TankModel:
         water = self._probe - self.probe_offset(params)
         mains = params.mains_temperature
         hot = max(self._hot, self._equivalent)
+        tau = SLOW_CORRECTION_TAU if steady else SHEATH_HEATING_TAU
+        alpha = 1.0 - math.exp(-elapsed / tau)
         if self._cold_liters <= below - THERMOCLINE_MARGIN_L:
+            if not self._uniform:
+                return
             excess = hot - water - METERED_PROBE_DEADBAND
             if excess > 0:
-                tau = SLOW_CORRECTION_TAU if steady else SHEATH_HEATING_TAU
-                alpha = 1.0 - math.exp(-elapsed / tau)
                 drop = alpha * excess
                 share = (volume - self._cold_liters) / volume
                 self._hot = self._clamp_temperature(hot - drop, params)
@@ -3293,7 +3348,17 @@ class TankModel:
                 # The probe agrees with the hot layer (or has brought it down).
                 self._hot_source = SOURCE_SHEATH
                 self._hot_anchored = now
-        elif steady and water <= mains + SHEATH_COLD_SHARE * (hot - mains):
+            return
+        # The probe is in the lower layer: only that one follows it.
+        liters, lower = cold_layer(
+            volume, self._equivalent, hot, mains, self._cold_liters
+        )
+        excess = lower - water - METERED_PROBE_DEADBAND
+        if liters > 0 and excess > 0:
+            self._equivalent = self._clamp_temperature(
+                self._equivalent - alpha * excess * liters / volume, params
+            )
+        if steady and water <= mains + SHEATH_COLD_SHARE * (hot - mains):
             self._cold_liters = max(self._cold_liters, below)
 
     def _sheath_rising(self, now: datetime) -> bool:
@@ -3720,6 +3785,7 @@ class TankModel:
             self._cold_liters = 0.0
         self._hot_source = None
         self._hot_anchored = None
+        self._uniform = True
         self._calibration_count += 1
         self._last_calibration = now
         # As the probe reads it: the offset is learned against it.
@@ -4258,7 +4324,23 @@ class TankModel:
         self._outlet_measured = (moment, value)
         if self._equivalent is not None:
             draw.outlet_margin = value - self._equivalent
-        # The water leaving is the hot layer: measured.
+        self._anchor_hot(draw, value, moment, params)
+
+    def _anchor_hot(
+        self, draw: _MeterDraw, value: float, moment: datetime, params: TankParams
+    ) -> None:
+        """Set the hot layer at what an immersion outlet probe reads.
+
+        The water leaving is the hot layer: measured. A reading above the
+        model always counts (the probe never reads more than the water); one
+        below it only once the draw has run :data:`OUTLET_LOWER_MIN_L`.
+        """
+        if (
+            draw.liters < OUTLET_LOWER_MIN_L
+            and self._hot is not None
+            and value < self._hot
+        ):
+            return
         self._hot = self._clamp_temperature(value, params)
         self._hot_source, self._hot_anchored = SOURCE_OUTLET, moment
 
@@ -4361,6 +4443,10 @@ class TankModel:
         if self._cold_liters is not None:
             # As much cold water came in at the bottom.
             self._cold_liters = min(params.volume_l, self._cold_liters + liters)
+        if draw.liters >= SHEATH_UNIFORM_MAX_DRAW_L:
+            # ... next to the probe in the sheath: it no longer reads the
+            # water of the hot layer.
+            self._uniform = False
         if self._equivalent is None:
             return
         drop = self.capacity_factor(params) * energy / params.heat_capacity
@@ -4706,7 +4792,15 @@ class TankModel:
                 "correction_kwh": round((self._equivalent - before) * capacity, 3),
                 "reconcile_source": SOURCE_OUTLET,
             }
-        if draw.settled_outlet is not None and self._equivalent is not None:
+        if (
+            draw.settled_outlet is not None
+            and self._equivalent is not None
+            and (
+                draw.liters >= OUTLET_LOWER_MIN_L
+                or self._hot is None
+                or draw.settled_outlet >= self._hot
+            )
+        ):
             self._hot = self._clamp_temperature(
                 max(draw.settled_outlet, self._equivalent), params
             )
@@ -5484,6 +5578,7 @@ class TankModel:
             thermocline_liters=layers[1] if layers is not None else None,
             hot_layer_temperature=layers[0] if layers is not None else None,
             reconcile_source=self.reconcile_source if layers is not None else None,
+            lower_layer_temperature=layers[2] if layers is not None else None,
             usable_curve_measured=(
                 self.usable_curve(params, measured=True)
                 if stratified and layers is not None

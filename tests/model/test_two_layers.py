@@ -250,11 +250,10 @@ def test_the_drop_of_a_32_litre_shower_is_what_left_the_tank() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_a_steady_probe_in_the_hot_layer_brings_it_down() -> None:
-    """The thermocline below the probe, the probe at 50 °C: it is believed."""
+def test_a_steady_probe_in_a_uniform_tank_brings_the_hot_layer_down() -> None:
+    """A uniform tank, a sip of 2 L, the probe at 50 °C: it is believed."""
     feed = _house(probe=50.0, mean=60.0)
-    for _ in range(2):  # 10 L drawn: the cold water is far below the probe
-        feed.minute(5, _warming(27.0, 60.0))
+    feed.minute(2, _warming(27.0, 60.0))  # too little to disturb the probe
     feed.rest(4)
     assert not feed.model.thermocline_above_probe(SHEATH)
     start = feed.state
@@ -265,6 +264,29 @@ def test_a_steady_probe_in_the_hot_layer_brings_it_down() -> None:
     assert state.reconcile_source == SOURCE_SHEATH
     assert state.hot_layer_temperature == pytest.approx(water + 1.0, abs=1.0)
     assert state.equivalent_temperature < start.equivalent_temperature - 8
+    assert state.thermocline_liters == pytest.approx(2.5, abs=1.5)
+
+
+def test_after_a_draw_the_probe_no_longer_tells_the_hot_layer() -> None:
+    """0.27: 10 L drawn let mains water in next to the probe.
+
+    20/12: 9 L from a uniform tank at 54 °C took the probe from 57.8 to
+    49.4 °C; the model followed it down 4 °C in an hour, and the next draw
+    came out at 52.6 °C.
+    """
+    feed = _house(probe=50.0, mean=60.0)
+    for _ in range(2):
+        feed.minute(5, _warming(27.0, 60.0))
+    feed.rest(4)
+    assert not feed.model.thermocline_above_probe(SHEATH)
+    start = feed.state
+    _rest(feed, 6 * 60)
+    state = feed.state
+    assert state.reconcile_source == SOURCE_OUTLET
+    # Six hours of losses and of mixing with the 10 L below: not the 14 °C
+    # down to the probe.
+    assert state.hot_layer_temperature == pytest.approx(55.5, abs=1.0)
+    assert state.equivalent_temperature > start.equivalent_temperature - 2.5
     assert state.thermocline_liters == pytest.approx(10, abs=2)
 
 

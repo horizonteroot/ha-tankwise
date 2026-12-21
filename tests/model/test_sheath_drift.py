@@ -227,16 +227,27 @@ def _reheat_after_a_long_draw() -> _House:
     return feed
 
 
-def test_the_probe_in_the_cold_water_does_not_hold_the_heating_back(
+def test_the_probe_in_the_lower_layer_does_not_touch_the_hot_one(
     monkeypatch,
 ) -> None:
-    """After a long draw the probe is in the cold layer: it bounds nothing."""
+    """After a long draw the probe is in the lower layer: it follows that one.
+
+    0.27: the lower layer is not above what the probe reads while the
+    element heats (less its offset, plus the dead band); the hot layer above
+    it is the outlet's business.
+    """
     state = _reheat_after_a_long_draw().state
     monkeypatch.setattr(TankModel, "_sheath_layers", lambda *args: None)
     alone = _reheat_after_a_long_draw().state
-    assert state.equivalent_temperature == alone.equivalent_temperature
-    assert state.hot_layer_temperature == alone.hot_layer_temperature
+    assert state.hot_layer_temperature == pytest.approx(
+        alone.hot_layer_temperature, abs=0.05
+    )
     assert state.hot_layer_temperature > 49
+    # 0.75 kWh into 40 L would leave them at 43 °C; the probe reads 40 °C,
+    # so the water around it is at 35 °C.
+    assert alone.lower_layer_temperature == pytest.approx(43.0, abs=1.0)
+    assert state.lower_layer_temperature == pytest.approx(40.0 - OFFSET, abs=1.5)
+    assert state.thermocline_liters == pytest.approx(40, abs=2)
 
 
 def test_a_cutoff_still_sets_the_model_at_the_probe() -> None:

@@ -84,6 +84,9 @@ async def test_the_layers_are_published(
     await hass.async_block_till_done()
     attributes = hass.states.get(TANK).attributes
     assert attributes["thermocline_liters"] is not None
+    # 0.27: the lower layer, the same as the hot one in a tank of one layer.
+    assert attributes["lower_layer_temperature"] is not None
+    assert attributes["lower_layer_temperature"] <= attributes["hot_layer_temperature"]
     assert attributes["reconcile_source"] in ("none", "outlet", "sheath")
 
     # 68 L at 51 °C over 32 L of cold water, the top measured at the outlet.
@@ -101,6 +104,7 @@ async def test_the_layers_are_published(
     state = model._state(model._last_valid_time, params, available=True)
     assert state.thermocline_liters == pytest.approx(cold, abs=0.1)
     assert state.hot_layer_temperature == pytest.approx(51.0)
+    assert state.lower_layer_temperature == pytest.approx(mains, abs=0.1)
     assert state.reconcile_source == SOURCE_OUTLET
     assert state.profile.liters_above_comfort == pytest.approx(volume - cold, abs=0.1)
 

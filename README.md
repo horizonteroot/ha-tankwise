@@ -311,7 +311,7 @@ are translated.
 | Hot water available | Useful litres **at the shower temperature** (hot water mixed with cold at the tap) before the water runs below the comfort temperature; in a stratified tank, `k_use` times the layers of its profile at least 2 °C above the shower temperature. The litres of hot water as they are stored, before mixing, are the `hot_liters` attribute (never more than the volume of the tank). Other attributes: theoretical litres, `usable_factor`, `usable_factor_now` (the factor in force, which depends on how hot the top is), `stratified`, `useful_floor_temperature`, `top_temperature`, `shortage_margin_liters`, `shortage_margin_temperature` |
 | Maintenance in progress (binary) | On during a maintenance window (see [Maintenance window](#maintenance-window)); attributes `source`, `until` and `devices` |
 | Plan at risk (binary) | On when hot water cannot be guaranteed: an appointment needs more than a full tank gives, the usual demand is not covered, or the regulator or the probe is unavailable before an appointment; also while the plan counts on SolarSplit's priority (`solar_priority`, see [Coordination with other loads](#solar-surplus-and-anti-legionella)). `reasons` attribute |
-| Modelled temperature | Equivalent (mixed) tank temperature tracked by the model: the stored energy as a temperature. Its attributes give the **temperature profile in layers** the model counts the useful litres on (not recorded): `layers` (from the bottom up, each with `volume_l` and `temperature`; one layer per 10 L of the tank, so 5 for 50 L and 15 for 150 L), `tank_volume_l`, `uniform` (true for a mixed tank: every layer at the mean), `comfort_temperature`, `liters_above_comfort`, `comfort_boundary_height` (height of the comfort boundary from the bottom, 0 to 1: 0 when everything is above it, 1 when everything is below), `outlet_temperature` and `inlet_temperature`. The energy of the layers is the stored energy. With the probe in the sheath and a hot water meter the tank is kept in [two layers](#how-the-tank-model-works): `thermocline_liters` (litres of cold water below the hot layer), `hot_layer_temperature` and `reconcile_source` (what last set the hot layer: `outlet`, `sheath`, or `none` when it is the model alone); they are empty otherwise |
+| Modelled temperature | Equivalent (mixed) tank temperature tracked by the model: the stored energy as a temperature. Its attributes give the **temperature profile in layers** the model counts the useful litres on (not recorded): `layers` (from the bottom up, each with `volume_l` and `temperature`; one layer per 10 L of the tank, so 5 for 50 L and 15 for 150 L), `tank_volume_l`, `uniform` (true for a mixed tank: every layer at the mean), `comfort_temperature`, `liters_above_comfort`, `comfort_boundary_height` (height of the comfort boundary from the bottom, 0 to 1: 0 when everything is above it, 1 when everything is below), `outlet_temperature` and `inlet_temperature`. The energy of the layers is the stored energy. With the probe in the sheath and a hot water meter the tank is kept in [two layers](#how-the-tank-model-works): `thermocline_liters` (litres of cold water below the hot layer), `hot_layer_temperature`, `lower_layer_temperature` (the water below the thermocline, which a heating warms first; the same as the hot layer when the tank is one layer) and `reconcile_source` (what last set the hot layer: `outlet`, `sheath`, or `none` when it is the model alone); they are empty otherwise |
 | Target temperature | What the tank is being heated to, or will be next. Attributes: `source` (`boost`: the boost target; `plan`: the temperature the plan reaches with the heating in progress or its next grid heating; `anti_legionella`: the target of the cycle when that heating is the cycle's; `idle`: nothing scheduled from the grid, so the surplus the plan expects next, or the thermostat cut-off when none is expected), `start` (expected start, empty once started), `end`, `heating` (the element draws power now), `origin` (`grid`, `solar`, `rescue` or `boost`), `energy_kwh`, `minimum` and `maximum` (the safety maximum) |
 | Actuator | What switches the element and what it is doing: `automatic` or `manual` (regulator), `on` or `off` (plug), `none`. Attributes: `type` (`regulator`, `switch`, `none`), `mode`, `regulator_mode` (the regulator's own mode entity), `percent` (regulator output, 0 to 100; a sensor in W is compared with the learned power), `on`, `heating`, `power_w`, `entity_id` (the entity TankWise switches) and `pending_mode` (the state TankWise has just ordered and the actuator has not confirmed yet, for a few seconds at most; empty otherwise). It follows the entities of the actuator as they change, without waiting for the next sample |
 | Estimated outlet temperature | Temperature of the hot layer at the outlet. With the probe at the top, what it sees: the modelled temperature plus the expected stratification. With the probe in the thermostat's sheath, the temperature of the last full charge less the losses (draws do not lower it while hot water remains) |
@@ -1081,22 +1081,38 @@ itself within the days set).
     leaves for it; with less energy than those litres explain, the
     thermocline is higher than counted;
   - the *hot layer* is set by the outlet: the last steady reading of each
-    draw long enough to purge the pipe (a draw of a litre or two is the
-    pipe's water and sets nothing);
+    draw long enough to purge the pipe. A reading above the model always
+    counts (the probe never reads more than the water); one below it only
+    once the draw has run 3 L, because before that the fitting is still
+    warming up however steady it looks (a 2 L draw read 51.6 °C nine minutes
+    before 19 L came out at 57.2 °C);
+  - *heating goes into the lower layer first.* The element is at the bottom
+    and the water it heats rises only as far as water as warm as itself: the
+    energy warms the layer below the thermocline, and the hot layer above it
+    keeps its temperature (less its losses) until the lower one comes within
+    0.5 °C of it. Then they are one layer and the whole tank heats up to the
+    thermostat's cut-off;
   - the probe in the sheath is slow, so it is heard once it has moved less
-    than 0.5 °C in 10 minutes, with no draw in the last 30 minutes. With the
-    thermocline below it (fewer litres drawn than the tank holds below the
-    probe, less 5 L) it is inside the hot layer: a hot layer the model holds
-    hotter than the probe reads (less its offset) is brought down to it, and
-    the energy with it. Once the cold water has reached it, it only says
-    where the thermocline is and never touches the temperature of the hot
-    layer;
+    than 0.5 °C in 10 minutes, with no draw in the last 30 minutes. It sits
+    low in the tank, by the cold water inlet, and its offset was learned on
+    a uniform tank. So it corrects the *hot layer* only while the tank is
+    still uniform: after a thermostat cut-off, or after a heating that
+    merged the layers, and with no draw of 3 L or more since. Then a hot
+    layer the model holds hotter than the probe reads (less its offset) is
+    brought down to it, and the energy with it. A few litres drawn let
+    mains water in next to the probe (9 L took it from 57.8 to 49.4 °C with
+    the outlet still at 53 °C): from then on the hot layer is the outlet's
+    business. With two layers the probe corrects only the *lower* one, once
+    the litres drawn reach the volume below it (less 5 L), and a cold probe
+    says where the thermocline is;
   - while the element heats and the probe rises with it, the thermostat
-    next to the probe has not opened: the water is not above what the probe
-    reads (less its offset), and the model is held there instead of running
-    up to a full tank on the energy counted. Otherwise the plan would stop
-    the heating at a "full" tank the thermostat never confirmed, and no
-    cut-off would come to correct the model;
+    next to the probe has not opened: the water around it is not above what
+    the probe reads (less its offset), and the model is held there instead
+    of running up to a full tank on the energy counted. That water is the
+    lower layer while there are two, and the whole tank once it is uniform.
+    Otherwise the plan would stop the heating at a "full" tank the
+    thermostat never confirmed, and no cut-off would come to correct the
+    model;
   - the litres available are those of the hot layer above the useful
     temperature, times `k_use`. While a probe has measured the top in the
     last 3 hours, and it is at least 8 °C above the shower temperature, the
@@ -1107,8 +1123,8 @@ itself within the days set).
   at 51 °C over 32 L of cold water, a mean of 40 °C. As a slope that is
   25 L of hot water available; as two layers,
   `68 · (51 − 16) / (40 − 16) · 0.85 ≈ 84` litres. *Modelled temperature*
-  shows the layers in `thermocline_liters`, `hot_layer_temperature` and
-  `reconcile_source`.
+  shows the layers in `thermocline_liters`, `hot_layer_temperature`,
+  `lower_layer_temperature` and `reconcile_source`.
 
   The plan counts the same litres. It starts from the two layers and
   follows them along its horizon: at rest the hot layer cools and mixes with

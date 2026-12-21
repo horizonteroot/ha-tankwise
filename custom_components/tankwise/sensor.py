@@ -338,10 +338,12 @@ def _profile_attributes(coordinator: TankWiseCoordinator) -> dict[str, Any]:
         "comfort_temperature": coordinator.tank_params.comfort_min_temperature,
         # The two layers of a tank with a probe in the sheath and a hot water
         # meter (None otherwise): the cold water below, the hot water above
-        # it, and what last set the hot layer (outlet, sheath or none).
+        # it, what last set the hot layer (outlet, sheath or none) and the
+        # temperature of the lower layer (0.27; the mean of a uniform tank).
         "thermocline_liters": _round(tank.thermocline_liters, 1),
         "hot_layer_temperature": _round(tank.hot_layer_temperature, 1),
         "reconcile_source": tank.reconcile_source,
+        "lower_layer_temperature": _round(tank.lower_layer_temperature, 1),
     }
     if profile is None:
         return attributes | {

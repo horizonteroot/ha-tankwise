@@ -7,6 +7,92 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-21
+
+Heating by layers, and a probe in the sheath that corrects only what it can
+see. For tanks with the probe in the thermostat's sheath, a hot water meter
+and an immersion probe at the outlet; nothing changes for the others.
+
+On Sunday 20/12, a day of heavy use, two draws found the water at the top
+some 7 °C hotter than the model said (50.1 °C against 57.2 °C at 16:47, and
+45.0 °C against 52.6 °C at 22:26). The safe side, but the plan heats and
+rescues more than it needs on exactly those days.
+
+### Added
+
+- **Attribute `lower_layer_temperature`** of *Modelled temperature*
+  (`sensor.tankwise_tank_temperature`), next to `hot_layer_temperature` and
+  `thermocline_liters`: the temperature of the water below the thermocline,
+  the one a heating warms first. The same as the hot layer when the tank is
+  one layer; empty when the layers are not followed.
+
+### Changed
+
+- **Heating goes into the lower layer.** The element is at the bottom and
+  the water it heats rises only as far as water as warm as itself. While
+  there is a colder layer below, the energy warms that layer and the hot
+  layer above it keeps its temperature, less its losses (it no longer mixes
+  into the mean while the element heats). When the lower layer comes within
+  0.5 °C of the hot one they are one layer, and from there the whole tank
+  heats up to the thermostat's cut-off.
+- **The probe in the sheath follows the lower layer while there are two.**
+  Once the litres drawn reach the volume below the probe (less 5 L) the
+  probe is in the lower layer: while the element heats and the probe rises,
+  and at rest once it is steady, a lower layer the model holds warmer than
+  the probe reads (less its offset) is brought down to it. The hot layer is
+  not touched until the layers merge.
+- **The probe in the sheath corrects the hot layer only in a uniform tank**:
+  after a thermostat cut-off, or after a heating that merged the layers, and
+  with no draw of 3 L or more since. Its offset was learned on a uniform
+  tank, and it sits low, by the cold water inlet: a few litres drawn cool it
+  far more than they cool the tank. Sips of a litre or two do not change
+  this.
+- **An outlet reading lowers the hot layer only once the draw has run
+  3 L.** A reading above the model still counts at once (the probe never
+  reads more than the water), and every draw that purges the pipe with 3 L
+  or more sets the hot layer as before.
+- The plan, the guardian, the boost, Guests, the atypical days and
+  everything learned (cut-off, losses, probe offset, `k_use`) are untouched.
+  The plan gets the layers as before, now from a model that is closer to the
+  water.
+
+### Fixed
+
+- **A 2 L draw left the hot layer 7 °C low** (20/12, 16:47). At 16:38, while
+  the element heated the 42 L that a shower had let in, a 2 L draw read
+  51.6 °C at the outlet, steady enough to count as purged but with the
+  fitting still warming up, and the hot layer went from 57.5 to 50.1 °C.
+  Nine minutes later 19 L came out at 57.2 °C. The heating itself did not
+  lower the hot layer: it was already kept apart from the mean.
+- **The model lost 4 °C in an hour at rest** (20/12, 20:00 to 21:00, where
+  the losses explain 0.3 °C). The heating had left the tank uniform at
+  54 °C at 19:01, as the outlet confirmed at 19:20 (53.9 °C). The 9 L of
+  that draw and the next took the probe in the sheath from 57.8 to 49.4 °C,
+  and at rest the model was brought down to "probe less 4.8 °C" as if the
+  whole tank had cooled: 45.0 °C by 22:26, when 18 L came out at 52.6 °C.
+  It was not the losses. Now the model loses 0.25 °C in that hour.
+- Replayed over the real 18-20/12, the 18 draws of 8 L or more behind
+  *Model temperature error*: 1.24 °C of mean error with 0.26.2 (the sensor
+  itself read 1.34 °C, bias -0.82 °C) and 0.75 °C with 0.27.0 (bias
+  +0.64 °C); the worst draw goes from 6.8 to 1.6 °C, and the two draws above
+  to +1.3 and -0.6 °C.
+
+### When updating
+
+- Nothing to configure: no new option or entity, no migration, and nothing
+  learned is lost. One new attribute. The store gains one value (whether the
+  tank is uniform); an older version ignores it.
+- At the first start the tank counts as uniform unless a draw had already
+  left 3 L or more of cold water below the hot layer.
+- *Model temperature error* keeps its samples: the two draws of 20/12 stay
+  in it until 20 newer ones push them out. Expect it to come down over the
+  following days, and expect fewer rescue recharges after an afternoon of
+  heavy use.
+- After a draw of 3 L or more, *Modelled temperature* shows
+  `reconcile_source: outlet` (or `none`) until the next heating merges the
+  layers or the thermostat cuts off; `sheath` appears only in a uniform
+  tank.
+
 ## [0.26.2] - 2026-12-20
 
 Documentation only: the coordination protocol document is the one
