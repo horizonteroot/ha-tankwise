@@ -25,14 +25,29 @@ This module is pure Python and must not import Home Assistant.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+import re
 
 MAX_OUTAGE = timedelta(minutes=15)
 # Uptime in seconds that falls by more than this is a restart; a boot time
 # that moves later by more than this is a restart too.
 UPTIME_TOLERANCE_S = 5.0
 BOOT_TIME_TOLERANCE = timedelta(seconds=60)
+
+# Uptime sensors: how they are called (the name may carry the device's name
+# in front), the device classes they may have, and the seconds of their unit.
+UPTIME_NAMES = frozenset({"uptime", "tiempo de actividad", "tiempo encendido"})
+UPTIME_DEVICE_CLASSES = frozenset({"duration", "timestamp"})
+_UPTIME_OBJECT_ID = re.compile(r"(?:^|_)uptime(?:_\d+)?$")
+SECONDS_PER = {
+    **dict.fromkeys(("ms", "msec", "millisecond", "milliseconds"), 0.001),
+    **dict.fromkeys(("s", "sec", "secs", "second", "seconds"), 1.0),
+    **dict.fromkeys(("min", "mins", "minute", "minutes"), 60.0),
+    **dict.fromkeys(("h", "hr", "hrs", "hour", "hours"), 3600.0),
+    **dict.fromkeys(("d", "day", "days"), 86400.0),
+}
 
 SOURCE_ENTITY = "entity"
 SOURCE_UNAVAILABLE = "unavailable"
@@ -164,3 +179,37 @@ class MaintenanceTracker:
         end, source, _device = max(windows)
         devices = tuple(sorted(device for _end, _source, device in windows if device))
         return MaintenanceStatus(True, source, end, devices)
+
+
+def is_uptime_sensor(
+    object_id: str, names: Iterable[str | None], device_class: str | None = None
+) -> bool:
+    """Whether a sensor is a device's uptime sensor.
+
+    Its object ID ends in ``uptime``, also with the number Home Assistant adds
+    to a repeated ID (``_2``); or one of its names is, or ends with, one of
+    ``UPTIME_NAMES`` ("Tank probe Uptime"). Never a sensor of another device
+    class, nor a name that only contains the word ("Uptime of the pump
+    today", "Filter runtime").
+    """
+    if device_class and device_class.lower() not in UPTIME_DEVICE_CLASSES:
+        return False
+    if _UPTIME_OBJECT_ID.search(object_id.lower()):
+        return True
+    for name in names:
+        words = (name or "").strip().lower()
+        if any(words == known or words.endswith(f" {known}") for known in UPTIME_NAMES):
+            return True
+    return False
+
+
+def uptime_seconds(value: float, unit: str | None) -> float | None:
+    """An uptime in seconds, from its unit; None if the unit is not known.
+
+    Without a unit the value is taken as seconds. An unknown unit is never
+    guessed: a fall of 1.77 days read as seconds would be no restart.
+    """
+    if unit is None or not unit.strip():
+        return value
+    factor = SECONDS_PER.get(unit.strip().lower())
+    return None if factor is None else value * factor

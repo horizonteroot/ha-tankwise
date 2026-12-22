@@ -2370,6 +2370,13 @@ class TankModel:
             start = min(now, self._last_valid_time or now)
             spans.append((start, now))
 
+    def _in_maintenance_span(self, event: ConsumptionEvent) -> bool:
+        """Whether a draw overlaps a maintenance window seen lately."""
+        return any(
+            event.start <= end and start <= event.end
+            for start, end in self._maintenance_spans
+        )
+
     def _mark_maintenance_draws(self) -> None:
         """Flag the draws that overlap a maintenance window."""
         if not self._maintenance_spans:
@@ -2378,10 +2385,7 @@ class TankModel:
         for index, event in enumerate(self._consumptions):
             if event.maintenance or event.end < oldest:
                 continue
-            if any(
-                event.start <= end and start <= event.end
-                for start, end in self._maintenance_spans
-            ):
+            if self._in_maintenance_span(event):
                 self._consumptions[index] = replace(
                     event,
                     maintenance=True,
@@ -4599,6 +4603,9 @@ class TankModel:
         teach nothing.
         """
         if event.estimated or event.maintenance or event.meter_invalid:
+            return
+        if self._in_maintenance_span(event):
+            # Flagged once this sample is done: it must not teach before.
             return
         if event.liters is not None and event.liters < OUTLET_SAMPLE_MIN_L:
             return

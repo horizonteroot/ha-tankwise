@@ -191,7 +191,13 @@ from .model.guests import (
     extra_energy,
 )
 from .model.ledger import Totals
-from .model.maintenance import SOURCE_ENTITY, MaintenanceStatus, MaintenanceTracker
+from .model.maintenance import (
+    SOURCE_ENTITY,
+    MaintenanceStatus,
+    MaintenanceTracker,
+    is_uptime_sensor,
+    uptime_seconds,
+)
 from .model.optimizer import Plan
 from .model.planning import Mode, is_away
 from .model.probe_health import DAY, WEEK, ProbeHealth
@@ -453,6 +459,10 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         self.probe_health = ProbeHealth()
         self._probe_device: str | None = None
         self._probe_device_alone = False
+        # Uptime sensors of the probe's device, and the uptime sensors whose
+        # unit is not known (said once): their restarts cannot be seen.
+        self._probe_uptimes: list[str] = []
+        self._uptime_unknown_units: set[str] = set()
 
     # ------------------------------------------------------------------
     # Persistence
@@ -1023,6 +1033,11 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
                 )
         probe = config.get(CONF_TEMPERATURE_SENSOR)
         self._probe_device = inputs.get(probe)
+        self._probe_uptimes = sorted(
+            item
+            for item, device_id in uptimes.items()
+            if device_id == self._probe_device
+        )
         self._probe_device_alone = self._probe_device is not None and not any(
             (entry := entities.async_get(item)) is not None
             and entry.device_id == self._probe_device
@@ -1045,7 +1060,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         for device_id in set(inputs.values()):
             _availability(device_id, now)
         for item, device_id in uptimes.items():
-            tracker.uptime(device_id, now, _uptime(self.hass.states.get(item)))
+            tracker.uptime(device_id, now, self._uptime(self.hass.states.get(item)))
 
         @callback
         def _async_changed(event: Event[EventStateChangedData]) -> None:
@@ -1058,7 +1073,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
                 _availability(inputs[item], moment)
             if (
                 item in uptimes
-                and tracker.uptime(uptimes[item], moment, _uptime(new_state))
+                and tracker.uptime(uptimes[item], moment, self._uptime(new_state))
                 and uptimes[item] == self._probe_device
             ):
                 # A firmware update restarts it too: not the probe's fault.
@@ -2212,9 +2227,53 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         for notice in notices:
             await self.notifier.async_probe(notice, no_grid=self.controller.active)
 
+    def _uptime(self, state: State | None) -> float | datetime | None:
+        """Seconds since boot, or the boot time, of an uptime sensor.
+
+        A unit that is not known is not read as seconds: the sensor is left
+        aside, and the log says so once.
+        """
+        if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+            return None
+        try:
+            value = float(state.state)
+        except ValueError:
+            moment = dt_util.parse_datetime(state.state)
+            return dt_util.as_utc(moment) if moment is not None else None
+        unit = state.attributes.get("unit_of_measurement")
+        seconds = uptime_seconds(value, unit)
+        if seconds is None:
+            if state.entity_id not in self._uptime_unknown_units:
+                self._uptime_unknown_units.add(state.entity_id)
+                _LOGGER.warning(
+                    "Uptime sensor %s has a unit that is not known (%s): the "
+                    "restarts of its device cannot be detected with it",
+                    state.entity_id,
+                    unit,
+                )
+        else:
+            self._uptime_unknown_units.discard(state.entity_id)
+        return seconds
+
+    @property
+    def probe_uptime_sensor(self) -> str | None:
+        """The uptime sensor that tells the restarts of the probe's device."""
+        return next(
+            (
+                item
+                for item in self._probe_uptimes
+                if item not in self._uptime_unknown_units
+            ),
+            None,
+        )
+
     def probe_report(self, now: datetime) -> dict[str, Any]:
-        """The health of the tank probe, for its sensor and the diagnostics."""
+        """The health of the tank probe, for its sensor and the diagnostics.
+
+        Without a usable uptime sensor the restarts are unknown, not zero.
+        """
         health = self.probe_health
+        uptime = self.probe_uptime_sensor
         lost = [
             event
             for event in self.model.consumptions
@@ -2225,9 +2284,10 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         return {
             "reason": health.reason(now, **self._probe_limits),
             "last_reading": _isoformat(health.last_reading),
-            "restarts_24h": health.restarts_in(now, DAY),
-            "restarts_7d": health.restarts_in(now, WEEK),
-            "last_restart": _isoformat(health.last_restart),
+            "uptime_sensor": uptime,
+            "restarts_24h": health.restarts_in(now, DAY) if uptime else None,
+            "restarts_7d": health.restarts_in(now, WEEK) if uptime else None,
+            "last_restart": _isoformat(health.last_restart) if uptime else None,
             "last_outage_minutes": health.last_outage_minutes(now),
             "minutes_without_data_24h": health.minutes_without_data(now),
             "minutes_not_learned_24h": health.minutes_not_learned(now),
@@ -2514,8 +2574,6 @@ MAINTENANCE_INPUT_KEYS = (
     CONF_OUTLET_TEMPERATURE_SENSOR,
     CONF_MAINS_TEMPERATURE_SENSOR,
 )
-UPTIME_NAMES = frozenset({"uptime", "tiempo de actividad", "tiempo encendido"})
-SECONDS_PER = {"s": 1.0, "min": 60.0, "h": 3600.0, "d": 86400.0}
 
 
 def _configured_entities(config: Mapping[str, Any]) -> set[str]:
@@ -2536,25 +2594,11 @@ def _is_uptime(entry: er.RegistryEntry) -> bool:
     """Whether a registry entry is a device's uptime sensor."""
     if entry.domain != "sensor":
         return False
-    names = {
-        (entry.translation_key or "").lower(),
-        (entry.original_name or "").lower(),
-        (entry.name or "").lower(),
-    }
-    return entry.entity_id.endswith("_uptime") or bool(names & UPTIME_NAMES)
-
-
-def _uptime(state: State | None) -> float | datetime | None:
-    """Seconds since boot, or the boot time, of an uptime sensor."""
-    if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
-        return None
-    try:
-        value = float(state.state)
-    except ValueError:
-        moment = dt_util.parse_datetime(state.state)
-        return dt_util.as_utc(moment) if moment is not None else None
-    unit = state.attributes.get("unit_of_measurement", "s")
-    return value * SECONDS_PER.get(unit, 1.0)
+    return is_uptime_sensor(
+        entry.entity_id.split(".", 1)[1],
+        (entry.translation_key, entry.original_name, entry.name),
+        entry.device_class or entry.original_device_class,
+    )
 
 
 def _is_on(state: State | None) -> bool | None:

@@ -7,6 +7,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.31.1] - 2026-12-22
+
+The restarts of the tank probe of 0.31.0 were never counted on a real
+installation: its uptime sensor was not recognised, and its unit was not
+understood.
+
+### Fixed
+
+- **Uptime sensors with a numbered entity ID or the device's name in
+  front** (`sensor.termo_sensor_uptime_2`, "Termo Sensor Uptime") were not
+  taken as uptime sensors: the entity ID had to end exactly in `_uptime` or
+  the name be exactly "Uptime". Now the entity ID may carry the number Home
+  Assistant adds and the name may end with "Uptime" (or "Tiempo de
+  actividad", "Tiempo encendido"). Sensors of another device class, and
+  names that only contain the word, are still left out.
+- **Uptime in days was read as seconds**: only `s`, `min`, `h` and `d` were
+  known and anything else counted as seconds, so a restart (1.7688 days to
+  0.0000418) was a fall under the 5 second tolerance and never a restart:
+  no maintenance window and no count. Now `s`, `sec`, `seconds`, `min`,
+  `minutes`, `h`, `hours`, `d`, `day`, `days` and `ms` are understood, in
+  any case. With an unknown unit the value is not used, and the log says so
+  once per sensor. This also fixes the maintenance window of every other
+  device with such an uptime sensor (the hot water meter's, in days). The
+  regulator's own uptime sensor was not affected: any fall of its value is
+  a restart, whatever the unit.
+- **A shortage inside a whole maintenance window raised the margin of the
+  plan** although the window then took the shortage back: the margin was
+  counted when the draw closed, before the draw was flagged. Now it is left
+  out, and a clean draw in the window does not lower the margin either. A
+  shortage measured during a restart of the tank probe alone still counts,
+  as in 0.31.0.
+
+### Added
+
+- Attribute **`uptime_sensor`** of the *Tank probe problem* sensor, also in
+  the diagnostics: the uptime sensor used to count the restarts of the
+  probe's device, or none. Without one, `restarts_24h`, `restarts_7d` and
+  `last_restart` are unknown instead of 0, which looked as if all was well.
+
+### When updating
+
+Nothing to do: no new option, no migration, nothing learned is lost. Check
+that `uptime_sensor` of *Tank probe problem* names the uptime sensor of the
+probe's device. Restarts that 0.31.0 did not see are not recovered: the
+counters start from this update. A device that restarts now also opens its
+maintenance window, as it always should have.
+
 ## [0.31.0] - 2026-12-22
 
 The tank probe on a device that loses its supply now and then. Its restarts

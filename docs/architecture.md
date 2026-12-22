@@ -779,7 +779,18 @@ appointment and outside the excused window.
   report). An outage that reaches the minutes of the options is a problem
   and gives one notice; its end gives another only if the first was due.
 - **Restarts**: `MaintenanceTracker.uptime` returns whether the device
-  restarted, and the coordinator counts the ones of the probe's device. The
+  restarted, and the coordinator counts the ones of the probe's device.
+  Which sensors are uptime sensors (`is_uptime_sensor`: the object ID ends
+  in `uptime`, also with Home Assistant's `_2`, or a name is or ends with a
+  known one; never another device class) and their seconds
+  (`uptime_seconds`) are pure functions of `model/maintenance.py`. A unit
+  that is not known is never read as seconds (0.31.1: an uptime in days
+  falling from 1.77 to 0 was under the 5 s tolerance, so no restart was
+  ever seen): the sensor is left aside, the log says it once, and without a
+  usable sensor `probe_report` gives `uptime_sensor` and the restart
+  counters as None, not 0. The regulator's own uptime
+  (`PowerDropDetector.update_uptime`) compares raw values, any fall being a
+  restart, so its unit does not matter. The
   uptime going back is the signal: after a quick restart Home Assistant
   shows `unavailable` for tenths of a second, which a sample a minute never
   sees. As many in 24 hours as the options say is a problem, told at most
@@ -801,6 +812,13 @@ The binary sensor *Tank probe problem* and the diagnostics read
 `coordinator.probe_report`; the sensor depends only on the coordinator, so
 it stays available with the probe down. Nothing here touches the controller:
 the safeties, the degraded mode and `MAX_OUTAGE` are as they were.
+
+The margin after shortages (`_track_margin`) is counted when a draw closes,
+before `_mark_maintenance_draws` flags it at the end of the sample: a draw
+that overlaps a maintenance span is left out there too (0.31.1), so a
+shortage the window takes back never raises the margin, and a clean draw in
+it never lowers it. A window of the tank probe alone opens no span, so its
+measured shortages still do.
 
 ## Hot water meter data that are not valid
 

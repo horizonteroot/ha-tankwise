@@ -71,9 +71,13 @@ def entry_options(extra_options: dict[str, Any]) -> dict[str, Any]:
 
 
 def _device(
-    hass: HomeAssistant, entry: MockConfigEntry, name: str, entities: list[str]
+    hass: HomeAssistant,
+    entry: MockConfigEntry,
+    name: str,
+    entities: list[str],
+    **uptime: Any,
 ) -> None:
-    """An ESPHome device with these entities."""
+    """An ESPHome device with these entities (``uptime``: as it registers it)."""
     device = dr.async_get(hass).async_get_or_create(
         config_entry_id=entry.entry_id,
         identifiers={("esphome", name)},
@@ -88,6 +92,7 @@ def _device(
             suggested_object_id=entity_id.split(".")[1],
             device_id=device.id,
             config_entry=entry,
+            **(uptime if "uptime" in entity_id else {}),
         )
 
 
@@ -355,6 +360,7 @@ async def test_diagnostics_carry_the_probe_health(
         "probe_health"
     ]
     assert health["restarts_24h"] == 1 and len(health["restarts"]) == 1
+    assert health["uptime_sensor"] == UPTIME
     assert health["reason"] is None
     assert {"last_reading", "outages", "not_learned"} <= set(health)
 
@@ -471,3 +477,142 @@ async def test_meter_or_outlet_without_a_value_keep_the_whole_window(
     hass.states.async_set(OUTLET, "unknown", CELSIUS)
     await _minute(hass, mock_entry, freezer)
     assert not coordinator._last_sample.maintenance_probe_only
+
+
+# ---------------------------------------------------------------------------
+# The real uptime sensors (0.31.1)
+# ---------------------------------------------------------------------------
+
+REAL_UPTIME = "sensor.termo_sensor_uptime_2"
+DAYS = {
+    "unit_of_measurement": "days",
+    "device_class": "duration",
+    "state_class": "total_increasing",
+}
+AS_REGISTERED = {
+    "original_name": "Termo Sensor Uptime",
+    "original_device_class": "duration",
+}
+
+
+async def _start_real(
+    hass: HomeAssistant,
+    entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+    *,
+    probe_uptime: str | None = REAL_UPTIME,
+    unit: dict[str, Any] = DAYS,
+) -> None:
+    """The devices as they are: uptimes in days, the regulator's in seconds."""
+    freezer.move_to("2026-12-22 20:20:00+01:00")
+    entry.add_to_hass(hass)
+    probe = [TEMPERATURE, *([probe_uptime] if probe_uptime else [])]
+    _device(hass, entry, "Termo Sensor", probe, **AS_REGISTERED)
+    _device(hass, entry, "hot_water_meter", [METER, METER_UPTIME])
+    _device(hass, entry, "hot_water_outlet", [OUTLET])
+    hass.states.async_set(SCRIPT, "off")
+    if probe_uptime:
+        hass.states.async_set(probe_uptime, "1.7688", unit)
+    hass.states.async_set(METER_UPTIME, "12.4031", DAYS)
+    hass.states.async_set(METER, "1000", LITERS)
+    hass.states.async_set(OUTLET, "22.0", CELSIUS)
+    await _setup(hass, entry, [])
+    for _ in range(6):
+        await _minute(hass, entry, freezer)
+
+
+async def _real_restart(hass: HomeAssistant, uptime: str = "0.0000418") -> None:
+    """Unavailable for tenths of a second, then the uptime starts again."""
+    attributes = dict(hass.states.get(TEMPERATURE).attributes)
+    hass.states.async_set(TEMPERATURE, "unavailable", attributes)
+    hass.states.async_set(REAL_UPTIME, "unavailable", DAYS)
+    await hass.async_block_till_done()
+    hass.states.async_set(TEMPERATURE, "40.0", attributes)
+    hass.states.async_set(REAL_UPTIME, uptime, DAYS)
+    await hass.async_block_till_done()
+
+
+@pytest.mark.parametrize("extra_options", [{CONF_NOTIFY_PROBE_RESTARTS: 2}])
+async def test_two_real_restarts_in_14_minutes_are_told(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    """22/12, 20:35 and 20:49, with the limit at 2: one notice, sensor on."""
+    await _start_real(hass, mock_entry, freezer)  # 20:26
+    for _ in range(9):
+        await _minute(hass, mock_entry, freezer)
+    state = hass.states.get(PROBLEM)
+    assert state.attributes["uptime_sensor"] == REAL_UPTIME
+    assert state.attributes["restarts_24h"] == 0
+    await _real_restart(hass)  # 20:35
+    await _minute(hass, mock_entry, freezer)
+    assert hass.states.get(MAINTENANCE).state == "on"
+    state = hass.states.get(PROBLEM)
+    assert state.state == "off" and state.attributes["restarts_24h"] == 1
+    assert _messages(hass) == []
+    for minute in range(1, 14):  # the uptime grows again, in days
+        hass.states.async_set(REAL_UPTIME, f"{minute / 1440:.7f}", DAYS)
+        await _minute(hass, mock_entry, freezer)
+    await _real_restart(hass)  # 20:49
+    await _minute(hass, mock_entry, freezer)
+    assert _messages(hass) == [
+        "The device of the tank probe has restarted 2 times in the last 24 "
+        "hours. Check its power supply and its cable."
+    ]
+    state = hass.states.get(PROBLEM)
+    assert state.state == "on" and state.attributes["reason"] == "restarts"
+    assert state.attributes["restarts_24h"] == 2
+    assert state.attributes["restarts_7d"] == 2
+    assert state.attributes["last_restart"] is not None
+    for _ in range(20):
+        await _minute(hass, mock_entry, freezer)
+    assert len(_messages(hass)) == 1
+
+
+async def test_restart_of_the_meter_in_days_is_seen_too(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    await _start_real(hass, mock_entry, freezer)
+    hass.states.async_set(METER_UPTIME, "0.0000301", DAYS)
+    await _minute(hass, mock_entry, freezer)
+    state = hass.states.get(MAINTENANCE)
+    assert state.state == "on" and state.attributes["source"] == "restart"
+    assert state.attributes["devices"] == ["hot_water_meter"]
+    assert hass.states.get(PROBLEM).attributes["restarts_24h"] == 0
+
+
+async def test_without_an_uptime_sensor_the_restarts_are_unknown(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    await _start_real(hass, mock_entry, freezer, probe_uptime=None)
+    attributes = hass.states.get(PROBLEM).attributes
+    assert attributes["uptime_sensor"] is None
+    assert attributes["restarts_24h"] is None
+    assert attributes["restarts_7d"] is None
+    assert attributes["last_restart"] is None
+    assert attributes["minutes_without_data_24h"] == 0  # the rest is known
+    health = (await async_get_config_entry_diagnostics(hass, mock_entry))[
+        "probe_health"
+    ]
+    assert health["uptime_sensor"] is None and health["restarts_24h"] is None
+
+
+async def test_uptime_with_an_unknown_unit_is_left_aside_and_said_once(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    weeks = {**DAYS, "unit_of_measurement": "weeks"}
+    await _start_real(hass, mock_entry, freezer, unit=weeks)
+    for value in ("0.2527", "0.0000060", "0.0001"):
+        hass.states.async_set(REAL_UPTIME, value, weeks)
+        await _minute(hass, mock_entry, freezer)
+    assert caplog.text.count("has a unit that is not known (weeks)") == 1
+    assert hass.states.get(MAINTENANCE).state == "off"  # nothing was guessed
+    attributes = hass.states.get(PROBLEM).attributes
+    assert attributes["uptime_sensor"] is None
+    assert attributes["restarts_24h"] is None
+    # With a unit that is known it is used again.
+    hass.states.async_set(REAL_UPTIME, "1.7688", DAYS)
+    await _minute(hass, mock_entry, freezer)
+    assert hass.states.get(PROBLEM).attributes["uptime_sensor"] == REAL_UPTIME

@@ -11,6 +11,8 @@ from tankwise_model.maintenance import (
     SOURCE_RESTART,
     SOURCE_UNAVAILABLE,
     MaintenanceTracker,
+    is_uptime_sensor,
+    uptime_seconds,
 )
 from tankwise_model.tank import TankModel, TankSample
 
@@ -253,6 +255,9 @@ def test_shower_during_a_restart_of_another_device_does_not_count(
     [draw] = feed.model.consumptions
     assert draw.maintenance and not draw.shortage
     assert draw.shortage_ignored is (outlet < 40)
+    # A shortage the window takes back does not raise the plan's margin
+    # (until 0.31.0 it did: the margin was counted before the draw was flagged).
+    assert feed.model.margin_state["level"] == 0
     restored = TankModel.from_dict(feed.model.as_dict()).consumptions[-1]
     assert restored.shortage_ignored is draw.shortage_ignored
 
@@ -286,3 +291,105 @@ def test_k_use_and_stratification_are_not_learned_in_a_probe_window() -> None:
     assert reference.model.usable_bounds or reference.model.outlet_usable_samples
     assert not feed.model.usable_bounds and not feed.model.outlet_usable_samples
     assert feed.model.outlet_stratification_samples == []
+
+
+def test_clean_draws_in_a_window_do_not_lower_the_margin_either() -> None:
+    feed = _WindowFeed(probe=55.0, params=SHEATH)
+    _shower(feed, {}, 30.0)  # a real shortage: the margin goes up
+    assert feed.model.margin_state["level"] == 1
+    for _ in range(12):
+        _shower(feed, ANY_DEVICE, 60.0)
+    assert feed.model.margin_state == {
+        **feed.model.margin_state,
+        "level": 1,
+        "clean_uses": 0,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Uptime sensors: which ones they are, and their units
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("object_id", "name", "device_class"),
+    [
+        # The three real ones: the probe (Home Assistant added "_2" and the
+        # name carries the device's), the hot water meter and the regulator.
+        ("termo_sensor_uptime_2", "Termo Sensor Uptime", "duration"),
+        ("hot_water_meter_uptime", "Uptime", "duration"),
+        ("diverter_uptime", "Uptime", None),
+        ("uptime", None, None),
+        ("tank_probe_uptime_13", None, "duration"),
+        ("termo_tiempo", "Termo Tiempo de actividad", "duration"),
+        ("esp_boot", "Tiempo encendido", "timestamp"),
+        ("probe_up", "TANK PROBE UPTIME ", None),
+    ],
+)
+def test_uptime_sensors_are_recognised(
+    object_id: str, name: str | None, device_class: str | None
+) -> None:
+    assert is_uptime_sensor(object_id, (None, name), device_class)
+
+
+@pytest.mark.parametrize(
+    ("object_id", "name", "device_class"),
+    [
+        ("pump_runtime", "Pump runtime", "duration"),
+        ("filter_uptime_remaining", "Filter uptime remaining", "duration"),
+        ("pump_uptime_today", "Uptime of the pump today", "duration"),
+        ("heating_time", "Heating time", "duration"),
+        ("last_shower_duration", "Last shower duration", "duration"),
+        ("wifi_signal_2", "WiFi signal", "signal_strength"),
+        ("tank_temperature", "Tank temperature", "temperature"),
+        ("no_uptime_2x", "Nouptime", None),
+        # Called uptime, but it measures something else.
+        ("probe_uptime", "Uptime", "temperature"),
+    ],
+)
+def test_other_sensors_are_not_uptime(
+    object_id: str, name: str, device_class: str | None
+) -> None:
+    assert not is_uptime_sensor(object_id, (None, name), device_class)
+
+
+@pytest.mark.parametrize(
+    ("unit", "seconds"),
+    [
+        ("s", 1.0),
+        ("sec", 1.0),
+        ("seconds", 1.0),
+        ("min", 60.0),
+        ("minutes", 60.0),
+        ("h", 3600.0),
+        ("hours", 3600.0),
+        ("d", 86400.0),
+        ("day", 86400.0),
+        ("days", 86400.0),
+        ("ms", 0.001),
+        ("Days", 86400.0),
+        ("H", 3600.0),
+        (" MIN ", 60.0),
+        (None, 1.0),  # no unit at all: seconds, as ever
+    ],
+)
+def test_uptime_units(unit: str | None, seconds: float) -> None:
+    assert uptime_seconds(2.0, unit) == pytest.approx(2 * seconds)
+
+
+@pytest.mark.parametrize("unit", ["weeks", "%", "°C", "fortnight"])
+def test_unknown_uptime_unit_is_not_read_as_seconds(unit: str) -> None:
+    assert uptime_seconds(1.77, unit) is None
+
+
+def test_real_restart_with_the_uptime_in_days() -> None:
+    """1.7688 days, then 0.0000418: 3.6 s after the boot."""
+    tracker = MaintenanceTracker(MARGIN)
+    assert not tracker.uptime("probe", _at(0), uptime_seconds(1.7681, "days"))
+    assert not tracker.uptime("probe", _at(1), uptime_seconds(1.7688, "days"))
+    assert tracker.uptime("probe", _at(2), uptime_seconds(0.0000418, "days"))
+    assert tracker.status(_at(3)).source == SOURCE_RESTART
+    # Read as seconds, the same fall is under the tolerance: never a restart.
+    blind = MaintenanceTracker(MARGIN)
+    blind.uptime("probe", _at(1), 1.7688)
+    assert not blind.uptime("probe", _at(2), 0.0000418)

@@ -327,7 +327,7 @@ are translated.
 | Charge | Useful energy as a percentage of a full tank |
 | Hot water available | Useful litres **at the shower temperature** (hot water mixed with cold at the tap) before the water runs below the comfort temperature; in a stratified tank, `k_use` times the layers of its profile at least 2 °C above the shower temperature. The litres of hot water as they are stored, before mixing, are the `hot_liters` attribute (never more than the volume of the tank). Other attributes: theoretical litres, `usable_factor`, `usable_factor_now` (the factor in force, which depends on how hot the top is), `stratified`, `useful_floor_temperature`, `top_temperature`, `shortage_margin_liters`, `shortage_margin_temperature` |
 | Maintenance in progress (binary) | On during a maintenance window (see [Maintenance window](#maintenance-window)); attributes `source`, `until` and `devices` |
-| Tank probe problem (binary, diagnostic) | On while the tank probe has given no data for the minutes of the options, or its device has restarted as many times in 24 hours as the options say (see [Tank probe health](#tank-probe-health)). It stays available with the probe down, and its counters are kept across restarts of Home Assistant. Attributes: `reason` (`no_data`, `restarts` or none), `last_reading`, `restarts_24h`, `restarts_7d`, `last_restart`, `last_outage_minutes`, `minutes_without_data_24h`, `minutes_not_learned_24h`, `draws_not_learned_7d` and `shortages_ignored_7d` |
+| Tank probe problem (binary, diagnostic) | On while the tank probe has given no data for the minutes of the options, or its device has restarted as many times in 24 hours as the options say (see [Tank probe health](#tank-probe-health)). It stays available with the probe down, and its counters are kept across restarts of Home Assistant. Attributes: `reason` (`no_data`, `restarts` or none), `last_reading`, `uptime_sensor` (the uptime sensor that tells the restarts; without one the three restart attributes are unknown), `restarts_24h`, `restarts_7d`, `last_restart`, `last_outage_minutes`, `minutes_without_data_24h`, `minutes_not_learned_24h`, `draws_not_learned_7d` and `shortages_ignored_7d` |
 | Plan at risk (binary) | On when hot water cannot be guaranteed: an appointment needs more than a full tank gives, the usual demand is not covered, or the regulator or the probe is unavailable before an appointment; also while the plan counts on SolarSplit's priority (`solar_priority`, see [Coordination with other loads](#solar-surplus-and-anti-legionella)). `reasons` attribute |
 | Modelled temperature | Equivalent (mixed) tank temperature tracked by the model: the stored energy as a temperature. Its attributes give the **temperature profile in layers** the model counts the useful litres on (not recorded): `layers` (from the bottom up, each with `volume_l` and `temperature`; one layer per 10 L of the tank, so 5 for 50 L and 15 for 150 L), `tank_volume_l`, `uniform` (true for a mixed tank: every layer at the mean), `comfort_temperature`, `liters_above_comfort`, `comfort_boundary_height` (height of the comfort boundary from the bottom, 0 to 1: 0 when everything is above it, 1 when everything is below), `outlet_temperature` and `inlet_temperature`. The energy of the layers is the stored energy. With the probe in the sheath and a hot water meter the tank is kept in [two layers](#how-the-tank-model-works): `thermocline_liters` (litres of cold water below the hot layer), `hot_layer_temperature`, `lower_layer_temperature` (the water below the thermocline, which a heating warms first; the same as the hot layer when the tank is one layer) and `reconcile_source` (what last set the hot layer: `outlet`, `sheath`, or `none` when it is the model alone); they are empty otherwise |
 | Target temperature | What the tank is being heated to, or will be next. Attributes: `source` (`boost`: the boost target; `plan`: the temperature the plan reaches with the heating in progress or its next grid heating; `anti_legionella`: the target of the cycle when that heating is the cycle's; `idle`: nothing scheduled from the grid, so the surplus the plan expects next, or the thermostat cut-off when none is expected), `start` (expected start, empty once started), `end`, `heating` (the element draws power now), `origin` (`grid`, `solar`, `rescue` or `boost`), `energy_kwh`, `minimum` and `maximum` (the safety maximum) |
@@ -593,8 +593,15 @@ reboot after their update. Without an entity it also opens automatically
 when a device of the inputs (probe, power, energy, switches, regulator, hot
 water meter) becomes unavailable, while it is unavailable up to 15 minutes
 and for the margin after it returns, or restarts (its uptime sensor, found on
-the same device, goes back: seconds since boot that fall, or a boot time
-that moves later), for the margin after. An outage longer than 15 minutes is
+the same device, goes back: time since boot that falls, or a boot time
+that moves later), for the margin after. The uptime sensor is a sensor of
+that device whose entity ID ends in `_uptime` (also with the number Home
+Assistant adds, as in `_uptime_2`) or whose name is or ends with "Uptime"
+("Tank probe Uptime"), with the device class duration or timestamp, or
+none. Its unit may be seconds, minutes, hours, days or milliseconds (`s`,
+`sec`, `seconds`, `min`, `minutes`, `h`, `hours`, `d`, `day`, `days`, `ms`,
+in any case); with any other unit the value is not used and the log says so
+once. An outage longer than 15 minutes is
 a real outage: the usual rules for unavailable inputs apply. The binary
 sensor **Maintenance in progress** shows the window (`source`: `entity`,
 `unavailable` or `restart`; `until`; `devices`), and the heating plan sensor
@@ -606,7 +613,7 @@ gives TankWise no other input, and the hot water meter and a calibrated
 outlet probe have a value, the draws are measured by devices that did not
 restart: they are still learned as demand, and a shortage measured at the
 outlet is still a shortage (it is notified and raises the margin of the
-plan). What needs the tank probe is still not learned in that window:
+plan; a shortage that a whole window takes back does neither). What needs the tank probe is still not learned in that window:
 thermostat cut-offs, heat losses, heater power, capacity factor,
 stratification and the usable factor. The whole window applies, as before,
 when another device restarted or is unavailable too, during the maintenance
@@ -631,8 +638,10 @@ problem* (see [Notifications](#notifications)) say so:
 - **Repeated restarts**: the uptime sensor of the probe's device (found on
   the same device, as for the maintenance window) goes back *Tank probe:
   restarts in 24 hours* times or more (3 by default; 0: never). One notice
-  every 24 hours at most. A device without an uptime sensor cannot be
-  followed this way.
+  every 24 hours at most. A device without an uptime sensor that can be
+  used (see [Maintenance window](#maintenance-window)) cannot be followed
+  this way: the attribute `uptime_sensor` of the sensor is then empty, and
+  `restarts_24h`, `restarts_7d` and `last_restart` are unknown instead of 0.
 
 Nothing is counted nor notified while the maintenance entity is on or in its
 margin (a firmware update restarts the device), nor in the first 5 minutes
