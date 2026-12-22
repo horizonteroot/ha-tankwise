@@ -370,6 +370,8 @@ async def test_options_parameters_with_advanced_section(
         "notify_events",
         "notify_targets",
         "notify_risk_debounce",
+        "notify_probe_minutes",
+        "notify_probe_restarts",
         "advanced",
     ]
 
@@ -391,6 +393,8 @@ async def test_options_parameters_with_advanced_section(
             "notify_events": ["guardian", "shortage", "return_flush"],
             "notify_targets": ["notify.mobile_app_phone"],
             "notify_risk_debounce": 15.0,
+            "notify_probe_minutes": 8.0,
+            "notify_probe_restarts": 4.0,
             "advanced": {
                 CONF_RATED_POWER: 2000.0,
                 CONF_AMBIENT_TEMPERATURE: 15.0,
@@ -429,6 +433,8 @@ async def test_options_parameters_with_advanced_section(
         "notify_events": ["guardian", "shortage", "return_flush"],
         "notify_targets": ["notify.mobile_app_phone"],
         "notify_risk_debounce": 15,
+        "notify_probe_minutes": 8,
+        "notify_probe_restarts": 4,
         "outlet_purge_liters": 1.2,
         "shortage_min_liters": 4.0,
         "shortage_min_wh": 80,

@@ -7,6 +7,70 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-22
+
+The tank probe on a device that loses its supply now and then. Its restarts
+(a minute or less) and a longer cut went unnoticed: no notice spoke of the
+probe, a short cut only opened a maintenance window, and the plan was at
+risk for it only near an appointment. And every restart cost the draws of
+the next 10 minutes, although the hot water meter and the outlet probe, on
+other devices, had measured them.
+
+### Added
+
+- **Notice *Tank probe problem*** (`probe_problem`, in *Options → Parameters
+  → Notifications*, off by default like the others), to the notification
+  targets already set:
+  - The probe unavailable, unknown or silent for *Tank probe: notify after*
+    (new option, 5 minutes): one notice per outage, with the time of the
+    last reading and what it means (the model is frozen and, in a mode that
+    acts, nothing is heated from the grid). It goes out even while the
+    maintenance window of that same device is open.
+  - When the probe is back, how long the outage lasted; only if the first
+    notice was sent.
+  - The device of the probe restarting *Tank probe: restarts in 24 hours*
+    times or more (new option, 3; 0: never): a notice that asks to check the
+    power supply and the cable, at most once every 24 hours. A restart is
+    the uptime sensor of the device going back, the same signal the
+    maintenance window uses: after a quick restart the probe is unavailable
+    only for tenths of a second.
+  - Nothing is counted nor notified while the maintenance entity is on or in
+    its margin (firmware updates), nor in the first 5 minutes after a start
+    of Home Assistant or a reload of the integration.
+- **Binary sensor *Tank probe problem*** (diagnostic, device class
+  `problem`): on without data for those minutes or with that many restarts.
+  Attributes `reason`, `last_reading`, `restarts_24h`, `restarts_7d`,
+  `last_restart`, `last_outage_minutes`, `minutes_without_data_24h`,
+  `minutes_not_learned_24h`, `draws_not_learned_7d` and
+  `shortages_ignored_7d`. It stays available with the probe down and keeps
+  its counters across restarts of Home Assistant. The same data is in the
+  diagnostics (`probe_health`).
+
+### Changed
+
+- **A restart of the tank probe alone no longer loses showers nor
+  shortages.** The maintenance window was one for every device: with only
+  the probe's device restarting, the draws of those 10 minutes were not
+  learned as demand and their shortages were taken back. Now, when the only
+  device that keeps the window open is the one of the tank probe, that
+  device gives no other input, and the hot water meter and a calibrated
+  outlet probe have a value, the draws count as ever: demand, measured
+  shortages, their notice and the margin of the plan. What needs the tank
+  probe is still not learned in the window (cut-offs, losses, heater power,
+  capacity factor, stratification, usable factor). Nothing changes when
+  another device restarts or is unavailable too, during the maintenance
+  entity and its margin, when the same board carries another input, or
+  without a hot water meter and a calibrated outlet probe.
+
+### When updating
+
+Nothing to do: no migration, and nothing learned is lost. The two new
+options take their defaults (5 minutes, 3 restarts) and the new sensor
+appears by itself. To receive the notices, tick *Tank probe problem* in
+*Options → Parameters → Notifications*. The restarts are counted only if the
+device of the probe has an uptime sensor. The safeties, the degraded mode
+and the coordination with SolarSplit are unchanged.
+
 ## [0.30.0] - 2026-12-21
 
 Two things TankWise now asks of SolarSplit in a cooperative session, for a

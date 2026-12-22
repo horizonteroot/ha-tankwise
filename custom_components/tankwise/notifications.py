@@ -1,4 +1,4 @@
-"""Optional notices: the plan at risk, the guardian and confirmed shortages.
+"""Optional notices: the plan at risk, the guardian, shortages and the probe.
 
 Each kind is sent only when it is chosen in the options. The notices go to
 the notify entities or notify actions configured; without any, to a
@@ -22,11 +22,13 @@ from .const import (
     DOMAIN,
     NOTICE_GUARDIAN,
     NOTICE_PLAN_AT_RISK,
+    NOTICE_PROBE_PROBLEM,
     NOTICE_RETURN_FLUSH,
     NOTICE_SHORTAGE,
     NOTICE_UNUSUAL_DEMAND,
 )
 from .messages import MESSAGES, message, number
+from .model.probe_health import NOTICE_OUTAGE, NOTICE_RECOVERED, ProbeNotice
 
 if TYPE_CHECKING:
     from .coordinator import TankWiseCoordinator
@@ -159,6 +161,42 @@ class Notifier:
             return
         await self.async_send(
             NOTICE_RETURN_FLUSH, message(self.hass, "notify_return_flush")
+        )
+
+    async def async_probe(self, notice: ProbeNotice, *, no_grid: bool) -> None:
+        """The tank probe gives no data, is back, or keeps restarting.
+
+        ``no_grid``: TankWise is in a mode that acts, so without the probe
+        nothing is heated from the grid.
+        """
+        if not self.enabled(NOTICE_PROBE_PROBLEM):
+            return
+        if notice.kind == NOTICE_OUTAGE:
+            assert notice.since is not None
+            text = message(
+                self.hass,
+                "notify_probe_outage_no_grid" if no_grid else "notify_probe_outage",
+                time=dt_util.as_local(notice.since).strftime("%H:%M"),
+            )
+        elif notice.kind == NOTICE_RECOVERED:
+            assert notice.duration is not None
+            text = message(
+                self.hass,
+                "notify_probe_recovered",
+                duration=self._duration(notice.duration),
+            )
+        else:
+            text = message(self.hass, "notify_probe_restarts", count=notice.restarts)
+        # Each kind in its own persistent notification: the recovery does
+        # not hide the outage it closes.
+        await self.async_send(f"{NOTICE_PROBE_PROBLEM}_{notice.kind}", text)
+
+    def _duration(self, value: timedelta) -> str:
+        minutes = max(1, round(value.total_seconds() / 60))
+        if minutes < 60:
+            return message(self.hass, "duration_minutes", minutes=minutes)
+        return message(
+            self.hass, "duration_hours", hours=minutes // 60, minutes=minutes % 60
         )
 
     async def async_boost_skipped(self, temperature: float, target: float) -> None:

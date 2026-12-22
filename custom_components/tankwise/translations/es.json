@@ -152,7 +152,9 @@
           "guardian_minutes": "Guardián: comprobación antes de cada cita",
           "notify_events": "Avisos",
           "notify_targets": "Destinos de los avisos",
-          "notify_risk_debounce": "Plan en riesgo: avisar tras"
+          "notify_risk_debounce": "Plan en riesgo: avisar tras",
+          "notify_probe_minutes": "Sonda del termo: avisar tras",
+          "notify_probe_restarts": "Sonda del termo: reinicios en 24 horas"
         },
         "data_description": {
           "water_region": "Se usa para estimar la temperatura del agua de red de cada día. Se puede fijar a mano con el número 'Temperatura del agua de red'.",
@@ -168,7 +170,9 @@
           "guardian_minutes": "Estos minutos antes de cada cita el guardián comprueba, con lo que el modelo mide en ese momento, que los litros útiles cubren la cita, la reserva y el margen por faltas. Si no, calienta de red hasta cubrirlos, hasta que el termo esté lleno o hasta que empiece la cita. Con 0 se desactiva; también con el interruptor Guardián.",
           "notify_events": "Qué avisos se envían. Ninguno por defecto.",
           "notify_targets": "Entidades notify o acciones notify (por ejemplo notify.mobile_app_telefono) que reciben los avisos. Vacío: notificación persistente de Home Assistant.",
-          "notify_risk_debounce": "El plan debe seguir en riesgo este tiempo antes de avisar, una vez por episodio."
+          "notify_risk_debounce": "El plan debe seguir en riesgo este tiempo antes de avisar, una vez por episodio.",
+          "notify_probe_minutes": "Con el aviso «Problema de la sonda del termo»: minutos que la sonda del termo debe estar no disponible o desconocida antes de enviar el aviso, una vez por corte, con la hora de su última lectura y lo que supone (el modelo está congelado y, en un modo que actúa, no se calienta de red). Una sonda que sigue disponible pero callada cuenta tras 10 minutos sin informar. Cuando la sonda vuelve, un segundo aviso dice cuánto ha durado. El aviso sale aunque esté abierta la ventana de mantenimiento de su propio dispositivo; nunca mientras la entidad de mantenimiento está encendida o en su margen (una actualización de firmware), ni en los 5 primeros minutos tras arrancar Home Assistant o recargar la integración. El sensor «Problema de la sonda» usa el mismo tiempo.",
+          "notify_probe_restarts": "Si el dispositivo de la sonda del termo se reinicia (su sensor de tiempo de actividad retrocede) este número de veces o más en 24 horas, es un problema: el sensor «Problema de la sonda» se enciende y, con el aviso «Problema de la sonda del termo», un aviso pide revisar la alimentación y el cable, como máximo una vez cada 24 horas. 0: nunca. Los reinicios con la entidad de mantenimiento encendida o en su margen no cuentan."
         },
         "sections": {
           "advanced": {
@@ -406,7 +410,8 @@
         "guardian": "Guardián activado",
         "shortage": "Falta de agua caliente confirmada",
         "unusual_demand": "Demanda inusual (¿visitas?)",
-        "return_flush": "Ciclo de vuelta hecho: deja correr los grifos"
+        "return_flush": "Ciclo de vuelta hecho: deja correr los grifos",
+        "probe_problem": "Problema de la sonda del termo (sin datos, reinicios repetidos)"
       }
     },
     "anti_legionella_away": {
@@ -1581,6 +1586,9 @@
             "name": "Dispositivos"
           }
         }
+      },
+      "probe_problem": {
+        "name": "Problema de la sonda"
       }
     },
     "select": {

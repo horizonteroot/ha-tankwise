@@ -187,6 +187,23 @@ MESSAGES: dict[str, dict[str, str]] = {
             "the water fell to {temperature} °C."
         ),
         "notify_shortage": "Hot water ran short at {time}.",
+        "notify_probe_outage": (
+            "The tank probe has given no data since {time}. The tank model is "
+            "frozen until it is back."
+        ),
+        "notify_probe_outage_no_grid": (
+            "The tank probe has given no data since {time}. The tank model is "
+            "frozen and TankWise does not heat from the grid until it is back."
+        ),
+        "notify_probe_recovered": (
+            "The tank probe is back after {duration} without data."
+        ),
+        "notify_probe_restarts": (
+            "The device of the tank probe has restarted {count} times in the "
+            "last 24 hours. Check its power supply and its cable."
+        ),
+        "duration_minutes": "{minutes} min",
+        "duration_hours": "{hours} h {minutes} min",
         "notify_unusual_demand": (
             "More hot water than usual is being used today. Are there guests? "
             "Switch Guests on or mark the day as atypical."
@@ -384,6 +401,23 @@ MESSAGES: dict[str, dict[str, str]] = {
             "el agua bajó a {temperature} °C."
         ),
         "notify_shortage": "Faltó agua caliente a las {time}.",
+        "notify_probe_outage": (
+            "La sonda del termo no da datos desde las {time}. El modelo del "
+            "termo está congelado hasta que vuelva."
+        ),
+        "notify_probe_outage_no_grid": (
+            "La sonda del termo no da datos desde las {time}. El modelo del "
+            "termo está congelado y TankWise no calienta de red hasta que vuelva."
+        ),
+        "notify_probe_recovered": (
+            "La sonda del termo ha vuelto tras {duration} sin datos."
+        ),
+        "notify_probe_restarts": (
+            "El dispositivo de la sonda del termo se ha reiniciado {count} veces "
+            "en las últimas 24 horas. Revisa su alimentación y su cable."
+        ),
+        "duration_minutes": "{minutes} min",
+        "duration_hours": "{hours} h {minutes} min",
         "notify_unusual_demand": (
             "Hoy se está gastando más agua caliente de lo normal. ¿Hay visitas? "
             "Activa Visitas o marca el día como atípico."

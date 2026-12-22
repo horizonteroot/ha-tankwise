@@ -736,6 +736,22 @@ margin after), the availability of the devices of the inputs (an outage up to
 the device registry; a restart opens a window for the margin). The
 coordinator passes the window to every part:
 
+- `TankSample.maintenance_probe_only` (0.31): the window is the tank
+  probe's alone. `MaintenanceTracker.causes` names everything that keeps a
+  window open (each device, and the entity with its margin; `status` names
+  only the main one). The coordinator sets the flag when the only cause is
+  the device of the tank probe, no other configured entity lives on that
+  device, and the hot water meter and the outlet probe have a value. The
+  model then opens no maintenance span (after its own overrides: the outlet
+  probe must be calibrated and the meter neither suspect nor invalidated),
+  so the draws are not flagged: demand and measured shortages count, because
+  the devices that measure them did not restart. `_maintenance` stays true
+  for the sample, so everything that reads the tank probe is still not
+  learned (cut-off, losses, heater power, k_cap, stratification, k_use,
+  model accuracy). The whole window is kept in every other case; with a
+  shared board the other input restarted too, and without an outlet probe a
+  shortage is read from the tank probe itself.
+
 - `TankSample.maintenance`: the tank model keeps its energy balance but does
   not learn the heater power, losses, capacity or usable factor,
   stratification or cut-offs, drops the learning episodes that include the
@@ -749,6 +765,42 @@ coordinator passes the window to every part:
   a missing probe or regulator unless the plan is really at risk (appointment
   or demand not covered, or an appointment within the hour); safeties still
   act, but a safety cut is not counted for the repeated cuts issue.
+
+### Tank probe health (0.31)
+
+`model/probe_health.py` (pure, saved in the store as `probe_health`) follows
+the tank probe alone, because a short cut of its device was invisible: a
+restart only opened a window, and `probe_unavailable` is a risk only near an
+appointment and outside the excused window.
+
+- **Outages**: the coordinator samples every minute whether the probe has
+  data (unavailable, unknown or not a number: since that state; available
+  but silent: once past the controller's `PROBE_TIMEOUT`, since its last
+  report). An outage that reaches the minutes of the options is a problem
+  and gives one notice; its end gives another only if the first was due.
+- **Restarts**: `MaintenanceTracker.uptime` returns whether the device
+  restarted, and the coordinator counts the ones of the probe's device. The
+  uptime going back is the signal: after a quick restart Home Assistant
+  shows `unavailable` for tenths of a second, which a sample a minute never
+  sees. As many in 24 hours as the options say is a problem, told at most
+  once every 24 hours.
+- **Excused**: the maintenance entity or its margin among the causes (a
+  firmware update), and the first 5 minutes of a run (a start of Home
+  Assistant or a reload: the uptime baseline is not saved, so a restart is
+  never deduced across runs either). No outage starts, no restart counts
+  and nothing is told; an outage that outlives the excuse starts when it
+  ends. A window of the probe's own device is not an excuse: the notice
+  must go out during it.
+- **Cost**: the spans without data and the spans of a window the probe's
+  device kept open are the minutes not learned; the draws flagged
+  `maintenance` that fall in them are the draws not learned, and those that
+  were shortages (`ConsumptionEvent.shortage_ignored`) the shortages
+  ignored.
+
+The binary sensor *Tank probe problem* and the diagnostics read
+`coordinator.probe_report`; the sensor depends only on the coordinator, so
+it stays available with the probe down. Nothing here touches the controller:
+the safeties, the degraded mode and `MAX_OUTAGE` are as they were.
 
 ## Hot water meter data that are not valid
 

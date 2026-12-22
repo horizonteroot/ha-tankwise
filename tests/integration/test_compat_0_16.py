@@ -81,6 +81,8 @@ NEW_IN_0_26 = (
 # 0.28.0: what the anti-legionella protection is doing (weekly cycle, home
 # away, return cycle pending).
 NEW_IN_0_28 = ("anti_legionella_status",)
+# 0.31.0: the health of the tank probe (no data, repeated restarts).
+NEW_IN_0_31 = ("probe_problem",)
 NEW_ENTITIES = (
     "insufficient_capacity",
     "coordination",
@@ -90,6 +92,7 @@ NEW_ENTITIES = (
     *NEW_IN_0_25_2,
     *NEW_IN_0_26,
     *NEW_IN_0_28,
+    *NEW_IN_0_31,
 )
 NEW_ENTITIES_OF = {
     "compat_0_20_2": (
@@ -99,6 +102,7 @@ NEW_ENTITIES_OF = {
         *NEW_IN_0_25_2,
         *NEW_IN_0_26,
         *NEW_IN_0_28,
+        *NEW_IN_0_31,
     ),
     **dict.fromkeys(
         RELEASES_0_22,
@@ -108,6 +112,7 @@ NEW_ENTITIES_OF = {
             *NEW_IN_0_25_2,
             *NEW_IN_0_26,
             *NEW_IN_0_28,
+            *NEW_IN_0_31,
         ),
     ),
 }
@@ -441,7 +446,12 @@ async def test_entry_and_store_of_0_16_load_unchanged(
     assert again["version"] == saved["version"]
     assert again.get("minor_version") == saved.get("minor_version")
     # 0.20.2 adds the reclose margin of the thermostat: nothing learned yet.
-    assert set(again["data"]) == set(data) | {"reclose", "temperature_error", "guests"}
+    assert set(again["data"]) == set(data) | {
+        "reclose",
+        "temperature_error",
+        "guests",
+        "probe_health",
+    }
     if "reclose" not in data:
         assert again["data"]["reclose"] == {"samples": [], "last_rejection": None}
     if not data.get("reclose", {}).get("samples"):

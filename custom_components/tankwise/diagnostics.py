@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Any
 
 from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
 
 from .const import CONF_AMBIENT_TEMPERATURE
 from .coordinator import TankWiseConfigEntry
@@ -283,6 +284,11 @@ async def async_get_config_entry_diagnostics(
             "last_draw_reconciliation": coordinator.model.last_draw_reconciliation,
             "layers": coordinator.model.layers(coordinator.tank_params),
             "reconcile_source": coordinator.model.reconcile_source,
+        },
+        # The tank probe: outages, restarts of its device and their cost.
+        "probe_health": {
+            **coordinator.probe_report(dt_util.utcnow()),
+            **coordinator.probe_health.as_dict(),
         },
         "bootstrap": coordinator.bootstrap.as_dict(),
         "model": model,

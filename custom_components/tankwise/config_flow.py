@@ -103,6 +103,8 @@ from .const import (
     CONF_MASTER_ENTITY,
     CONF_MODEL_ERROR_MIN_LITERS,
     CONF_NOTIFY_EVENTS,
+    CONF_NOTIFY_PROBE_MINUTES,
+    CONF_NOTIFY_PROBE_RESTARTS,
     CONF_NOTIFY_RISK_DEBOUNCE,
     CONF_NOTIFY_TARGETS,
     CONF_OCCUPANCY_ENTITY,
@@ -435,6 +437,12 @@ PARAMETERS_SCHEMA = vol.Schema(
         # The notification targets go here (see _parameters_schema).
         vol.Required(CONF_NOTIFY_RISK_DEBOUNCE): _number_selector(
             0, 120, 1, UnitOfTime.MINUTES
+        ),
+        vol.Required(CONF_NOTIFY_PROBE_MINUTES): _number_selector(
+            1, 120, 1, UnitOfTime.MINUTES
+        ),
+        vol.Required(CONF_NOTIFY_PROBE_RESTARTS): NumberSelector(
+            NumberSelectorConfig(min=0, max=50, step=1, mode=NumberSelectorMode.BOX)
         ),
         vol.Required(SECTION_ADVANCED): section(
             vol.Schema(

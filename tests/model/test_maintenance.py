@@ -5,15 +5,17 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from tankwise_model.maintenance import (
     SOURCE_ENTITY,
     SOURCE_RESTART,
     SOURCE_UNAVAILABLE,
     MaintenanceTracker,
 )
-from tankwise_model.tank import TankModel
+from tankwise_model.tank import TankModel, TankSample
 
 from .simulator import PARAMS, TankSimulator, drive
+from .test_tank_swap_outlet import MAINS, SHEATH, C, _Feed, _pipe_then
 
 T0 = datetime(2026, 11, 25, 8, 55, tzinfo=UTC)
 MARGIN = timedelta(minutes=10)
@@ -140,3 +142,147 @@ def test_draws_in_a_maintenance_window_are_not_shortages() -> None:
     assert draws, "the draw is still detected"
     assert all(draw.maintenance and not draw.shortage for draw in draws)
     assert TankModel.from_dict(model.as_dict()).consumptions[-1].maintenance
+
+
+# ---------------------------------------------------------------------------
+# What keeps the window open, and a window of the tank probe alone
+# ---------------------------------------------------------------------------
+
+
+def test_uptime_says_when_a_device_restarted() -> None:
+    tracker = MaintenanceTracker(MARGIN)
+    assert not tracker.uptime("probe", _at(0), 31_000.0)  # the first report
+    assert not tracker.uptime("probe", _at(1), 31_060.0)
+    assert not tracker.uptime("probe", _at(2), None)
+    assert tracker.uptime("probe", _at(3), 12.0)
+    assert not tracker.uptime("probe", _at(4), 72.0)
+
+
+def test_causes_name_every_device_and_the_entity() -> None:
+    tracker = MaintenanceTracker(MARGIN)
+    assert tracker.causes(_at(0)) == frozenset()
+    tracker.uptime("probe", _at(0), 500.0)
+    tracker.uptime("probe", _at(1), 5.0)
+    assert tracker.causes(_at(2)) == {"probe"}
+    # The meter's device goes down: the status names it alone, the causes
+    # keep the probe's margin too.
+    tracker.availability("meter", _at(3), available=False)
+    assert tracker.status(_at(4)).devices == ("meter",)
+    assert tracker.causes(_at(4)) == {"probe", "meter"}
+    tracker.availability("meter", _at(5), available=True)
+    assert tracker.causes(_at(12)) == {"meter"}  # the probe's margin is over
+    assert tracker.causes(_at(16)) == frozenset()
+    # The entity, and its margin after it goes off.
+    tracker.entity(_at(20), True)
+    assert tracker.causes(_at(21)) == {SOURCE_ENTITY}
+    tracker.entity(_at(22), False)
+    assert tracker.causes(_at(31)) == {SOURCE_ENTITY}
+    assert tracker.causes(_at(32)) == frozenset()
+    # Beyond 15 minutes an outage is no cause any more.
+    tracker.availability("probe", _at(40), available=False)
+    assert tracker.causes(_at(50)) == {"probe"}
+    assert tracker.causes(_at(56)) == frozenset()
+
+
+class _WindowFeed(_Feed):
+    """The feed of the outlet tests, with a maintenance window on demand."""
+
+    window: dict[str, bool] = {}  # noqa: RUF012
+
+    def _sample(self, outlet, meter):
+        return self.model.update(
+            TankSample(
+                timestamp=self.time,
+                temperature=self.probe,
+                power=self.power,
+                energy=10.0,
+                hot_water_volume=self.volume,
+                meter_configured=True,
+                outlet_configured=self.outlet_configured,
+                outlet_readings=tuple(outlet),
+                meter_readings=tuple(meter),
+                **self.window,
+            ),
+            self.params,
+        )
+
+
+PROBE_ONLY = {"maintenance": True, "maintenance_probe_only": True}
+ANY_DEVICE = {"maintenance": True}
+
+
+def _shower(feed: _WindowFeed, window: dict[str, bool], outlet: float) -> None:
+    """A 30 L shower in the 10 minutes after a restart."""
+    feed.rest(10)
+    feed.window = window
+    feed.rest(2)
+    for _ in range(5):
+        feed.minute(6, _pipe_then(outlet))
+    feed.rest(3)
+    feed.window = {}
+    feed.rest(10)
+
+
+def test_shower_during_a_restart_of_the_tank_probe_counts() -> None:
+    """Only the sheath probe restarted: the meter and the outlet measured it."""
+    feed = _WindowFeed(probe=55.0, params=SHEATH)
+    _shower(feed, PROBE_ONLY, 60.0)
+    [draw] = feed.model.consumptions
+    assert draw.liters == 30 and not draw.maintenance
+    assert draw.energy_kwh == pytest.approx(30 * C * (60.0 - MAINS), rel=1e-6)
+    # ... and it is demand: the usage profile learns every draw not flagged.
+    assert not draw.shortage and not draw.shortage_ignored
+
+
+def test_shortage_during_a_restart_of_the_tank_probe_counts() -> None:
+    feed = _WindowFeed(probe=55.0, params=SHEATH)
+    _shower(feed, PROBE_ONLY, 30.0)  # the water came out at 30 °C
+    [draw] = feed.model.consumptions
+    assert draw.shortage and not draw.maintenance
+    assert draw.short_liters is not None and draw.short_liters > 20
+    assert feed.model.margin_state["level"] == 1  # the plan's margin learns it
+
+
+@pytest.mark.parametrize("outlet", [60.0, 30.0])
+def test_shower_during_a_restart_of_another_device_does_not_count(
+    outlet: float,
+) -> None:
+    """The meter's device, or a firmware update of them all: as before."""
+    feed = _WindowFeed(probe=55.0, params=SHEATH)
+    _shower(feed, ANY_DEVICE, outlet)
+    [draw] = feed.model.consumptions
+    assert draw.maintenance and not draw.shortage
+    assert draw.shortage_ignored is (outlet < 40)
+    restored = TankModel.from_dict(feed.model.as_dict()).consumptions[-1]
+    assert restored.shortage_ignored is draw.shortage_ignored
+
+
+def test_probe_window_without_a_trusted_outlet_probe_is_a_full_window() -> None:
+    """No outlet probe, or one not calibrated yet: the draw needs the sheath."""
+    for options in ({"outlet_configured": False}, {"calibrated": False}):
+        feed = _WindowFeed(probe=55.0, params=SHEATH, **options)
+        _shower(feed, PROBE_ONLY, 60.0)
+        assert [draw.maintenance for draw in feed.model.consumptions] == [True]
+
+
+def test_window_of_the_tank_probe_still_learns_nothing_from_the_probe() -> None:
+    """Cut-off, heater power, losses and k_cap need the probe that restarted."""
+    sim = TankSimulator(temperature=40.0)
+    model = TankModel()
+    drive(model, sim, 30)
+    before = _learning(model)
+    for _ in range(240):
+        model.update(replace(sim.step(regulator=100), **PROBE_ONLY), PARAMS)
+    for _ in range(120):
+        model.update(replace(sim.step(), **PROBE_ONLY), PARAMS)
+    assert _learning(model) == before
+
+
+def test_k_use_and_stratification_are_not_learned_in_a_probe_window() -> None:
+    feed = _WindowFeed(probe=55.0, params=SHEATH)
+    reference = _WindowFeed(probe=55.0, params=SHEATH)
+    _shower(feed, PROBE_ONLY, 60.0)
+    _shower(reference, {}, 60.0)
+    assert reference.model.usable_bounds or reference.model.outlet_usable_samples
+    assert not feed.model.usable_bounds and not feed.model.outlet_usable_samples
+    assert feed.model.outlet_stratification_samples == []

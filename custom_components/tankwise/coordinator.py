@@ -13,7 +13,7 @@ recorder history (see :mod:`.bootstrap`).
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 import logging
@@ -81,6 +81,8 @@ from .const import (
     CONF_MANUAL_MODE_SWITCH,
     CONF_MASTER_ENTITY,
     CONF_MODEL_ERROR_MIN_LITERS,
+    CONF_NOTIFY_PROBE_MINUTES,
+    CONF_NOTIFY_PROBE_RESTARTS,
     CONF_OCCUPANCY_ENTITY,
     CONF_OUTLET_PURGE_LITERS,
     CONF_OUTLET_TEMPERATURE_SENSOR,
@@ -171,6 +173,7 @@ from .model.appointments import (
     load_appointments,
 )
 from .model.compensation import CompensationEstimate
+from .model.control import PROBE_TIMEOUT
 from .model.demand import (
     ATYPICAL_GUESTS,
     ATYPICAL_MANUAL,
@@ -188,9 +191,10 @@ from .model.guests import (
     extra_energy,
 )
 from .model.ledger import Totals
-from .model.maintenance import MaintenanceStatus, MaintenanceTracker
+from .model.maintenance import SOURCE_ENTITY, MaintenanceStatus, MaintenanceTracker
 from .model.optimizer import Plan
 from .model.planning import Mode, is_away
+from .model.probe_health import DAY, WEEK, ProbeHealth
 from .model.reclose import RecloseLearner
 from .model.replay import (
     ROLE_AMBIENT,
@@ -443,6 +447,12 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         )
         # Device ID -> name, of the devices whose restarts open a window.
         self.maintenance_devices: dict[str, str] = {}
+        # The tank probe: its outages and the restarts of its device, which
+        # is known once the listeners start, and whether that device gives
+        # nothing else (then its windows do not touch the measured draws).
+        self.probe_health = ProbeHealth()
+        self._probe_device: str | None = None
+        self._probe_device_alone = False
 
     # ------------------------------------------------------------------
     # Persistence
@@ -514,6 +524,11 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
                 self._unusual_day = date.fromisoformat(unusual) if unusual else None
             except (TypeError, ValueError) as err:
                 _LOGGER.warning("Discarding the stored guests mode: %s", err)
+        if "probe_health" in stored:
+            try:
+                self.probe_health = ProbeHealth.from_dict(stored["probe_health"])
+            except ValueError as err:
+                _LOGGER.warning("Discarding the stored probe health: %s", err)
         self._unreadable |= stored.get("unreadable") or {}
         self.planner.restore(stored.get("control") or {})
         self.controller.restore(stored.get("controller") or {})
@@ -536,6 +551,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             "controller": self.controller.as_dict(),
             "reclose": self.reclose.as_dict(),
             "temperature_error": self.temperature_error.as_dict(),
+            "probe_health": self.probe_health.as_dict(),
             "guests": {
                 **self.guests.as_dict(),
                 "unusual_day": self._unusual_day.isoformat()
@@ -1005,6 +1021,14 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
                 self.maintenance_devices[device_id] = (
                     device.name_by_user or device.name or device_id
                 )
+        probe = config.get(CONF_TEMPERATURE_SENSOR)
+        self._probe_device = inputs.get(probe)
+        self._probe_device_alone = self._probe_device is not None and not any(
+            (entry := entities.async_get(item)) is not None
+            and entry.device_id == self._probe_device
+            for item in _configured_entities(config)
+            if item != probe
+        )
 
         def _availability(device_id: str, moment: datetime) -> None:
             available = not any(
@@ -1032,8 +1056,15 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
                 tracker.entity(moment, _is_on(new_state))
             if item in inputs:
                 _availability(inputs[item], moment)
-            if item in uptimes:
-                tracker.uptime(uptimes[item], moment, _uptime(new_state))
+            if (
+                item in uptimes
+                and tracker.uptime(uptimes[item], moment, _uptime(new_state))
+                and uptimes[item] == self._probe_device
+            ):
+                # A firmware update restarts it too: not the probe's fault.
+                self.probe_health.restart(
+                    moment, excused=SOURCE_ENTITY in tracker.causes(moment)
+                )
 
         tracked = {*inputs, *uptimes, *([entity_id] if entity_id else [])}
         if tracked:
@@ -1826,6 +1857,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         """Read the inputs and advance the tank model."""
         readings = self._read_inputs()
         maintenance = self.maintenance_status(readings.timestamp)
+        causes = self.maintenance.causes(readings.timestamp)
         options = self.config_entry.options
         if (
             options.get(CONF_MAINS_TEMPERATURE_SENSOR)
@@ -1863,6 +1895,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             if self.mains_sensor.placement == PLACEMENT_PIPE and self.mains_sensor.draws
             else None,
             maintenance=maintenance.active,
+            maintenance_probe_only=self._probe_only_window(causes, readings),
         )
         tank = self.model.update(sample, self.tank_params_at(readings.timestamp))
         self._update_meter_issue()
@@ -1959,6 +1992,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         )
         risk_reasons = self._risk_reasons(at_risk)
         await self.notifier.async_update(now, tank, risk_reasons, at_risk)
+        await self._async_probe_health(now, readings, causes)
         power_request = self.planner.power_request(now, tank)
         # Heat is on offer: the regulator asks for power, the plan wants the
         # surplus, or it heats from the grid now.
@@ -2104,6 +2138,102 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             ),
             every=quarter,
         )
+
+    # ------------------------------------------------------------------
+    # Tank probe
+    # ------------------------------------------------------------------
+
+    def _probe_only_window(
+        self, causes: frozenset[str], readings: TankReadings
+    ) -> bool:
+        """Whether the window open now is the tank probe's alone.
+
+        Only its device keeps it open, that device gives no other input, and
+        the hot water meter and the outlet probe have a value now: what they
+        measure does not depend on the device that restarted.
+        """
+        return (
+            self._probe_device_alone
+            and causes == {self._probe_device}
+            and self.meter_configured
+            and readings.hot_water_volume is not None
+            and self.outlet_configured
+            and _numeric(
+                self.hass.states.get(
+                    self.config_entry.options[CONF_OUTLET_TEMPERATURE_SENSOR]
+                )
+            )
+            is not None
+        )
+
+    def _probe_silence(
+        self, now: datetime, readings: TankReadings
+    ) -> tuple[bool, datetime | None]:
+        """Whether the tank probe has data now; if not, since when.
+
+        Unavailable, unknown or not a number: since that state. Available
+        but silent: once it has not reported for ``PROBE_TIMEOUT``, the
+        limit of the controller, since its last report.
+        """
+        state = self.hass.states.get(
+            self.config_entry.data.get(CONF_TEMPERATURE_SENSOR) or ""
+        )
+        if state is None:
+            return False, None
+        if readings.temperature is None:
+            return False, state.last_changed
+        if now - state.last_reported > PROBE_TIMEOUT:
+            return False, state.last_reported
+        return True, state.last_reported
+
+    @property
+    def _probe_limits(self) -> dict[str, Any]:
+        parameters = self.parameters
+        return {
+            "outage_minutes": float(parameters[CONF_NOTIFY_PROBE_MINUTES]),
+            "restart_limit": int(parameters[CONF_NOTIFY_PROBE_RESTARTS]),
+        }
+
+    async def _async_probe_health(
+        self, now: datetime, readings: TankReadings, causes: frozenset[str]
+    ) -> None:
+        """Follow the probe's outages and restarts; send their notices."""
+        data, moment = self._probe_silence(now, readings)
+        notices = self.probe_health.observe(
+            now,
+            data=data,
+            reading=moment if data else None,
+            since=None if data else moment,
+            window=self._probe_device is not None and self._probe_device in causes,
+            # The maintenance entity (a firmware update) explains it all.
+            excused=SOURCE_ENTITY in causes,
+            **self._probe_limits,
+        )
+        for notice in notices:
+            await self.notifier.async_probe(notice, no_grid=self.controller.active)
+
+    def probe_report(self, now: datetime) -> dict[str, Any]:
+        """The health of the tank probe, for its sensor and the diagnostics."""
+        health = self.probe_health
+        lost = [
+            event
+            for event in self.model.consumptions
+            if event.maintenance
+            and now - event.start <= WEEK
+            and health.covers(event.start, event.end)
+        ]
+        return {
+            "reason": health.reason(now, **self._probe_limits),
+            "last_reading": _isoformat(health.last_reading),
+            "restarts_24h": health.restarts_in(now, DAY),
+            "restarts_7d": health.restarts_in(now, WEEK),
+            "last_restart": _isoformat(health.last_restart),
+            "last_outage_minutes": health.last_outage_minutes(now),
+            "minutes_without_data_24h": health.minutes_without_data(now),
+            "minutes_not_learned_24h": health.minutes_not_learned(now),
+            "draws_not_learned_7d": len(lost),
+            "shortages_ignored_7d": sum(1 for event in lost if event.shortage_ignored),
+        }
 
     def _risk_reasons(self, at_risk: list[str]) -> list[str]:
         """Collect why the plan is at risk; fire an event on new reasons."""
@@ -2386,6 +2516,20 @@ MAINTENANCE_INPUT_KEYS = (
 )
 UPTIME_NAMES = frozenset({"uptime", "tiempo de actividad", "tiempo encendido"})
 SECONDS_PER = {"s": 1.0, "min": 60.0, "h": 3600.0, "d": 86400.0}
+
+
+def _configured_entities(config: Mapping[str, Any]) -> set[str]:
+    """Every entity ID named in the configuration (single ones and lists)."""
+    found: set[str] = set()
+    for value in config.values():
+        for item in value if isinstance(value, list) else [value]:
+            if isinstance(item, str) and "." in item:
+                found.add(item)
+    return found
+
+
+def _isoformat(value: datetime | None) -> str | None:
+    return None if value is None else value.isoformat()
 
 
 def _is_uptime(entry: er.RegistryEntry) -> bool:

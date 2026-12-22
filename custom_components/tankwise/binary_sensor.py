@@ -8,6 +8,7 @@ from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
     BinarySensorEntity,
 )
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
@@ -33,6 +34,7 @@ async def async_setup_entry(
             BoostActiveSensor(coordinator, "boost_active"),
             GuardianActiveSensor(coordinator, "guardian_active"),
             MaintenanceSensor(coordinator, "maintenance"),
+            ProbeProblemSensor(coordinator, "probe_problem"),
         ]
     )
 
@@ -219,3 +221,27 @@ class MaintenanceSensor(TankWiseEntity, BinarySensorEntity):
             "until": status.until.isoformat() if status.until else None,
             "devices": [names.get(device, device) for device in status.devices],
         }
+
+
+class ProbeProblemSensor(TankWiseEntity, BinarySensorEntity):
+    """On when the tank probe gives no data or its device keeps restarting.
+
+    Without data for the minutes of the options, or with as many restarts in
+    24 hours as the options say. It stays available while the probe is down,
+    and its counters are kept across restarts of Home Assistant.
+    """
+
+    _platform = "binary_sensor"
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_translation_key = "probe_problem"
+
+    @property
+    def is_on(self) -> bool:
+        """Return True while the probe is a problem."""
+        return self.extra_state_attributes["reason"] is not None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return why, and what the outages and the restarts cost."""
+        return self.coordinator.probe_report(dt_util.utcnow())

@@ -876,6 +876,12 @@ class TankSample:
     # keeps its energy balance but learns nothing, and the draws it detects
     # meanwhile are neither shortages nor part of the demand profile.
     maintenance: bool = False
+    # The window is open only because of the device of the tank probe, which
+    # gives no other input, and the hot water meter and the outlet probe are
+    # valid: the draws they measure are still demand and their shortages
+    # still count. What needs the tank probe (cut-off, losses, heater power,
+    # stratification, k_use) is not learned, as in any window.
+    maintenance_probe_only: bool = False
 
     @property
     def valid(self) -> bool:
@@ -917,6 +923,8 @@ class ConsumptionEvent:
     liters: float | None = None
     # Overlaps a maintenance window: not a shortage, not learned as demand.
     maintenance: bool = False
+    # It was a shortage until the maintenance window took it back.
+    shortage_ignored: bool = False
     # Overlaps an interval where the hot water meter was not valid (by hand,
     # ``invalidate_meter``): not a shortage, not learned as demand.
     meter_invalid: bool = False
@@ -965,6 +973,7 @@ class ConsumptionEvent:
                 else {}
             ),
             **({"maintenance": True} if self.maintenance else {}),
+            **({"shortage_ignored": True} if self.shortage_ignored else {}),
             **({"meter_invalid": True} if self.meter_invalid else {}),
             # Only draws measured by an immersion outlet probe (0.23).
             **(
@@ -1014,6 +1023,7 @@ class ConsumptionEvent:
             estimated=bool(data.get("estimated", False)),
             liters=None if data.get("liters") is None else float(data["liters"]),
             maintenance=bool(data.get("maintenance", False)),
+            shortage_ignored=bool(data.get("shortage_ignored", False)),
             meter_invalid=bool(data.get("meter_invalid", False)),
             short_liters=(
                 None
@@ -2335,9 +2345,21 @@ class TankModel:
         )
 
     def _track_maintenance(self, sample: TankSample) -> None:
-        """Extend the current maintenance span, or open one."""
+        """Extend the current maintenance span, or open one.
+
+        Nothing is learned from the sample either way. A window of the tank
+        probe alone opens no span: the meter and the outlet probe (valid and
+        calibrated: checked after the overrides) measure the draws as ever.
+        """
         self._maintenance = sample.maintenance
         if not sample.maintenance:
+            return
+        if (
+            sample.maintenance_probe_only
+            and sample.meter_configured
+            and sample.outlet_configured
+            and sample.hot_water_volume is not None
+        ):
             return
         now = sample.timestamp
         spans = self._maintenance_spans
@@ -2361,7 +2383,10 @@ class TankModel:
                 for start, end in self._maintenance_spans
             ):
                 self._consumptions[index] = replace(
-                    event, maintenance=True, shortage=False
+                    event,
+                    maintenance=True,
+                    shortage=False,
+                    shortage_ignored=event.shortage or event.shortage_ignored,
                 )
 
     def _update(self, sample: TankSample, params: TankParams) -> TankState:

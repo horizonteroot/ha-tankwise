@@ -152,7 +152,9 @@
           "guardian_minutes": "Guardian: check before each appointment",
           "notify_events": "Notifications",
           "notify_targets": "Notification targets",
-          "notify_risk_debounce": "Plan at risk: notify after"
+          "notify_risk_debounce": "Plan at risk: notify after",
+          "notify_probe_minutes": "Tank probe: notify after",
+          "notify_probe_restarts": "Tank probe: restarts in 24 hours"
         },
         "data_description": {
           "water_region": "Used to estimate the mains water temperature of each day. It can be fixed by hand with the 'Mains water temperature' number.",
@@ -168,7 +170,9 @@
           "guardian_minutes": "This many minutes before each appointment the guardian checks, with what the model measures then, that the useful litres cover the appointment, the reserve and the margin after shortages. If they do not, it heats from the grid until they do, the tank is full or the appointment starts. 0 switches it off; the Guardian switch does it too.",
           "notify_events": "Which notices are sent. None by default.",
           "notify_targets": "Notify entities or notify actions (for example notify.mobile_app_phone) that receive the notices. Empty: a persistent notification of Home Assistant.",
-          "notify_risk_debounce": "The plan must stay at risk for this long before it is notified, once per episode."
+          "notify_risk_debounce": "The plan must stay at risk for this long before it is notified, once per episode.",
+          "notify_probe_minutes": "With the 'Tank probe problem' notice: minutes the tank probe must be unavailable or unknown before the notice goes out, once per outage, with the time of its last reading and what it means (the model is frozen and, in a mode that acts, nothing is heated from the grid). A probe that stays available but silent counts after 10 minutes without a report. When the probe is back a second notice gives how long it lasted. The notice goes out even during the maintenance window its own device opens; never while the maintenance entity is on or in its margin (a firmware update), nor in the first 5 minutes after a start of Home Assistant or a reload. The 'Tank probe problem' sensor uses the same time.",
+          "notify_probe_restarts": "The device of the tank probe restarting (its uptime sensor goes back) this many times or more in 24 hours is a problem: the 'Tank probe problem' sensor goes on and, with the 'Tank probe problem' notice, a notice asks to check the power supply and the cable, at most once every 24 hours. 0: never. Restarts while the maintenance entity is on or in its margin do not count."
         },
         "sections": {
           "advanced": {
@@ -406,7 +410,8 @@
         "guardian": "Guardian activated",
         "shortage": "Confirmed hot water shortage",
         "unusual_demand": "Unusual demand (guests?)",
-        "return_flush": "Return cycle done: run the hot taps"
+        "return_flush": "Return cycle done: run the hot taps",
+        "probe_problem": "Tank probe problem (no data, repeated restarts)"
       }
     },
     "anti_legionella_away": {
@@ -1581,6 +1586,9 @@
             "name": "Devices"
           }
         }
+      },
+      "probe_problem": {
+        "name": "Tank probe problem"
       }
     },
     "select": {

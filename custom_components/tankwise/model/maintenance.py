@@ -15,6 +15,11 @@ A window comes from:
   unknown data), and for the margin after it returns within that time;
 - a device that restarts (its uptime goes back): for the margin after it.
 
+:meth:`MaintenanceTracker.causes` says what keeps the window open: the
+maintenance entity, and each device. A window that only the device of the
+tank probe keeps open does not touch what the hot water meter and the outlet
+probe measure (see ``TankSample.maintenance_probe_only``).
+
 This module is pure Python and must not import Home Assistant.
 """
 
@@ -87,10 +92,13 @@ class MaintenanceTracker:
 
     def uptime(
         self, device: str, now: datetime, value: float | datetime | None
-    ) -> None:
-        """A device's uptime sensor reported: seconds since boot, or the boot time."""
+    ) -> bool:
+        """A device's uptime sensor reported: seconds since boot, or the boot time.
+
+        Returns True if the device restarted since its last report.
+        """
         if value is None:
-            return  # unavailable: its return is followed by `availability`
+            return False  # unavailable: its return is followed by `availability`
         state = self._devices.setdefault(device, _Device())
         if isinstance(value, datetime):
             restarted = (
@@ -104,12 +112,32 @@ class MaintenanceTracker:
             state.uptime = value
         if restarted:
             self._open_after(device, now, SOURCE_RESTART)
+        return restarted
 
     def _open_after(self, device: str, now: datetime, source: str) -> None:
         end = now + self.margin
         previous = self._after.get(device)
         if previous is None or previous[0] < end:
             self._after[device] = (end, source)
+
+    def causes(self, now: datetime) -> frozenset[str]:
+        """What keeps a window open now: devices, and ``SOURCE_ENTITY``.
+
+        Every cause, also the ones :meth:`status` does not name (a device in
+        its margin while another one is unavailable, or the entity's margin).
+        """
+        causes = {
+            device
+            for device, state in self._devices.items()
+            if state.unavailable_since is not None
+            and now - state.unavailable_since <= MAX_OUTAGE
+        }
+        causes |= {device for device, (end, _) in self._after.items() if end > now}
+        if self._entity_on or (
+            self._entity_until is not None and self._entity_until > now
+        ):
+            causes.add(SOURCE_ENTITY)
+        return frozenset(causes)
 
     def status(self, now: datetime) -> MaintenanceStatus:
         """The window open now, if any."""

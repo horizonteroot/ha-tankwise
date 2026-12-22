@@ -239,6 +239,12 @@
           "on": "mdi:wrench-cog"
         }
       },
+      "probe_problem": {
+        "default": "mdi:thermometer-check",
+        "state": {
+          "on": "mdi:thermometer-alert"
+        }
+      },
       "guardian_active": {
         "default": "mdi:shield-outline",
         "state": {

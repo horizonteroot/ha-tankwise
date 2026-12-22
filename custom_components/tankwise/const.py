@@ -219,12 +219,19 @@ NOTICE_SHORTAGE: Final = "shortage"
 NOTICE_UNUSUAL_DEMAND: Final = "unusual_demand"
 # The return cycle is done: let the hot taps run before the first shower.
 NOTICE_RETURN_FLUSH: Final = "return_flush"
+# The tank probe gives no data, is back, or its device keeps restarting
+# (0.31): after this many minutes without data, and from this many restarts
+# in 24 hours (0: never).
+NOTICE_PROBE_PROBLEM: Final = "probe_problem"
+CONF_NOTIFY_PROBE_MINUTES: Final = "notify_probe_minutes"
+CONF_NOTIFY_PROBE_RESTARTS: Final = "notify_probe_restarts"
 NOTICES: Final = (
     NOTICE_PLAN_AT_RISK,
     NOTICE_GUARDIAN,
     NOTICE_SHORTAGE,
     NOTICE_UNUSUAL_DEMAND,
     NOTICE_RETURN_FLUSH,
+    NOTICE_PROBE_PROBLEM,
 )
 # Home away (0.28): the occupancy entity is off, or the mode is holiday.
 # Anti-legionella cycles while away: off, solar_only or normal.
@@ -318,6 +325,8 @@ DEFAULT_ENERGY_TERM_FACTOR: Final = 1.0
 DEFAULT_COOPERATIVE_MODE: Final = False
 DEFAULT_GUARDIAN_MINUTES: Final = 45  # min
 DEFAULT_NOTIFY_RISK_DEBOUNCE: Final = 10  # min
+DEFAULT_NOTIFY_PROBE_MINUTES: Final = 5  # min
+DEFAULT_NOTIFY_PROBE_RESTARTS: Final = 3  # in 24 h, 0: never
 DEFAULT_OUTLET_PURGE_LITERS: Final = 0.0  # L, 0: automatic
 DEFAULT_SHORTAGE_MIN_LITERS: Final = 3.0  # L
 DEFAULT_SHORTAGE_MIN_WH: Final = 50  # Wh
@@ -357,6 +366,8 @@ DEFAULT_PARAMETERS: Final = {
     CONF_NOTIFY_EVENTS: [],
     CONF_NOTIFY_TARGETS: [],
     CONF_NOTIFY_RISK_DEBOUNCE: DEFAULT_NOTIFY_RISK_DEBOUNCE,
+    CONF_NOTIFY_PROBE_MINUTES: DEFAULT_NOTIFY_PROBE_MINUTES,
+    CONF_NOTIFY_PROBE_RESTARTS: DEFAULT_NOTIFY_PROBE_RESTARTS,
     CONF_OUTLET_PURGE_LITERS: DEFAULT_OUTLET_PURGE_LITERS,
     CONF_SHORTAGE_MIN_LITERS: DEFAULT_SHORTAGE_MIN_LITERS,
     CONF_SHORTAGE_MIN_WH: DEFAULT_SHORTAGE_MIN_WH,
@@ -381,6 +392,8 @@ INTEGER_PARAMETERS: Final = (
     CONF_RESCUE_MARGIN_LITERS,
     CONF_GUARDIAN_MINUTES,
     CONF_NOTIFY_RISK_DEBOUNCE,
+    CONF_NOTIFY_PROBE_MINUTES,
+    CONF_NOTIFY_PROBE_RESTARTS,
     CONF_SHORTAGE_MIN_WH,
     CONF_SOLAR_DEVIATION_THRESHOLD,
     CONF_SOLAR_DEVIATION_MINUTES,
