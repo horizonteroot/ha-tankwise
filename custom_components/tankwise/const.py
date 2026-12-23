@@ -225,6 +225,10 @@ NOTICE_RETURN_FLUSH: Final = "return_flush"
 NOTICE_PROBE_PROBLEM: Final = "probe_problem"
 CONF_NOTIFY_PROBE_MINUTES: Final = "notify_probe_minutes"
 CONF_NOTIFY_PROBE_RESTARTS: Final = "notify_probe_restarts"
+# An appointment two hours away with the tank probe still down (0.32):
+# covered by the estimate, heated by the backup, or to be checked by hand.
+# It also tells when a limit stops the backup.
+NOTICE_PROBE_APPOINTMENT: Final = "probe_appointment"
 NOTICES: Final = (
     NOTICE_PLAN_AT_RISK,
     NOTICE_GUARDIAN,
@@ -232,7 +236,16 @@ NOTICES: Final = (
     NOTICE_UNUSUAL_DEMAND,
     NOTICE_RETURN_FLUSH,
     NOTICE_PROBE_PROBLEM,
+    NOTICE_PROBE_APPOINTMENT,
 )
+# Backup without the tank probe (0.32): heat for the next appointment from
+# the estimate, with the thermostat of the water heater as the only
+# temperature limit; and the longest time without the probe it covers,
+# counted from the last reading (h).
+CONF_PROBE_BACKUP: Final = "probe_backup"
+CONF_PROBE_BACKUP_HOURS: Final = "probe_backup_hours"
+MIN_PROBE_BACKUP_HOURS: Final = 1
+MAX_PROBE_BACKUP_HOURS: Final = 12
 # Home away (0.28): the occupancy entity is off, or the mode is holiday.
 # Anti-legionella cycles while away: off, solar_only or normal.
 CONF_ANTI_LEGIONELLA_AWAY: Final = "anti_legionella_away"
@@ -327,6 +340,8 @@ DEFAULT_GUARDIAN_MINUTES: Final = 45  # min
 DEFAULT_NOTIFY_RISK_DEBOUNCE: Final = 10  # min
 DEFAULT_NOTIFY_PROBE_MINUTES: Final = 5  # min
 DEFAULT_NOTIFY_PROBE_RESTARTS: Final = 3  # in 24 h, 0: never
+DEFAULT_PROBE_BACKUP: Final = False
+DEFAULT_PROBE_BACKUP_HOURS: Final = 6  # h
 DEFAULT_OUTLET_PURGE_LITERS: Final = 0.0  # L, 0: automatic
 DEFAULT_SHORTAGE_MIN_LITERS: Final = 3.0  # L
 DEFAULT_SHORTAGE_MIN_WH: Final = 50  # Wh
@@ -368,6 +383,8 @@ DEFAULT_PARAMETERS: Final = {
     CONF_NOTIFY_RISK_DEBOUNCE: DEFAULT_NOTIFY_RISK_DEBOUNCE,
     CONF_NOTIFY_PROBE_MINUTES: DEFAULT_NOTIFY_PROBE_MINUTES,
     CONF_NOTIFY_PROBE_RESTARTS: DEFAULT_NOTIFY_PROBE_RESTARTS,
+    CONF_PROBE_BACKUP: DEFAULT_PROBE_BACKUP,
+    CONF_PROBE_BACKUP_HOURS: DEFAULT_PROBE_BACKUP_HOURS,
     CONF_OUTLET_PURGE_LITERS: DEFAULT_OUTLET_PURGE_LITERS,
     CONF_SHORTAGE_MIN_LITERS: DEFAULT_SHORTAGE_MIN_LITERS,
     CONF_SHORTAGE_MIN_WH: DEFAULT_SHORTAGE_MIN_WH,
@@ -394,6 +411,7 @@ INTEGER_PARAMETERS: Final = (
     CONF_NOTIFY_RISK_DEBOUNCE,
     CONF_NOTIFY_PROBE_MINUTES,
     CONF_NOTIFY_PROBE_RESTARTS,
+    CONF_PROBE_BACKUP_HOURS,
     CONF_SHORTAGE_MIN_WH,
     CONF_SOLAR_DEVIATION_THRESHOLD,
     CONF_SOLAR_DEVIATION_MINUTES,

@@ -35,6 +35,12 @@ must be in manual mode (full power from the grid) or in automatic mode
   only if TankWise switched it off. A boost still switches it on. In a
   cooperative session SolarSplit keeps the sun out instead (its limit of
   the regulator goes to its minimum) and the output is left alone.
+* Backup without the probe (0.32, an option): with the probe lost, the
+  caller may authorise heating for the next appointment (``blind``, see
+  :mod:`.probe_fallback`). Then the missing probe does not end a manual mode
+  that TankWise itself switched on, and the thermostat cut-off and the
+  longest time in manual mode keep ruling. Without that authorisation
+  nothing changes: no probe, no grid heating.
 * Regulator lost: if the regulator becomes unavailable while TankWise had it
   in manual mode (or the element heats outside the plan) and is still
   unavailable after a margin, the heater switch is opened as a last resort.
@@ -135,6 +141,8 @@ class Reason(StrEnum):
     ALLOWANCE_DONE = "allowance_done"
     GUARDIAN = "guardian"
     GUARDIAN_DONE = "guardian_done"
+    BACKUP = "backup"
+    BACKUP_DONE = "backup_done"
 
 
 class CutHold(StrEnum):
@@ -321,6 +329,15 @@ class ControlInput:
     # Safety cut entity: True while on, None while unknown or unavailable,
     # False while off or when there is none.
     safety_cut: bool | None = False
+    # The probe is lost and the backup is authorised to heat without it
+    # (every condition of the option holds); ``blind_heat``: it wants to
+    # heat now. ``blind_temperature`` is the estimated mean of the tank and
+    # ``blind_cutoff`` the learned cut-off: what a thermostat cut-off leaves
+    # as the latch, and what releases it, while there is no reading.
+    blind: bool = False
+    blind_heat: bool = False
+    blind_temperature: float | None = None
+    blind_cutoff: float | None = None
 
 
 @dataclass(slots=True)
@@ -690,7 +707,14 @@ class Controller:
     def _desired(self, data: ControlInput) -> tuple[bool, Reason, Reason]:
         """Return whether to heat from the grid now, and the order reasons."""
         now = data.now
-        if data.boost:
+        blind = data.blind and data.temperature is None
+        if blind:
+            # Only the backup heats without the probe: not a boost, not the
+            # plan, not the degraded rule.
+            self.degraded = None
+            desired = data.blind_heat
+            reasons = Reason.BACKUP, Reason.BACKUP_DONE
+        elif data.boost:
             desired = True
             reasons = Reason.BOOST, Reason.BOOST_DONE
         elif data.guardian and data.plan_heat is not None:
@@ -707,11 +731,12 @@ class Controller:
             reasons = Reason.DEGRADED, Reason.DEGRADED_DONE
         if data.safety_cut is not False:
             desired = False  # safety cut on or unknown: no manual mode
-        if data.temperature is None:
-            desired = False
+        reference = data.blind_temperature if blind else data.temperature
+        if reference is None:
+            desired = desired and blind
         elif (
             self.full_latch is not None
-            and data.temperature <= self.full_latch - FULL_HYSTERESIS
+            and reference <= self.full_latch - FULL_HYSTERESIS
         ):
             self.full_latch = None
         if self.full_latch is not None:
@@ -808,8 +833,12 @@ class Controller:
         now = data.now
         temperature = data.temperature
         if temperature is None:
-            return Reason.PROBE_LOST
-        if temperature > data.max_temperature:
+            # Without the probe only a manual mode of TankWise's own backup
+            # goes on: the thermostat of the water heater is the limit.
+            if not (data.blind and self.owns_manual):
+                return Reason.PROBE_LOST
+            self._hot_since = None
+        elif temperature > data.max_temperature:
             self._hot_since = self._hot_since or now
             if now - self._hot_since >= SAFETY_CONFIRM:
                 self.full_latch = temperature
@@ -819,7 +848,9 @@ class Controller:
         if data.power is not None and data.power <= data.power_threshold:
             self._low_since = self._low_since or now
             if now - self._low_since >= CUTOFF_CONFIRM:
-                self.full_latch = temperature
+                self.full_latch = (
+                    temperature if temperature is not None else data.blind_cutoff
+                )
                 return Reason.CUTOFF
         else:
             self._low_since = None

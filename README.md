@@ -188,11 +188,13 @@ water region; everything TankWise learns by itself is folded under
 | Heat with the sun with the home empty (off: the sun does not heat the water for the absence. Alone, the regulator output is switched off, which needs the *Regulator output switch*; in a cooperative session SolarSplit keeps the surplus for other loads; see [Home away](#home-away)) | On |
 | Use grid allowance during solar hours (a planned grid heating with expected surplus runs with the regulator in automatic and its grid target raised to the allowed import; it needs the *Regulator grid target*; in a cooperative session SolarSplit must accept it; see [Grid allowance](#solar-forecast-correction-and-grid-allowance)) | On |
 | Guardian: check before each appointment (see [Guardian](#guardian)); 0 = off | 45 min |
-| Notifications: which notices are sent (plan at risk, guardian activated, confirmed hot water shortage, unusual demand, return cycle done, tank probe problem; see [Notifications](#notifications)) | None |
+| Notifications: which notices are sent (plan at risk, guardian activated, confirmed hot water shortage, unusual demand, return cycle done, tank probe problem, appointment without the tank probe; see [Notifications](#notifications)) | None |
 | Notification targets: notify entities or notify actions; empty = a persistent notification | None |
 | Plan at risk: notify after (the plan must stay at risk this long) | 10 min |
 | Tank probe: notify after (minutes without data before the probe is a problem; see [Tank probe health](#tank-probe-health)) | 5 min |
 | Tank probe: restarts in 24 hours (this many restarts of the probe's device or more are a problem; 0 = never) | 3 |
+| Heat for appointments without the tank probe (the backup: while the probe gives no data, heat for the next active appointment from an estimate; the only temperature limit is then the thermostat of the water heater itself; see [Backup without the tank probe](#backup-without-the-tank-probe)) | Off |
+| Maximum time without the probe (how long the backup may heat, counted from the last reading of the probe; 1 to 12 hours) | 6 h |
 | *Advanced:* heating power (initial value, then learned) | 1500 W |
 | *Advanced:* ambient temperature without sensor | 20 °C |
 | *Advanced:* thermostat cut-off temperature (initial value, then learned) | 68 °C |
@@ -437,7 +439,9 @@ rescue recharge decide.
   already heats before each appointment and the guardian stays out.
 - With the cooperative mode, SolarSplit sees it as it sees a rescue: the
   urgency is `critical` until the appointment and the heating is in the grid
-  heating plan published.
+  heating plan published. The
+  [backup without the tank probe](#backup-without-the-tank-probe) is told
+  the same way, with the same messages.
 - Each intervention is written to the logbook with its reason (litres
   available and needed) and how it ended, fires the event
   `tankwise_guardian` (`event`: `started` or `ended`) and is kept across
@@ -459,7 +463,8 @@ texts are in English or Spanish, after the language of Home Assistant.
 | Confirmed hot water shortage | A draw ends with a shortage that passed the filters below (litres missing and lowest temperature, when measured) |
 | Unusual demand | Before 20:00, today's draws are more than 20 % over the P90 of the usual day, with Guests off and the day not marked: "More hot water than usual is being used today. Are there guests? Switch Guests on or mark the day as atypical." Once a day |
 | Return cycle done | The anti-legionella cycle planned when somebody came back is done: "The water has been through the anti-legionella cycle: let the hot water run at every tap for a couple of minutes before the first shower." Once per return (see [Home away](#home-away)) |
-| Tank probe problem | The tank probe has given no data for the time set in *Tank probe: notify after* (5 minutes): once per outage, with the time of its last reading and what it means ("The tank model is frozen and TankWise does not heat from the grid until it is back"). When it is back, how long it lasted, only if the first notice was sent. And when its device has restarted as many times in 24 hours as *Tank probe: restarts in 24 hours* says (3): "Check its power supply and its cable", at most once every 24 hours. See [Tank probe health](#tank-probe-health) |
+| Tank probe problem | The tank probe has given no data for the time set in *Tank probe: notify after* (5 minutes): once per outage, with the time of its last reading and what it means ("The tank model is frozen and TankWise does not heat from the grid until it is back"; with the [backup](#backup-without-the-tank-probe) on, whether TankWise will heat with it and for which appointment, or why it does not act). When it is back, how long it lasted, only if the first notice was sent. And when its device has restarted as many times in 24 hours as *Tank probe: restarts in 24 hours* says (3): "Check its power supply and its cable", at most once every 24 hours. See [Tank probe health](#tank-probe-health) |
+| Appointment without the tank probe | Two hours before an appointment with the probe still down, once per appointment: covered by the estimate, not covered yet and TankWise heats for it with the backup, or "it may not be covered and TankWise does not heat without the probe. Check the water heater". And when the backup stops for a limit, with the reason (this one is also sent with *Tank probe problem*). See [Backup without the tank probe](#backup-without-the-tank-probe) |
 
 ## Control and safeties
 
@@ -475,7 +480,7 @@ respected until the next change; the safeties still apply to it.
 | Tank above the safety maximum (number, 72 °C) for 1 minute in manual mode | Back to automatic; no grid heating until the tank cools 3 °C |
 | No power for 3 minutes in manual mode | Thermostat cut-off: back to automatic, same pause |
 | More than 2 hours in a row in manual mode | Back to automatic for 15 minutes |
-| Probe unavailable or not updated for 10 minutes | Back to automatic, degraded mode, no grid heating |
+| Probe unavailable or not updated for 10 minutes | Back to automatic, degraded mode, no grid heating. Only with the option *Heat for appointments without the tank probe* on and all its conditions met, TankWise heats for the next appointment (see [Backup without the tank probe](#backup-without-the-tank-probe)) |
 | Regulator unavailable beyond a margin (2 minutes, advanced option) while TankWise has it in manual mode, or while the element heats outside the plan | The heater switch is opened as a last resort; when the regulator returns it is set to automatic and the heater switch is closed again, but only a cut that TankWise made itself and nothing touched since (see [The heater switch](#the-heater-switch)). A repair issue appears if this happens three times in a week |
 | Heater switch off (not by TankWise) | No action, ever; repair issue |
 | Safety cut entity (advanced option) on, unknown or unavailable | The heater switch is never closed and the manual mode is never switched on (back to automatic if TankWise had it in manual mode); a boost ends |
@@ -488,7 +493,96 @@ appointment it heats up to the temperature the appointment needs (limited to
 the learned thermostat cut-off), starting as early as the learned power
 requires. Only when there are no active appointments it uses two fixed
 windows: up to 50 °C between 04:00 and 06:15 and up to the thermostat
-cut-off between 15:00 and 16:00. The safeties are the same.
+cut-off between 15:00 and 16:00. The safeties are the same. Without the
+probe the sensor is on too (`reason: probe`) and nothing is heated from the
+grid, unless the backup below is on.
+
+### Backup without the tank probe
+
+Without the tank probe TankWise does not heat from the grid: it cannot see
+the temperature. That is the safe choice, and it stays the default. But a
+probe on its own device can be offline for hours while everything else
+works (the regulator, the power of the element, the hot water meter, the
+prices and the plan), and an appointment is then left without hot water.
+The option *Heat for appointments without the tank probe* (off by default)
+lets TankWise heat for **the next active appointment** from an estimate.
+**With it, the only temperature limit while the probe is down is the
+thermostat of the water heater itself.**
+
+**The estimate** is kept in any case, with the option on or off. From the
+last reliable reading it carries the tank on with the learned heat losses,
+the energy the element really took and the water drawn: the litres of the
+hot water meter (at the temperature of the outlet probe when there is one)
+or, without a meter reading, the prudent demand (P90) of the usage profile.
+Its uncertainty grows with the time (1.5 L an hour over a base of 2 L) and
+with the litres drawn (10 % of them when metered, 30 % when taken from the
+profile), and is always subtracted from the water available. It is never
+published as a measurement: the temperature and litres sensors stay
+unavailable, and the estimate is in the attribute `estimate` of **Tank
+probe problem** (marked `estimated: true`) and in the diagnostics. Nothing
+is learned from the outage: no losses, no usage profile, no factors and no
+shortages.
+
+**The backup** heats only when all of this holds at once:
+
+- the option is on, and the mode heats for appointments (auto, eco or
+  comfort; never shadow, off or holiday, nor with the home empty);
+- the model was calibrated before the outage;
+- the thermostat cut-off is learned with at least 3 samples, the last one
+  seen less than 14 days ago;
+- the last reading of the probe was below the safety maximum;
+- the power of the element and the regulator are available, and the safety
+  cut entity is off;
+- an active appointment starts within *Maximum time without the probe*
+  (6 hours by default, counted from the last reading), or up to an hour
+  after it. The heating itself never goes past that time.
+
+If any of them fails, TankWise behaves as without the option. With them
+all, and once the probe has been silent for 10 minutes, it heats what the
+estimate says the appointment still lacks (its litres, the reserve and the
+margin after shortages, less the uncertainty): first in the slots in which
+the plan already heated from the grid before the appointment, then in the
+cheapest slots that end before it, and in a last check at the minutes of
+the [guardian](#guardian). It does not run the anti-legionella cycle, the
+cut-off calibration nor a rescue for the rest of the day.
+
+| Limit | What happens |
+|-------|--------------|
+| Energy budget of the outage: what the appointment lacked when the backup took it (with the standing losses until then), a margin for the uncertainty and what was drawn since; never more than what takes the estimated tank to the learned cut-off | The backup stops and does not heat again in that outage |
+| No power for 3 minutes in manual mode (the thermostat cut, as always) | Back to automatic; the tank is taken as full at the learned cut-off, the new starting point of the estimate |
+| The estimate reached the cut-off and the element still draws power 0.5 kWh or 20 minutes later | The backup stops, back to automatic, and it does not heat again in that outage |
+| The outlet probe, when it works, is above the safety maximum | The same |
+| The power of the element or the regulator is lost, or the safety cut entity goes on | Back to automatic; nothing is heated while it lasts |
+| More than 2 hours in a row in manual mode | Back to automatic for 15 minutes, as always |
+| *Maximum time without the probe* has passed | Back to automatic; nothing more is heated without the probe |
+
+The energy, the cost and the time of the backup in the outage survive a
+restart of Home Assistant and a reload. A probe that comes back and is lost
+again within 30 minutes is the same outage: its counters and its stops
+stand, the backup does not wait another 10 minutes, and the probe must then
+stay up 5 minutes before it is trusted.
+
+**When the probe is back** it is trusted after three readings a minute
+apart within 3 °C (with the option off, at its first reading, as before).
+If the backup heated, the model takes the estimate as the state the probe
+corrects (otherwise it resumes as after any gap). A new plan is computed at
+once, and if that plan also heats now the heater is not switched off and
+on. The diagnostics keep the difference between what was
+estimated and what was measured (`probe_backup.last_outage`).
+
+**What you see.** Every order of the backup is in the logbook with its
+reason. While the probe is down, **Degraded mode** carries `backup_active`,
+`backup_appointment`, `backup_due`, `backup_energy_kwh`,
+`backup_max_energy_kwh`, `backup_deadline`, `backup_hold` (why it does not
+act: `option_off`, `waiting`, `mode`, `away`, `not_calibrated`,
+`cutoff_not_learned`, `cutoff_old`, `too_hot`, `no_power`, `no_regulator`,
+`safety_cut`, `no_estimate`, `stopped`, `expired` or `no_appointment`) and
+`backup_stopped` (the limit that stopped it for good: `overrun`, `budget`
+or `outlet_hot`). The card says *No probe* or *No probe: heating with the
+backup* and leaves the figures empty. The energy and the cost of the backup
+count in the cost sensors like any heating. In the
+[cooperative mode](#cooperative-mode-with-solarsplit) SolarSplit sees the
+backup as it sees the guardian.
 
 ### The heater switch
 
@@ -653,7 +747,9 @@ probe's device kept open), `draws_not_learned_7d` and `shortages_ignored_7d`
 (draws left out of the usage profile, and shortages not counted, because
 they fell in one of those windows), with `restarts_24h`, `restarts_7d`,
 `last_restart`, `last_reading` and `last_outage_minutes`. The same data is
-in the diagnostics.
+in the diagnostics. While the probe gives no data the sensor also carries
+`estimate`, the tank as estimated without it (never a measurement), and
+what the [backup](#backup-without-the-tank-probe) does.
 
 ## Boost
 
@@ -745,6 +841,11 @@ entry_id: 01JABCDEFGHJKMNPQRSTVWXYZ0   # chosen in the visual editor
 
 Choosing the TankWise entry is all it needs: every entity is found from the
 entry, also after renaming them.
+
+While the tank probe gives no data the header says *No probe*, or *No
+probe: heating with the backup* when the
+[backup](#backup-without-the-tank-probe) heats; the tank and the figures
+stay empty, because an estimate is never shown as data.
 
 | Option | Default | Description |
 |--------|---------|-------------|

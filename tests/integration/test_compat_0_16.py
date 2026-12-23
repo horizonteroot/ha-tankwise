@@ -451,6 +451,8 @@ async def test_entry_and_store_of_0_16_load_unchanged(
         "temperature_error",
         "guests",
         "probe_health",
+        # 0.32.0: the outage of the tank probe in progress (none).
+        "probe_backup",
     }
     if "reclose" not in data:
         assert again["data"]["reclose"] == {"samples": [], "last_rejection": None}

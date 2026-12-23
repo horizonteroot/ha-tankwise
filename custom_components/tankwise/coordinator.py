@@ -200,7 +200,7 @@ from .model.maintenance import (
 )
 from .model.optimizer import Plan
 from .model.planning import Mode, is_away
-from .model.probe_health import DAY, WEEK, ProbeHealth
+from .model.probe_health import DAY, NOTICE_OUTAGE, WEEK, ProbeHealth, ProbeNotice
 from .model.reclose import RecloseLearner
 from .model.replay import (
     ROLE_AMBIENT,
@@ -240,6 +240,7 @@ from .model.water import (
 )
 from .notifications import Notifier
 from .planner import Planner
+from .probe_backup import ProbeBackup
 from .storage import TankWiseStore
 from .temperature_error_history import async_import_temperature_error, update_entity
 
@@ -441,6 +442,8 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         # overwritten, so an upgrade can never erase what was learned.
         self._unreadable: dict[str, Any] = {}
         self.controller = TankWiseController(self)
+        # The tank probe is lost: the estimate, and the backup of the options.
+        self.backup = ProbeBackup(self)
         self.notifier = Notifier(self)
         self.maintenance = MaintenanceTracker(
             timedelta(
@@ -458,6 +461,8 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         # nothing else (then its windows do not touch the measured draws).
         self.probe_health = ProbeHealth()
         self._probe_device: str | None = None
+        # The notice of an outage that waits for the backup to decide.
+        self._outage_notice: ProbeNotice | None = None
         self._probe_device_alone = False
         # Uptime sensors of the probe's device, and the uptime sensors whose
         # unit is not known (said once): their restarts cannot be seen.
@@ -539,6 +544,8 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
                 self.probe_health = ProbeHealth.from_dict(stored["probe_health"])
             except ValueError as err:
                 _LOGGER.warning("Discarding the stored probe health: %s", err)
+        if "probe_backup" in stored:
+            self.backup.restore(stored["probe_backup"])
         self._unreadable |= stored.get("unreadable") or {}
         self.planner.restore(stored.get("control") or {})
         self.controller.restore(stored.get("controller") or {})
@@ -562,6 +569,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             "reclose": self.reclose.as_dict(),
             "temperature_error": self.temperature_error.as_dict(),
             "probe_health": self.probe_health.as_dict(),
+            "probe_backup": self.backup.as_dict(),
             "guests": {
                 **self.guests.as_dict(),
                 "unusual_day": self._unusual_day.isoformat()
@@ -1870,7 +1878,11 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
 
     async def _async_update_data(self) -> TankWiseData:
         """Read the inputs and advance the tank model."""
-        readings = self._read_inputs()
+        measured = self._read_inputs()
+        # The tank probe as the model and the control may trust it now.
+        readings = self.backup.gate(measured.timestamp, measured)
+        # With the backup on, nothing is learned from an outage of the probe.
+        unlearned = self.backup.unlearned
         maintenance = self.maintenance_status(readings.timestamp)
         causes = self.maintenance.causes(readings.timestamp)
         options = self.config_entry.options
@@ -1909,20 +1921,23 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             inlet_draw=self.mains_sensor.draws[-1]
             if self.mains_sensor.placement == PLACEMENT_PIPE and self.mains_sensor.draws
             else None,
-            maintenance=maintenance.active,
+            maintenance=maintenance.active or unlearned,
             maintenance_probe_only=self._probe_only_window(causes, readings),
         )
         tank = self.model.update(sample, self.tank_params_at(readings.timestamp))
         self._update_meter_issue()
         self._last_sample = sample
         now = readings.timestamp
-        self._track_temperature_error(now, tank, maintenance=maintenance.active)
+        self._track_temperature_error(
+            now, tank, maintenance=maintenance.active or unlearned
+        )
         self.demand.update(
             now,
             # A maintenance window, or an interval where the meter was not
             # valid, is not covered time: a day is learned without it.
             available=tank.available
             and not maintenance.active
+            and not unlearned
             and not self.model.meter_invalid_at(now),
             occupied=readings.occupancy,
             draws=self.model.consumptions,
@@ -1951,6 +1966,11 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             extra_day_kwh=guests_kwh,
             extra_until=guests_until,
         )
+        try:
+            self.backup.step(now, sample, tank, forecast, self.tank_params_at(now))
+        except Exception:  # never let the estimate stop the control loop
+            _LOGGER.exception("Could not carry the estimate without the probe on")
+            self.backup.estimate = None
         midnight = dt_util.start_of_local_day(today + timedelta(days=1))
         if readings.occupancy is False:
             profile_today: tuple[float, float] = (0.0, 0.0)
@@ -2007,7 +2027,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         )
         risk_reasons = self._risk_reasons(at_risk)
         await self.notifier.async_update(now, tank, risk_reasons, at_risk)
-        await self._async_probe_health(now, readings, causes)
+        await self._async_probe_health(now, measured, causes)
         power_request = self.planner.power_request(now, tank)
         # Heat is on offer: the regulator asks for power, the plan wants the
         # surplus, or it heats from the grid now.
@@ -2127,13 +2147,19 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         # The guardian heats from the grid for an appointment: critical until
         # it starts, and a grid heating like the plan's.
         guarding = self.controller.guardian.active
+        # The backup without the probe heats for an appointment like it.
+        backup = None if guarding else self.backup.heating
         coordination.publish(
             MESSAGE_URGENCY,
             coordination_data.urgency(
                 plan,
                 risk_reasons,
                 power_request[1],
-                guardian_until=guarding.due if guarding else None,
+                guardian_until=guarding.due
+                if guarding
+                else backup[1]
+                if backup
+                else None,
             ),
             every=quarter,
         )
@@ -2149,6 +2175,8 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
                 plan,
                 (guarding.started, guarding.due, tank.heater_power_w)
                 if guarding
+                else (backup[0], backup[1], tank.heater_power_w)
+                if backup
                 else None,
             ),
             every=quarter,
@@ -2224,8 +2252,21 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             excused=SOURCE_ENTITY in causes,
             **self._probe_limits,
         )
+        backup = self.backup
+        no_grid = self.controller.active
         for notice in notices:
-            await self.notifier.async_probe(notice, no_grid=self.controller.active)
+            if notice.kind == NOTICE_OUTAGE and backup.waiting:
+                # The backup has not decided yet: the notice waits for it
+                # (ten minutes after the last reading at most).
+                self._outage_notice = notice
+                continue
+            if (held := self._outage_notice) is not None:
+                self._outage_notice = None
+                await self.notifier.async_probe(held, no_grid=no_grid)
+            await self.notifier.async_probe(notice, no_grid=no_grid, backup=backup)
+        if (held := self._outage_notice) is not None and not backup.waiting:
+            self._outage_notice = None
+            await self.notifier.async_probe(held, no_grid=no_grid, backup=backup)
 
     def _uptime(self, state: State | None) -> float | datetime | None:
         """Seconds since boot, or the boot time, of an uptime sensor.
@@ -2293,6 +2334,14 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             "minutes_not_learned_24h": health.minutes_not_learned(now),
             "draws_not_learned_7d": len(lost),
             "shortages_ignored_7d": sum(1 for event in lost if event.shortage_ignored),
+            # While the probe gives no data: the backup, and the tank as
+            # estimated (never a measurement).
+            **self.backup.status(),
+            **(
+                {"estimate": self.backup.estimate.as_dict()}
+                if self.backup.estimate is not None
+                else {}
+            ),
         }
 
     def _risk_reasons(self, at_risk: list[str]) -> list[str]:

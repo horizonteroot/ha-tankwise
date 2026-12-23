@@ -28,12 +28,14 @@ from .const import (
     NOTICE_UNUSUAL_DEMAND,
 )
 from .messages import MESSAGES, message, number
+from .model.probe_fallback import Hold
 from .model.probe_health import NOTICE_OUTAGE, NOTICE_RECOVERED, ProbeNotice
 
 if TYPE_CHECKING:
     from .coordinator import TankWiseCoordinator
     from .model.guardian import Intervention
     from .model.tank import ConsumptionEvent, TankState
+    from .probe_backup import ProbeBackup
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -163,21 +165,43 @@ class Notifier:
             NOTICE_RETURN_FLUSH, message(self.hass, "notify_return_flush")
         )
 
-    async def async_probe(self, notice: ProbeNotice, *, no_grid: bool) -> None:
+    async def async_probe(
+        self, notice: ProbeNotice, *, no_grid: bool, backup: ProbeBackup | None = None
+    ) -> None:
         """The tank probe gives no data, is back, or keeps restarting.
 
         ``no_grid``: TankWise is in a mode that acts, so without the probe
-        nothing is heated from the grid.
+        nothing is heated from the grid. ``backup``: with its option on,
+        the notice says whether it will heat, and for which appointment.
         """
         if not self.enabled(NOTICE_PROBE_PROBLEM):
             return
         if notice.kind == NOTICE_OUTAGE:
             assert notice.since is not None
-            text = message(
-                self.hass,
-                "notify_probe_outage_no_grid" if no_grid else "notify_probe_outage",
-                time=dt_util.as_local(notice.since).strftime("%H:%M"),
-            )
+            time = dt_util.as_local(notice.since).strftime("%H:%M")
+            covering = backup.covering() if backup is not None else None
+            if backup is None or not backup.enabled or not no_grid:
+                text = message(
+                    self.hass,
+                    "notify_probe_outage_no_grid" if no_grid else "notify_probe_outage",
+                    time=time,
+                )
+            elif covering is not None:
+                text = message(
+                    self.hass,
+                    "notify_probe_outage_backup",
+                    time=time,
+                    name=covering[0],
+                    due=dt_util.as_local(covering[1]).strftime("%H:%M"),
+                )
+            else:
+                hold = backup.decision.hold or Hold.WAITING
+                text = message(
+                    self.hass,
+                    "notify_probe_outage_no_backup",
+                    time=time,
+                    reason=backup.hold_text(hold),
+                )
         elif notice.kind == NOTICE_RECOVERED:
             assert notice.duration is not None
             text = message(

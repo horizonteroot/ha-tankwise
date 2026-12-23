@@ -154,7 +154,9 @@
           "notify_targets": "Destinos de los avisos",
           "notify_risk_debounce": "Plan en riesgo: avisar tras",
           "notify_probe_minutes": "Sonda del termo: avisar tras",
-          "notify_probe_restarts": "Sonda del termo: reinicios en 24 horas"
+          "notify_probe_restarts": "Sonda del termo: reinicios en 24 horas",
+          "probe_backup": "Calentar para las citas sin la sonda del termo",
+          "probe_backup_hours": "Tiempo máximo sin la sonda"
         },
         "data_description": {
           "water_region": "Se usa para estimar la temperatura del agua de red de cada día. Se puede fijar a mano con el número 'Temperatura del agua de red'.",
@@ -172,7 +174,9 @@
           "notify_targets": "Entidades notify o acciones notify (por ejemplo notify.mobile_app_telefono) que reciben los avisos. Vacío: notificación persistente de Home Assistant.",
           "notify_risk_debounce": "El plan debe seguir en riesgo este tiempo antes de avisar, una vez por episodio.",
           "notify_probe_minutes": "Con el aviso «Problema de la sonda del termo»: minutos que la sonda del termo debe estar no disponible o desconocida antes de enviar el aviso, una vez por corte, con la hora de su última lectura y lo que supone (el modelo está congelado y, en un modo que actúa, no se calienta de red). Una sonda que sigue disponible pero callada cuenta tras 10 minutos sin informar. Cuando la sonda vuelve, un segundo aviso dice cuánto ha durado. El aviso sale aunque esté abierta la ventana de mantenimiento de su propio dispositivo; nunca mientras la entidad de mantenimiento está encendida o en su margen (una actualización de firmware), ni en los 5 primeros minutos tras arrancar Home Assistant o recargar la integración. El sensor «Problema de la sonda» usa el mismo tiempo.",
-          "notify_probe_restarts": "Si el dispositivo de la sonda del termo se reinicia (su sensor de tiempo de actividad retrocede) este número de veces o más en 24 horas, es un problema: el sensor «Problema de la sonda» se enciende y, con el aviso «Problema de la sonda del termo», un aviso pide revisar la alimentación y el cable, como máximo una vez cada 24 horas. 0: nunca. Los reinicios con la entidad de mantenimiento encendida o en su margen no cuentan."
+          "notify_probe_restarts": "Si el dispositivo de la sonda del termo se reinicia (su sensor de tiempo de actividad retrocede) este número de veces o más en 24 horas, es un problema: el sensor «Problema de la sonda» se enciende y, con el aviso «Problema de la sonda del termo», un aviso pide revisar la alimentación y el cable, como máximo una vez cada 24 horas. 0: nunca. Los reinicios con la entidad de mantenimiento encendida o en su margen no cuentan.",
+          "probe_backup": "Apagada por defecto. Encendida, cuando la sonda del termo no da datos TankWise sigue calentando de red para la próxima cita activa, a partir de una estimación del termo: la última lectura fiable, las pérdidas aprendidas, la energía que la resistencia consume de verdad y el agua gastada. Entonces el único tope de temperatura es el termostato del propio termo: TankWise no ve la temperatura, así que su máxima de seguridad no actúa sobre el termo. Solo lo hace si se cumple todo esto: el modelo estaba calibrado antes de la avería, el corte del termostato está aprendido con al menos 3 muestras y se vio en los últimos 14 días, la última lectura estaba por debajo de la máxima de seguridad, la potencia real de la resistencia y el regulador están disponibles y la entidad de corte de seguridad está apagada. Calienta solo lo que le falta a la cita más el margen de incertidumbre, nunca más de lo que cuesta llegar al corte aprendido, y se detiene del todo en esa avería si la resistencia sigue consumiendo pasado ese punto. Sin la sonda no se hace antilegionela, ni calibración del corte, ni recarga de rescate, y no se calienta en sombra, apagado, vacaciones ni con la casa vacía. Apagada, TankWise no calienta de red sin la sonda, como antes.",
+          "probe_backup_hours": "Con «Calentar para las citas sin la sonda del termo»: horas, contadas desde la última lectura de la sonda, durante las que el respaldo puede calentar. Cubre la próxima cita activa que empiece dentro de ese tiempo o hasta una hora después; pasado ese tiempo no se calienta nada hasta que vuelva la sonda. 6 horas por defecto, de 1 a 12."
         },
         "sections": {
           "advanced": {
@@ -411,7 +415,8 @@
         "shortage": "Falta de agua caliente confirmada",
         "unusual_demand": "Demanda inusual (¿visitas?)",
         "return_flush": "Ciclo de vuelta hecho: deja correr los grifos",
-        "probe_problem": "Problema de la sonda del termo (sin datos, reinicios repetidos)"
+        "probe_problem": "Problema de la sonda del termo (sin datos, reinicios repetidos)",
+        "probe_appointment": "Cita sin la sonda del termo (2 horas antes; respaldo detenido)"
       }
     },
     "anti_legionella_away": {

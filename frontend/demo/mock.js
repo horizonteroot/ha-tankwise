@@ -63,7 +63,7 @@ const KEYS = {
     "mains_water_temperature", "target_temperature", "actuator", "plan",
     "next_heating", "cost_today", "water_shortages_7d",
   ],
-  binary_sensor: ["plan_at_risk", "boost_active"],
+  binary_sensor: ["plan_at_risk", "boost_active", "degraded_mode"],
   select: ["mode"],
   number: ["boost_target", "boost_duration", "max_temperature"],
   button: ["boost", "cancel_boost"],
@@ -193,7 +193,9 @@ if (actuatorOption === "none") {
 } else if (actuatorOption === "switch") actuator = plug(data.target.heating, data.actuator.attributes.power_w);
 else if (actuatorOption === "regulator") actuator = regulator("automatic", 0, 0);
 
-const empty = params.get("profile") === "none";
+// Without the tank probe the measurements are unavailable, as with no profile.
+const probeLost = Boolean(params.get("probe"));
+const empty = params.get("profile") === "none" || probeLost;
 // uniform=1: a mixed tank, every layer at the mean.
 const uniform = params.get("uniform") === "1";
 const bottom = uniform ? data.mean : data.bottom;
@@ -217,11 +219,11 @@ put("tank_temperature", empty ? "unavailable" : data.mean, {
   outlet_temperature: top,
   inlet_temperature: MAINS,
 });
-put("available_liters", Math.round((data.liters * volume) / 100), {
+put("available_liters", probeLost ? "unavailable" : Math.round((data.liters * volume) / 100), {
   unit_of_measurement: "L",
   shower_temperature: SHOWER,
 });
-put("charge", data.charge, { unit_of_measurement: "%" });
+put("charge", probeLost ? "unavailable" : data.charge, { unit_of_measurement: "%" });
 put("outlet_temperature", top, { unit_of_measurement: "°C" });
 put("mains_water_temperature", MAINS, { unit_of_measurement: "°C" });
 put("target_temperature", data.target.state, {
@@ -254,6 +256,13 @@ put("next_heating", data.target.origin === "grid" ? data.target.start : "unknown
 put("cost_today", data.cost, { unit_of_measurement: "€" });
 put("water_shortages_7d", params.get("shortages") || data.shortages, {});
 put("plan_at_risk", params.get("risk") === "1" ? "on" : "off", {});
+// probe=lost: the tank probe gives no data; probe=backup: and the backup heats.
+const probe = probeLost ? params.get("probe") : null;
+put(
+  "degraded_mode",
+  probe ? "on" : "off",
+  probe ? { reason: "probe", backup_active: probe === "backup" } : { reason: null },
+);
 /** Attributes of the boost switch and the boost sensor: a boost in progress, or none yet. */
 function boostAttributes(target, running) {
   return {

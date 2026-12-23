@@ -372,6 +372,8 @@ async def test_options_parameters_with_advanced_section(
         "notify_risk_debounce",
         "notify_probe_minutes",
         "notify_probe_restarts",
+        "probe_backup",
+        "probe_backup_hours",
         "advanced",
     ]
 
@@ -395,6 +397,8 @@ async def test_options_parameters_with_advanced_section(
             "notify_risk_debounce": 15.0,
             "notify_probe_minutes": 8.0,
             "notify_probe_restarts": 4.0,
+            "probe_backup": True,
+            "probe_backup_hours": 8.0,
             "advanced": {
                 CONF_RATED_POWER: 2000.0,
                 CONF_AMBIENT_TEMPERATURE: 15.0,
@@ -435,6 +439,8 @@ async def test_options_parameters_with_advanced_section(
         "notify_risk_debounce": 15,
         "notify_probe_minutes": 8,
         "notify_probe_restarts": 4,
+        "probe_backup": True,
+        "probe_backup_hours": 8,
         "outlet_purge_liters": 1.2,
         "shortage_min_liters": 4.0,
         "shortage_min_wh": 80,

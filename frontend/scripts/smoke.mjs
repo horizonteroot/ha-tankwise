@@ -255,6 +255,19 @@ async function main() {
     check("plan at risk", (await tab.evaluate("T.text('.row.appointment .pill.red')")) === "At risk");
   });
 
+  await run("Tank probe lost", "case=hot&probe=lost", async (tab) => {
+    check("no probe: said in the header, next to the mode", (await tab.evaluate("T.text('.pill.probe.amber')")) === "No probe" && (await tab.evaluate("T.text('.mode')")) === "Auto");
+    check("no estimate shown as data", (await tab.evaluate("T.count('.tank .layer')")) === 0 && !/\d/.test(await tab.evaluate("T.text('.liters .figure')")), await tab.evaluate("T.text('.liters .figure')"));
+  });
+
+  await run("Tank probe lost, the backup heats", "case=hot&probe=backup&lang=es", async (tab) => {
+    check("no probe: heating with the backup", (await tab.evaluate("T.text('.pill.probe.orange')")) === "Sin sonda: calentando con respaldo");
+  });
+
+  await run("Tank probe working", "case=hot", async (tab) => {
+    check("no pill of the probe", (await tab.evaluate("T.count('.pill.probe')")) === 0);
+  });
+
   await run("Sections switched off, compact", "case=hot&dial=0&actuator=0&footer=0&appointment=0&heating=0&size=compact", async (tab) => {
     check("nothing but the tank and the figures", (await tab.evaluate("T.count('.dial')")) === 0 && (await tab.evaluate("T.count('.row')")) === 0 && (await tab.evaluate("T.count('.footer')")) === 0 && (await tab.evaluate("T.count('svg.tank')")) === 1);
     check("compact", await tab.evaluate("window.__cards[0].classList.contains('tw-compact') && getComputedStyle(T.one('.tiles')).display === 'none'"));

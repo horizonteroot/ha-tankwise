@@ -154,7 +154,9 @@
           "notify_targets": "Notification targets",
           "notify_risk_debounce": "Plan at risk: notify after",
           "notify_probe_minutes": "Tank probe: notify after",
-          "notify_probe_restarts": "Tank probe: restarts in 24 hours"
+          "notify_probe_restarts": "Tank probe: restarts in 24 hours",
+          "probe_backup": "Heat for appointments without the tank probe",
+          "probe_backup_hours": "Maximum time without the probe"
         },
         "data_description": {
           "water_region": "Used to estimate the mains water temperature of each day. It can be fixed by hand with the 'Mains water temperature' number.",
@@ -172,7 +174,9 @@
           "notify_targets": "Notify entities or notify actions (for example notify.mobile_app_phone) that receive the notices. Empty: a persistent notification of Home Assistant.",
           "notify_risk_debounce": "The plan must stay at risk for this long before it is notified, once per episode.",
           "notify_probe_minutes": "With the 'Tank probe problem' notice: minutes the tank probe must be unavailable or unknown before the notice goes out, once per outage, with the time of its last reading and what it means (the model is frozen and, in a mode that acts, nothing is heated from the grid). A probe that stays available but silent counts after 10 minutes without a report. When the probe is back a second notice gives how long it lasted. The notice goes out even during the maintenance window its own device opens; never while the maintenance entity is on or in its margin (a firmware update), nor in the first 5 minutes after a start of Home Assistant or a reload. The 'Tank probe problem' sensor uses the same time.",
-          "notify_probe_restarts": "The device of the tank probe restarting (its uptime sensor goes back) this many times or more in 24 hours is a problem: the 'Tank probe problem' sensor goes on and, with the 'Tank probe problem' notice, a notice asks to check the power supply and the cable, at most once every 24 hours. 0: never. Restarts while the maintenance entity is on or in its margin do not count."
+          "notify_probe_restarts": "The device of the tank probe restarting (its uptime sensor goes back) this many times or more in 24 hours is a problem: the 'Tank probe problem' sensor goes on and, with the 'Tank probe problem' notice, a notice asks to check the power supply and the cable, at most once every 24 hours. 0: never. Restarts while the maintenance entity is on or in its margin do not count.",
+          "probe_backup": "Off by default. On, when the tank probe gives no data TankWise still heats from the grid for the next active appointment, from an estimate of the tank: the last reliable reading, the learned heat losses, the energy the element really takes and the water drawn. Then the only temperature limit is the thermostat of the water heater itself: TankWise cannot see the temperature, so its safety maximum does not act on the tank. It only does so when all of this holds: the model was calibrated before the outage, the thermostat cut-off is learned with at least 3 samples and was seen in the last 14 days, the last reading was below the safety maximum, the real power of the element and the regulator are available and the safety cut entity is off. It heats only what the appointment is missing plus the margin of uncertainty, never more than it takes to reach the learned cut-off, and it stops for good in that outage if the element still draws power past that point. No anti-legionella cycle, no cut-off calibration and no rescue recharge are done without the probe, and nothing is heated in shadow, off, holiday or with the home empty. Off, TankWise does not heat from the grid without the probe, as before.",
+          "probe_backup_hours": "With 'Heat for appointments without the tank probe': hours, counted from the last reading of the probe, during which the backup may heat. It covers the next active appointment that starts within this time or up to one hour after it; past this time nothing is heated until the probe is back. 6 hours by default, from 1 to 12."
         },
         "sections": {
           "advanced": {
@@ -411,7 +415,8 @@
         "shortage": "Confirmed hot water shortage",
         "unusual_demand": "Unusual demand (guests?)",
         "return_flush": "Return cycle done: run the hot taps",
-        "probe_problem": "Tank probe problem (no data, repeated restarts)"
+        "probe_problem": "Tank probe problem (no data, repeated restarts)",
+        "probe_appointment": "Appointment without the tank probe (2 hours before; backup stopped)"
       }
     },
     "anti_legionella_away": {

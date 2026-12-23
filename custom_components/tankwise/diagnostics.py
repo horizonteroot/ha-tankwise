@@ -290,6 +290,9 @@ async def async_get_config_entry_diagnostics(
             **coordinator.probe_report(dt_util.utcnow()),
             **coordinator.probe_health.as_dict(),
         },
+        # Without the probe: the estimate (never a measurement), the backup
+        # and how the last estimate compared with the probe when it was back.
+        "probe_backup": coordinator.backup.report(),
         "bootstrap": coordinator.bootstrap.as_dict(),
         "model": model,
         "consumptions": consumptions[-DIAGNOSTIC_CONSUMPTIONS:],

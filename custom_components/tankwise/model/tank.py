@@ -33,6 +33,7 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Iterable
+import copy
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -1431,6 +1432,9 @@ class TankModel:
         # has been made since: the probe in the sheath can tell the
         # temperature of the hot layer.
         self._uniform = True
+        # The estimate made without the probe was adopted: the next sample
+        # is taken as the first one after a gap.
+        self._resume_gap = False
         # Accuracy samples of an older basis dropped when the store was read.
         self.accuracy_discarded = 0
         # When the water heater was replaced (``reset_tank``): a history
@@ -2186,6 +2190,165 @@ class TankModel:
         finally:
             self._mark_maintenance_draws()
 
+    # ------------------------------------------------------------------
+    # Without the probe: the estimate (0.32)
+    # ------------------------------------------------------------------
+
+    def blind_copy(self) -> TankModel | None:
+        """A copy to carry the tank on while the probe gives no data.
+
+        The copy is advanced with :meth:`blind_step` and thrown away when
+        the probe is back: this model stays frozen meanwhile, and nothing
+        the copy does is learned. None: there is no state to carry on.
+        """
+        if self._equivalent is None or self._last_valid_time is None:
+            return None
+        other = copy.deepcopy(self)
+        # The last reading says nothing about the tank any more: neither the
+        # top of the tank nor the floor of the mean follow it.
+        other._probe = None
+        other._maintenance = True
+        other._episode = None
+        other._anchor = None
+        other._pending_usable = []
+        other._loss = _LossWindow()
+        return other
+
+    def blind_step(
+        self, sample: TankSample, params: TankParams, *, draw_kwh: float = 0.0
+    ) -> tuple[TankState, float] | None:
+        """Advance a :meth:`blind_copy` one sample without the probe.
+
+        From the last state: the learned heat losses, the energy the
+        element really took (the energy meter, or the power) and the litres
+        of the hot water meter, at the temperature of the outlet probe when
+        there is one. ``draw_kwh`` is the energy drawn when no meter counts
+        the litres (the prudent demand of the usage profile). Returns the
+        state and the element energy of the step (kWh); None without a
+        state to carry on.
+        """
+        if self._equivalent is None or self._last_valid_time is None:
+            return None
+        self._maintenance = True
+        self._probe = None
+        sample = self._calibrate_outlet(sample, params)
+        self._outlet_configured = sample.outlet_configured
+        if sample.meter_configured:
+            self._track_meter(sample, params)
+        now = sample.timestamp
+        elapsed = now - self._last_valid_time
+        if elapsed <= timedelta(0):
+            return self._state(now, params, available=True), 0.0
+        heat = self._heater_energy(sample, params, elapsed)
+        ambient = self._ambient(sample, params)
+        heating = sample.power is not None and sample.power > params.power_threshold_w
+        self._heater.state = HeaterState.HEATING if heating else HeaterState.IDLE
+        equivalent = self._predict(self._equivalent, heat, elapsed, params, ambient)
+        if draw_kwh > 0:
+            equivalent -= self.capacity_factor(params) * draw_kwh / params.heat_capacity
+        self._equivalent = self._clamp_temperature(equivalent, params)
+        self._update_hot(elapsed, ambient, params)
+        self._settle_layers(sample, params)
+        self._last_valid_time = now
+        return self._state(now, params, available=True), heat
+
+    def assume_full(self, params: TankParams) -> None:
+        """The thermostat cut with the probe down: the tank is full.
+
+        A full tank at the learned cut-off, in one layer: the new starting
+        point of the estimate.
+        """
+        self._equivalent = self._clamp_temperature(
+            self.full_temperature(params), params
+        )
+        self._hot = self._equivalent
+        if self._cold_liters is not None:
+            self._cold_liters = 0.0
+        self._hot_source = None
+        self._hot_anchored = None
+        self._stratification_offset = 0.0
+        self._uniform = True
+
+    def heat_curve(
+        self, params: TankParams, *, points: int = 12
+    ) -> tuple[tuple[float, float], ...]:
+        """Useful litres after so much more element energy: (kWh, litres).
+
+        Up to the mean of a full tank, rising. Nothing changes in the model.
+        """
+        mean = self._equivalent
+        if mean is None:
+            return ()
+        full = self.full_temperature(params)
+        if full <= mean:
+            return ()
+        capacity = params.heat_capacity / self.capacity_factor(params)
+        curve: list[tuple[float, float]] = []
+        best = self.liters_now(params) or 0.0
+        saved = (self._equivalent, self._hot)
+        try:
+            for index in range(1, points + 1):
+                target = mean + (full - mean) * index / points
+                self._equivalent = target
+                if self._hot is not None and self._hot < target:
+                    self._hot = target
+                best = max(best, self.liters_now(params) or 0.0)
+                curve.append((capacity * (target - mean), best))
+        finally:
+            self._equivalent, self._hot = saved
+        return tuple(curve)
+
+    def blind_overlay(self) -> dict[str, Any]:
+        """The energy state of a :meth:`blind_copy`, to save and to adopt."""
+        return {
+            "equivalent": self._equivalent,
+            "hot": self._hot,
+            "cold_liters": self._cold_liters,
+            "uniform": self._uniform,
+            "stratification_offset": self._stratification_offset,
+            "last_valid_time": _iso(self._last_valid_time),
+            "last_energy": self._last_energy,
+            "last_power": self._last_power,
+            "meter_volume": self._meter_volume,
+            "meter_time": _iso(self._meter_time),
+        }
+
+    def apply_blind_overlay(self, data: dict[str, Any], *, meter: bool = True) -> None:
+        """Set the energy state saved with :meth:`blind_overlay`.
+
+        ``meter``: also where the hot water meter was read last (a copy
+        restored after a restart); not for the model that adopts the
+        estimate, which read the meter itself.
+        """
+        equivalent = _optional(data.get("equivalent"))
+        moment = _from_iso(data.get("last_valid_time"))
+        if equivalent is None or moment is None:
+            raise ValueError("estimate without a state")
+        self._equivalent = equivalent
+        self._hot = _optional(data.get("hot"))
+        self._cold_liters = _optional(data.get("cold_liters"))
+        self._uniform = bool(data.get("uniform", True))
+        self._stratification_offset = float(data.get("stratification_offset") or 0.0)
+        self._hot_source = None
+        self._hot_anchored = None
+        self._last_valid_time = moment
+        self._last_energy = _optional(data.get("last_energy"))
+        self._last_power = _optional(data.get("last_power"))
+        if meter:
+            self._meter_volume = _optional(data.get("meter_volume"))
+            self._meter_time = _from_iso(data.get("meter_time"))
+
+    def adopt_estimate(self, data: dict[str, Any]) -> None:
+        """Take the estimate as the state the returning probe corrects.
+
+        The energy the element took without the probe is in the estimate
+        and nowhere else. The next sample goes through the recovery after a
+        gap: the filter starts again and the probe corrects the estimate as
+        it corrects the model after any gap, without learning from it.
+        """
+        self.apply_blind_overlay(data, meter=False)
+        self._resume_gap = True
+
     def _calibrate_outlet(self, sample: TankSample, params: TankParams) -> TankSample:
         """Learn the outlet probe's gain; correct its readings once known.
 
@@ -2413,7 +2576,8 @@ class TankModel:
         elapsed = now - self._last_valid_time
         if elapsed <= timedelta(0):
             return self._state(now, params, available=True)
-        if elapsed > FILTER_RESET_GAP:
+        if elapsed > FILTER_RESET_GAP or self._resume_gap:
+            self._resume_gap = False
             self._balance_invalidate("gap")
             self._recover_from_gap(sample, params, elapsed)
         else:

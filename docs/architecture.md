@@ -820,6 +820,68 @@ shortage the window takes back never raises the margin, and a clean draw in
 it never lowers it. A window of the tank probe alone opens no span, so its
 measured shortages still do.
 
+### Without the probe: estimate and backup (0.32)
+
+Until 0.31 a lost probe froze the model and stopped every grid heating,
+whatever else still worked. `model/probe_fallback.py` (pure) and
+`probe_backup.py` (its glue in Home Assistant, saved in the store as
+`probe_backup`) add two things that leave the model, the planner and the
+safeties as they were.
+
+- **The estimate is a copy, not the model.** `TankModel.blind_copy` is a
+  deep copy advanced every minute by `blind_step` (learned losses, the
+  element energy of the energy meter or the power, the litres of the meter
+  with the outlet probe, or `draw_kwh` taken from the P90 of the usage
+  profile when no meter reading is there). The model itself keeps doing
+  what it did without the probe: it tracks the meter and returns the frozen
+  state. So with the option off nothing changes, the estimate is never a
+  `TankState` that an entity publishes, and nothing the copy does can be
+  learned. The copy is clamped like the model: it never goes above the
+  learned cut-off.
+- **Prudent litres.** `uncertainty_liters` grows with the time and with the
+  litres drawn (more when they come from the profile) and is subtracted
+  from the litres of the copy. Every decision of the backup uses the
+  prudent litres. Energy is not linear in litres for a tank in two layers,
+  so `TankModel.heat_curve` gives (kWh, litres) points up to the cut-off and
+  `Estimate.heat_for` reads the energy for a number of litres from them.
+- **One decision function.** `ProbeFallback.decide` returns whether the
+  controller is authorised to heat without the probe (`armed`) and whether
+  it should heat now. `Hold` names the first condition that fails, `Stop`
+  the limit that ends a heating; `OVERRUN`, `BUDGET` and `OUTLET_HOT` are
+  latched for the outage. The schedule heats only what the prudent litres
+  still miss: in the slots where the frozen plan heated from the grid
+  before the appointment (none of them if the plan was heading for an
+  anti-legionella target first, and never a rescue), then in the cheapest
+  slots that end before it (the latest among equals, to lose less heat),
+  and in the lead of the guardian until the prudent litres cover the
+  appointment. No heating starts with the estimate closer than 0.3 kWh to
+  the cut-off.
+- **The controller changes in one place.** `ControlInput.blind` and
+  `blind_heat` come from the decision. `_desired` then takes only the
+  backup (no boost, plan or degraded rule), and `_safety` skips
+  `PROBE_LOST` only for a manual mode that TankWise itself switched on
+  while `blind` holds. The cut-off (3 minutes without power) and the 2
+  hours in manual mode are untouched; a cut-off without a reading latches
+  at the learned cut-off (`blind_cutoff`) and is released by the estimate
+  (`blind_temperature`). On that order the copy is set to a full tank
+  (`assume_full`): the thermostat is the only real measurement there is.
+- **Stable readings and one outage.** With the option on, the coordinator
+  gives the model and the controller no temperature until
+  `ProbeFallback.confirm` has seen three readings 50 s apart within 3 °C,
+  and passes the outage as `maintenance` so nothing is learned from it. If
+  the backup put energy in, the model adopts the copy
+  (`adopt_estimate`) and takes the first reading through the recovery after
+  a gap, so the probe corrects the estimate instead of a state hours old.
+  A probe lost again within `FLAP_WINDOW` continues the same `Blind`
+  record (energy, budget, stops and notices), is armed at once and needs
+  `FLAP_STABLE` up before it is trusted: a device that restarts every few
+  minutes does not switch the heater on and off.
+- **SolarSplit.** No message changes. The backup heats through the same
+  manual mode order as the guardian, and is published in the same places:
+  `urgency` critical until the appointment and a slot in
+  `grid_heating_plan`; it counts as heating for the refusal of the sun.
+  The other payloads are what 0.31 already sent without a probe.
+
 ## Hot water meter data that are not valid
 
 - `TankModel.invalidate_meter(start, end)` stores the interval (the last 20,

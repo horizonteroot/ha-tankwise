@@ -126,6 +126,12 @@ export const cardStyles = css`
     gap: 10px;
     margin-bottom: 12px;
   }
+  .pills {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+  }
   .drop {
     width: 30px;
     height: 30px;

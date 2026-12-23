@@ -212,6 +212,99 @@ MESSAGES: dict[str, dict[str, str]] = {
             "Guardian: heating now for {name} ({time}). {available} useful L "
             "available, {needed} L needed."
         ),
+        "backup_started": (
+            "Backup without the probe: heating for {name} ({time}), {reason}. "
+            "Estimated {liters} useful L, {needed} L needed; at most {budget} kWh "
+            "in this outage"
+        ),
+        "backup_source_planned": "a heating the plan already had",
+        "backup_source_cheapest": "the cheapest slot that arrives in time",
+        "backup_source_guardian": "last check before the appointment",
+        "backup_ended": (
+            "Backup without the probe: heating for {name} finished ({reason}); "
+            "{kwh} kWh in this outage"
+        ),
+        "backup_end_planned": "the planned heating is over",
+        "backup_end_cheapest": "this slot is over or the estimate covers it",
+        "backup_end_guardian": "the estimate covers the appointment",
+        "backup_end_cutoff": "thermostat cut-off",
+        "backup_end_stopped": "a limit stopped it",
+        "backup_end_expired": "the longest time without the probe has passed",
+        "backup_end_no_appointment": "the appointment started or is gone",
+        "backup_end_other": "its conditions no longer hold: {hold}",
+        "backup_cutoff": (
+            "Backup without the probe: the thermostat cut off. The tank is taken "
+            "as full at the learned cut-off ({temperature} °C)"
+        ),
+        "backup_stopped": "Backup without the probe stopped: {reason}",
+        "backup_stop_overrun": (
+            "the element still draws power past the energy and time the "
+            "estimate gave it to reach the cut-off; not tried again in this outage"
+        ),
+        "backup_stop_budget": (
+            "the energy budget of this outage is spent; not tried again in this outage"
+        ),
+        "backup_stop_outlet_hot": (
+            "the outlet probe is above the safety maximum; not tried again in "
+            "this outage"
+        ),
+        "backup_stop_power_lost": "the power of the element is not available",
+        "backup_stop_regulator_lost": "the regulator is not available",
+        "backup_stop_safety_cut": "the safety cut entity is on or unknown",
+        "backup_stop_deadline": "the longest time without the probe has passed",
+        "backup_hold_option_off": "the option is off",
+        "backup_hold_waiting": "the probe has been silent for less than 10 minutes",
+        "backup_hold_mode": "the mode does not heat from the grid",
+        "backup_hold_away": "the home is empty",
+        "backup_hold_not_calibrated": "the model was not calibrated before the outage",
+        "backup_hold_cutoff_not_learned": (
+            "the thermostat cut-off is not learned with enough samples"
+        ),
+        "backup_hold_cutoff_old": (
+            "no thermostat cut-off was seen in the last 14 days"
+        ),
+        "backup_hold_too_hot": ("the last reading was not below the safety maximum"),
+        "backup_hold_no_power": "the power of the element is not available",
+        "backup_hold_no_regulator": "the regulator is not available",
+        "backup_hold_safety_cut": "the safety cut entity is on or unknown",
+        "backup_hold_no_estimate": "there is no estimate of the tank",
+        "backup_hold_stopped": "a limit stopped it in this outage",
+        "backup_hold_expired": "the longest time without the probe has passed",
+        "backup_hold_no_appointment": (
+            "no active appointment within the longest time without the probe"
+        ),
+        "probe_trusted": (
+            "The tank probe is trusted again after {minutes} min: estimated "
+            "{estimated} useful L, measured {measured} L"
+        ),
+        "notify_probe_outage_backup": (
+            "The tank probe has given no data since {time}. The tank model is "
+            "frozen. TankWise will heat with the backup for {name} ({due}), "
+            "from its estimate, until the probe is back."
+        ),
+        "notify_probe_outage_no_backup": (
+            "The tank probe has given no data since {time}. The tank model is "
+            "frozen and TankWise does not heat from the grid until it is back: "
+            "the backup does not act ({reason})."
+        ),
+        "notify_probe_appointment_covered": (
+            "{name} ({time}) with the tank probe still down: by the estimate it "
+            "is covered (about {liters} useful L, {needed} L needed)."
+        ),
+        "notify_probe_appointment_backup": (
+            "{name} ({time}) with the tank probe still down: by the estimate "
+            "it is not covered yet (about {liters} useful L, {needed} L "
+            "needed). TankWise heats for it with the backup."
+        ),
+        "notify_probe_appointment_check": (
+            "{name} ({time}) with the tank probe still down: it may not be "
+            "covered (estimate: {liters} useful L, {needed} L needed) and "
+            "TankWise does not heat without the probe. Check the water heater."
+        ),
+        "notify_backup_stopped": (
+            "The backup without the tank probe has stopped: {reason}. Check "
+            "the water heater."
+        ),
     },
     "es": {
         "rescue": (
@@ -425,6 +518,110 @@ MESSAGES: dict[str, dict[str, str]] = {
         "notify_guardian": (
             "Guardián: calentando ahora para {name} ({time}). Hay {available} L "
             "útiles y hacen falta {needed} L."
+        ),
+        "backup_started": (
+            "Respaldo sin sonda: calentando para {name} ({time}), {reason}. "
+            "Estimados {liters} L útiles, hacen falta {needed} L; como máximo "
+            "{budget} kWh en esta avería"
+        ),
+        "backup_source_planned": "un calentamiento que el plan ya tenía",
+        "backup_source_cheapest": "la hora más barata que llega a tiempo",
+        "backup_source_guardian": "última comprobación antes de la cita",
+        "backup_ended": (
+            "Respaldo sin sonda: calentamiento para {name} terminado ({reason}); "
+            "{kwh} kWh en esta avería"
+        ),
+        "backup_end_planned": "el calentamiento planificado ha terminado",
+        "backup_end_cheapest": "ha terminado el tramo o la estimación ya la cubre",
+        "backup_end_guardian": "la estimación cubre la cita",
+        "backup_end_cutoff": "corte del termostato",
+        "backup_end_stopped": "lo ha detenido un límite",
+        "backup_end_expired": "ha pasado el tiempo máximo sin la sonda",
+        "backup_end_no_appointment": "la cita ha empezado o ya no existe",
+        "backup_end_other": "ya no se cumplen sus condiciones: {hold}",
+        "backup_cutoff": (
+            "Respaldo sin sonda: ha cortado el termostato. El termo se da por "
+            "lleno a la temperatura de corte aprendida ({temperature} °C)"
+        ),
+        "backup_stopped": "Respaldo sin sonda detenido: {reason}",
+        "backup_stop_overrun": (
+            "la resistencia sigue consumiendo pasada la energía y el tiempo que "
+            "la estimación le daba para llegar al corte; no se reintenta en "
+            "esta avería"
+        ),
+        "backup_stop_budget": (
+            "se ha gastado el tope de energía de esta avería; no se reintenta "
+            "en esta avería"
+        ),
+        "backup_stop_outlet_hot": (
+            "la sonda de salida supera la máxima de seguridad; no se reintenta "
+            "en esta avería"
+        ),
+        "backup_stop_power_lost": "la potencia de la resistencia no está disponible",
+        "backup_stop_regulator_lost": "el regulador no está disponible",
+        "backup_stop_safety_cut": (
+            "la entidad de corte de seguridad está encendida o desconocida"
+        ),
+        "backup_stop_deadline": "ha pasado el tiempo máximo sin la sonda",
+        "backup_hold_option_off": "la opción está apagada",
+        "backup_hold_waiting": "la sonda lleva menos de 10 minutos callada",
+        "backup_hold_mode": "el modo no calienta de red",
+        "backup_hold_away": "la casa está vacía",
+        "backup_hold_not_calibrated": (
+            "el modelo no estaba calibrado antes de la avería"
+        ),
+        "backup_hold_cutoff_not_learned": (
+            "el corte del termostato no está aprendido con suficientes muestras"
+        ),
+        "backup_hold_cutoff_old": (
+            "no se ha visto un corte del termostato en los últimos 14 días"
+        ),
+        "backup_hold_too_hot": (
+            "la última lectura no estaba por debajo de la máxima de seguridad"
+        ),
+        "backup_hold_no_power": "la potencia de la resistencia no está disponible",
+        "backup_hold_no_regulator": "el regulador no está disponible",
+        "backup_hold_safety_cut": (
+            "la entidad de corte de seguridad está encendida o desconocida"
+        ),
+        "backup_hold_no_estimate": "no hay estimación del termo",
+        "backup_hold_stopped": "lo ha detenido un límite en esta avería",
+        "backup_hold_expired": "ha pasado el tiempo máximo sin la sonda",
+        "backup_hold_no_appointment": (
+            "no hay ninguna cita activa dentro del tiempo máximo sin la sonda"
+        ),
+        "probe_trusted": (
+            "La sonda del termo vuelve a ser fiable tras {minutes} min: "
+            "estimados {estimated} L útiles, medidos {measured} L"
+        ),
+        "notify_probe_outage_backup": (
+            "La sonda del termo no da datos desde las {time}. El modelo del "
+            "termo está congelado. TankWise calentará con el respaldo para "
+            "{name} ({due}), a partir de su estimación, hasta que vuelva la sonda."
+        ),
+        "notify_probe_outage_no_backup": (
+            "La sonda del termo no da datos desde las {time}. El modelo del "
+            "termo está congelado y TankWise no calienta de red hasta que "
+            "vuelva: el respaldo no actúa ({reason})."
+        ),
+        "notify_probe_appointment_covered": (
+            "{name} ({time}) con la sonda del termo todavía caída: según la "
+            "estimación está cubierta (unos {liters} L útiles, hacen falta "
+            "{needed} L)."
+        ),
+        "notify_probe_appointment_backup": (
+            "{name} ({time}) con la sonda del termo todavía caída: según la "
+            "estimación aún no está cubierta (unos {liters} L útiles, hacen "
+            "falta {needed} L). TankWise calienta para ella con el respaldo."
+        ),
+        "notify_probe_appointment_check": (
+            "{name} ({time}) con la sonda del termo todavía caída: puede no "
+            "estar cubierta (estimación: {liters} L útiles, hacen falta "
+            "{needed} L) y TankWise no calienta sin la sonda. Mira el termo."
+        ),
+        "notify_backup_stopped": (
+            "El respaldo sin la sonda del termo se ha detenido: {reason}. "
+            "Mira el termo."
         ),
     },
 }

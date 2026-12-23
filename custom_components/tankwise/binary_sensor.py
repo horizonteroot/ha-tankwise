@@ -114,6 +114,8 @@ class PlannedGridHeatingSensor(TankWiseEntity, BinarySensorEntity):
 class DegradedModeSensor(TankWiseEntity, BinarySensorEntity):
     """On when TankWise acts without a plan (simple rule) or without probe."""
 
+    _unrecorded_attributes = frozenset({"backup_energy_kwh", "backup_max_energy_kwh"})
+
     _platform = "binary_sensor"
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
     _attr_translation_key = "degraded_mode"
@@ -136,7 +138,8 @@ class DegradedModeSensor(TankWiseEntity, BinarySensorEntity):
                 "due": target.due.isoformat() if target.due else None,
                 "heating_from": target.start.isoformat() if target.start else None,
             }
-        return attributes
+        # While the probe gives no data: what the backup of the options does.
+        return attributes | self.coordinator.backup.status()
 
 
 class BoostActiveSensor(TankWiseEntity, BinarySensorEntity):

@@ -112,6 +112,8 @@ from .const import (
     CONF_OUTLET_TEMPERATURE_SENSOR,
     CONF_POWER_SENSOR,
     CONF_PRICE_SENSOR,
+    CONF_PROBE_BACKUP,
+    CONF_PROBE_BACKUP_HOURS,
     CONF_PROBE_POSITION,
     CONF_PROBE_VOLUME_BELOW,
     CONF_PROFILE_DAYS,
@@ -153,6 +155,8 @@ from .const import (
     DOMAIN,
     INTEGER_PARAMETERS,
     LEGIONELLA_AWAY_POLICIES,
+    MAX_PROBE_BACKUP_HOURS,
+    MIN_PROBE_BACKUP_HOURS,
     NOTICES,
     OPTIONAL_INPUT_KEYS,
     PROBE_POSITIONS,
@@ -443,6 +447,11 @@ PARAMETERS_SCHEMA = vol.Schema(
         ),
         vol.Required(CONF_NOTIFY_PROBE_RESTARTS): NumberSelector(
             NumberSelectorConfig(min=0, max=50, step=1, mode=NumberSelectorMode.BOX)
+        ),
+        # Backup without the tank probe: off by default.
+        vol.Required(CONF_PROBE_BACKUP): BooleanSelector(),
+        vol.Required(CONF_PROBE_BACKUP_HOURS): _number_selector(
+            MIN_PROBE_BACKUP_HOURS, MAX_PROBE_BACKUP_HOURS, 1, UnitOfTime.HOURS
         ),
         vol.Required(SECTION_ADVANCED): section(
             vol.Schema(

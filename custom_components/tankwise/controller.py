@@ -213,6 +213,8 @@ class TankWiseController:
         self.calibrating_since: datetime | None = None
         # Why the heater switch stays open after a cut of TankWise.
         self.heater_open: CutHold | None = None
+        # The next start of each active appointment, as the guardian saw them.
+        self._guarded: list[Guarded] = []
 
     # ------------------------------------------------------------------
     # Heater switch: who touches it
@@ -525,6 +527,18 @@ class TankWiseController:
             workdays,
             can_act=plan_heat is not None and safety_cut is False,
         )
+        # The probe is lost: the backup of the options, for one appointment.
+        backup = await coordinator.backup.async_decide(
+            now,
+            readings,
+            tank,
+            self._guarded,
+            extra_liters=coordinator.settings[SETTING_RESERVE_LITERS]
+            + tank.margin_liters,
+            safety_cut=safety_cut,
+        )
+        blind = backup.armed and temperature is None
+        estimate = coordinator.backup.estimate
         degraded: DegradedTarget | None = None
         if plan_heat is None and temperature is not None:
             state = self.state
@@ -556,7 +570,8 @@ class TankWiseController:
             heating=self.boost is not None
             or guardian
             or bool(plan_heat)
-            or bool(degraded is not None and degraded.heat),
+            or bool(degraded is not None and degraded.heat)
+            or (blind and backup.heat),
         )
         decision = self.state.step(
             ControlInput(
@@ -589,10 +604,22 @@ class TankWiseController:
                 if switch_state is not None
                 else None,
                 safety_cut=safety_cut,
+                blind=blind,
+                blind_heat=blind and backup.heat,
+                blind_temperature=estimate.temperature
+                if blind and estimate is not None
+                else None,
+                blind_cutoff=estimate.full_temperature
+                if blind and estimate is not None
+                else None,
             )
         )
         for order in decision.orders:
             await self._async_execute(order)
+            if blind and order.reason is Reason.CUTOFF:
+                # The thermostat cut a heating of the backup: its own entry.
+                await coordinator.backup.async_on_cutoff(now)
+                continue
             self._log_order(order, now, readings, tank, degraded)
             if self.boost is not None and order.reason in SAFETY_REASONS:
                 end = (
@@ -648,6 +675,7 @@ class TankWiseController:
             and appointment.id in requirements
             and (due := appointment.next_due(local, workdays)) is not None
         ]
+        self._guarded = guarded
         equivalent = tank.equivalent_temperature
         event = self.guardian.update(
             now,
@@ -1339,6 +1367,8 @@ class TankWiseController:
             return  # the boost has its own entries; output on before heating
         if reason in (Reason.GUARDIAN, Reason.GUARDIAN_DONE):
             return  # the guardian has its own entries
+        if reason in (Reason.BACKUP, Reason.BACKUP_DONE):
+            return  # the backup without the probe has its own entries
         if order.action is Action.OUTPUT_ON and reason is Reason.MODE:
             return  # one entry for the mode change
         if order.action is Action.MANUAL_OFF and reason is Reason.ALLOWANCE:

@@ -660,7 +660,7 @@ export class TankWiseCard extends LitElement {
       <div class="header">
         <span class="drop">${ICONS.drop}</span>
         <span class="title">${config.title || t(lang, "title")}</span>
-        ${this._renderMode(lang)}
+        <span class="pills">${this._renderProbe(lang)}${this._renderMode(lang)}</span>
       </div>
       <div class="main">
         <div class="tank-box" @click=${this._open("tank_temperature")}>
@@ -687,6 +687,22 @@ export class TankWiseCard extends LitElement {
       ${rows.length ? html`<div class="rows">${rows}</div>` : nothing}
       ${config.show_footer !== false ? this._renderFooter(lang) : nothing}
     </ha-card>`;
+  }
+
+  /**
+   * The tank probe gives no data: said in the header, with the backup when
+   * it heats. The figures stay empty: an estimate is never shown as data.
+   */
+  private _renderProbe(lang: string): TemplateResult | typeof nothing {
+    const degraded = this._entity("degraded_mode");
+    if (degraded?.state !== "on" || degraded.attributes.reason !== "probe") return nothing;
+    const backup = degraded.attributes.backup_active === true;
+    return html`<button
+      class="pill probe ${backup ? "orange" : "amber"}"
+      @click=${this._open("degraded_mode")}
+    >
+      ${t(lang, backup ? "no_probe_backup" : "no_probe")}
+    </button>`;
   }
 
   private _renderMode(lang: string): TemplateResult | typeof nothing {
