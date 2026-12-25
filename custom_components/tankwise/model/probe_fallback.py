@@ -39,6 +39,7 @@ from enum import StrEnum
 from typing import Any
 
 from .guardian import START_DEADBAND_L, Guarded
+from .tank import REASON_DATA_GAP, ModelStatus, TankState
 
 SLOT = timedelta(minutes=15)
 # The learned cut-off is trusted with this many samples, the last one seen
@@ -56,6 +57,10 @@ UNCERTAINTY_BASE_L = 2.0
 UNCERTAINTY_PER_HOUR_L = 1.5
 UNCERTAINTY_METERED_SHARE = 0.10
 UNCERTAINTY_PROFILE_SHARE = 0.30
+# Added, fixed, when the estimate starts from a model that was "uncertain"
+# after an earlier outage (see :func:`gap_only`): the tank was followed with
+# the probe since then, but not anchored to a heating to the cut-off.
+UNCERTAINTY_UNANCHORED_L = 10.0
 # The estimate gives the tank for full and the element still draws power:
 # the thermostat gets this much energy, or this long, to cut.
 OVERRUN_KWH = 0.5
@@ -78,6 +83,15 @@ STABLE_INTERVAL = timedelta(seconds=50)
 # before it is trusted.
 FLAP_WINDOW = timedelta(minutes=30)
 FLAP_STABLE = timedelta(minutes=5)
+# A model left "uncertain" by an earlier outage is accepted when the probe
+# had given reliable readings for this long, without a break, before the
+# new outage. Not shorter than FLAP_WINDOW: an outage that follows sooner is
+# the same one going on, with its counters and its limits.
+RETURN_STABLE = timedelta(minutes=30)
+# Reliable readings further apart than this are not one run (a restart of
+# Home Assistant, a reload): the count starts again. It is the time after
+# which a silent probe is given up.
+RELIABLE_GAP = timedelta(minutes=10)
 
 EVENT_STARTED = "started"
 EVENT_ENDED = "ended"
@@ -103,6 +117,9 @@ class Hold(StrEnum):
     MODE = "mode"  # shadow, off or holiday: the mode does not heat
     AWAY = "away"
     NOT_CALIBRATED = "not_calibrated"
+    # Uncertain after an earlier outage, and the probe has not been back
+    # for long enough.
+    PROBE_UNSTABLE = "probe_unstable"
     CUTOFF_NOT_LEARNED = "cutoff_not_learned"
     CUTOFF_OLD = "cutoff_old"
     TOO_HOT = "too_hot"  # the last reading was not below the safety maximum
@@ -121,6 +138,8 @@ class Stop(StrEnum):
     OVERRUN = "overrun"  # past the energy or time to the cut-off, still drawing
     BUDGET = "budget"  # the energy budget of the outage is spent
     OUTLET_HOT = "outlet_hot"  # the outlet probe is above the safety maximum
+    # The tank probe, back but not trusted yet, reads the safety maximum.
+    PROBE_HOT = "probe_hot"
     POWER_LOST = "power_lost"
     REGULATOR_LOST = "regulator_lost"
     SAFETY_CUT = "safety_cut"
@@ -128,7 +147,7 @@ class Stop(StrEnum):
 
 
 # Limits after which the backup does not heat again in the same outage.
-LATCHED_STOPS = frozenset({Stop.OVERRUN, Stop.BUDGET, Stop.OUTLET_HOT})
+LATCHED_STOPS = frozenset({Stop.OVERRUN, Stop.BUDGET, Stop.OUTLET_HOT, Stop.PROBE_HOT})
 _HOLD_STOPS = {
     Hold.NO_POWER: Stop.POWER_LOST,
     Hold.NO_REGULATOR: Stop.REGULATOR_LOST,
@@ -138,12 +157,18 @@ _HOLD_STOPS = {
 
 
 def uncertainty_liters(
-    elapsed: timedelta, drawn_liters: float, *, metered: bool
+    elapsed: timedelta,
+    drawn_liters: float,
+    *,
+    metered: bool,
+    unanchored: bool = False,
 ) -> float:
     """Uncertainty of the estimate (useful litres) after ``elapsed``.
 
     It grows with the time without the probe and with the litres drawn
     meanwhile, more when those litres come from the usage profile.
+    ``unanchored``: the estimate starts from an uncertain model, which adds
+    a fixed margin.
     """
     hours = max(0.0, elapsed.total_seconds() / 3600)
     share = UNCERTAINTY_METERED_SHARE if metered else UNCERTAINTY_PROFILE_SHARE
@@ -151,7 +176,26 @@ def uncertainty_liters(
         UNCERTAINTY_BASE_L
         + UNCERTAINTY_PER_HOUR_L * hours
         + share * max(0.0, drawn_liters)
+        + (UNCERTAINTY_UNANCHORED_L if unanchored else 0.0)
     )
+
+
+def gap_only(tank: TankState | None, *, losses_learned: bool) -> bool:
+    """Return True if only an earlier gap in the data keeps the model uncertain.
+
+    The model had been calibrated before that gap (a heating to the cut-off
+    and the heat losses learned), so it would be "calibrated" but for the
+    gap. Never calibrated, a new water heater, "learning" or any other
+    reason: False.
+    """
+    if tank is None or not tank.available or not losses_learned:
+        return False
+    if tank.status is not ModelStatus.UNCERTAIN:
+        return False
+    if tank.status_reason != REASON_DATA_GAP or tank.calibration_count <= 0:
+        return False
+    calibrated, since = tank.last_calibration, tank.uncertain_since
+    return calibrated is None or since is None or calibrated <= since
 
 
 @dataclass(frozen=True, slots=True)
@@ -293,7 +337,13 @@ class Blind:
 
     since: datetime  # the last reliable reading
     last_temperature: float | None = None
-    calibrated: bool = False  # the model, before the outage
+    # The model was fit for the backup before the outage: calibrated, or
+    # uncertain only by an earlier outage with the probe back for long
+    # enough since (then ``unanchored``: the estimate carries a margin).
+    calibrated: bool = False
+    unanchored: bool = False
+    # Not fit only because the probe had not been back for long enough.
+    unstable: bool = False
     updated: datetime | None = None
     # The backup: energy, cost and time it has heated in this outage.
     energy_kwh: float = 0.0
@@ -326,6 +376,8 @@ class Blind:
     # the first of them.
     confirming: list[tuple[datetime, float]] = field(default_factory=list)
     confirming_since: datetime | None = None
+    # The highest of them, also of the ones that came too close together.
+    returned: float | None = None
 
     def as_dict(self) -> dict[str, Any]:
         """Return a JSON-serialisable representation."""
@@ -334,6 +386,8 @@ class Blind:
             "since": self.since.isoformat(),
             "last_temperature": self.last_temperature,
             "calibrated": self.calibrated,
+            "unanchored": self.unanchored,
+            "unstable": self.unstable,
             "updated": _iso(self.updated),
             "energy_kwh": self.energy_kwh,
             "cost": self.cost,
@@ -376,6 +430,8 @@ class Blind:
             since=datetime.fromisoformat(data["since"]),
             last_temperature=None if temperature is None else float(temperature),
             calibrated=bool(data.get("calibrated", False)),
+            unanchored=bool(data.get("unanchored", False)),
+            unstable=bool(data.get("unstable", False)),
             updated=_moment(data.get("updated")),
             energy_kwh=float(data.get("energy_kwh", 0.0)),
             cost=float(data.get("cost", 0.0)),
@@ -416,6 +472,9 @@ class ProbeFallback:
         self.blind: Blind | None = None
         # The last reliable reading (time, °C), while the probe works.
         self.last_reading: tuple[datetime, float] | None = None
+        # Since when the reliable readings come without a break. None: not
+        # known (nothing stored), so no time is taken for granted.
+        self.reliable_since: datetime | None = None
         # The last outage that ended: the estimate against the measurement.
         self.last_report: dict[str, Any] | None = None
         # The outage that ended last, and when: one that follows soon goes
@@ -428,35 +487,86 @@ class ProbeFallback:
 
     def reading(self, now: datetime, temperature: float) -> None:
         """A reliable reading of the probe."""
+        last = self.last_reading
+        if (
+            self.blind is not None  # trusted again from this reading
+            or self.reliable_since is None
+            or last is None
+            or now - last[0] > RELIABLE_GAP
+        ):
+            self.reliable_since = now
         self.last_reading = (now, temperature)
 
-    def lost(self, now: datetime, *, calibrated: bool) -> Blind:
-        """No reliable reading now: the outage in progress (a new one, or it)."""
+    def reliable_for(self) -> timedelta | None:
+        """How long the reliable readings came without a break; None: unknown."""
+        if self.reliable_since is None or self.last_reading is None:
+            return None
+        return self.last_reading[0] - self.reliable_since
+
+    def _outage(self, now: datetime, calibrated: bool, gap_only: bool) -> Blind:
+        """Return the outage that starts now; nothing is changed here."""
+        since, temperature = self.last_reading or (now, None)
+        reliable = self.reliable_for()
+        stable = reliable is not None and reliable >= RETURN_STABLE
+        accepted = gap_only and not calibrated
+        blind = Blind(
+            since=since,
+            last_temperature=temperature,
+            calibrated=calibrated or (accepted and stable),
+            unanchored=accepted,
+            unstable=accepted and not stable,
+        )
+        recent = self.recent
+        if recent is not None and now - recent[0] <= FLAP_WINDOW:
+            # The same outage goes on: what bounds the backup stands.
+            old = recent[1]
+            # It was fit before, so it still is; unless the model went
+            # uncertain in between, which asks for the stable time.
+            if old.calibrated and (old.unanchored or not blind.unstable):
+                blind.calibrated = True
+                blind.unanchored = blind.unanchored or old.unanchored
+                blind.unstable = False
+            blind.flaps = old.flaps + 1
+            blind.energy_kwh = old.energy_kwh
+            blind.cost = old.cost
+            blind.heating_seconds = old.heating_seconds
+            blind.appointment = old.appointment
+            blind.need_kwh = old.need_kwh
+            blind.budget_kwh = old.budget_kwh
+            blind.stopped = old.stopped
+            blind.cutoffs = old.cutoffs
+            blind.last_cutoff = old.last_cutoff
+            blind.notified = list(old.notified)
+        return blind
+
+    def lost(self, now: datetime, *, calibrated: bool, gap_only: bool = False) -> Blind:
+        """No reliable reading now: the outage in progress (a new one, or it).
+
+        ``calibrated``: the model is calibrated. ``gap_only``: it is
+        uncertain only by an earlier gap in the data (:func:`gap_only`);
+        then it is accepted if the probe had been reliable for
+        ``RETURN_STABLE`` before this outage.
+        """
         if self.blind is None:
-            since, temperature = self.last_reading or (now, None)
-            blind = Blind(
-                since=since, last_temperature=temperature, calibrated=calibrated
-            )
-            recent, self.recent = self.recent, None
-            if recent is not None and now - recent[0] <= FLAP_WINDOW:
-                # The same outage goes on: what bounds the backup stands.
-                old = recent[1]
-                blind.calibrated = calibrated or old.calibrated
-                blind.flaps = old.flaps + 1
-                blind.energy_kwh = old.energy_kwh
-                blind.cost = old.cost
-                blind.heating_seconds = old.heating_seconds
-                blind.appointment = old.appointment
-                blind.need_kwh = old.need_kwh
-                blind.budget_kwh = old.budget_kwh
-                blind.stopped = old.stopped
-                blind.cutoffs = old.cutoffs
-                blind.last_cutoff = old.last_cutoff
-                blind.notified = list(old.notified)
-            self.blind = blind
+            self.blind = self._outage(now, calibrated, gap_only)
+            self.recent = None
         self.blind.confirming.clear()
         self.blind.confirming_since = None
+        self.blind.returned = None
         return self.blind
+
+    def ready(
+        self, data: FallbackInput, *, calibrated: bool, gap_only: bool = False
+    ) -> Hold | None:
+        """With the probe working: would the backup act if it were lost now?
+
+        None: it would, for an appointment within its time. Otherwise the
+        first condition that is not met, the same ones as in an outage; the
+        ones that only an outage can tell (the estimate, the time without
+        the probe, the appointment) are left out.
+        """
+        blind = self._outage(data.now, calibrated, gap_only)
+        return self._hold(blind, data, None, given_up=True, preview=True)
 
     def confirm(self, now: datetime, temperature: float) -> bool:
         """A reading after an outage; True once the probe can be trusted.
@@ -467,6 +577,7 @@ class ProbeFallback:
         blind = self.blind
         if blind is None:
             return True
+        blind.returned = max(temperature, blind.returned or temperature)
         readings = blind.confirming
         if readings and now - readings[-1][0] < STABLE_INTERVAL:
             return False
@@ -563,6 +674,18 @@ class ProbeFallback:
 
         given_up = blind.flaps > 0 or now - blind.since >= data.min_outage
         appointment = self._appointment(blind, data) if given_up else None
+        if (
+            data.enabled
+            and blind.stopped is None
+            and blind.returned is not None
+            and blind.returned >= data.max_temperature
+        ):
+            # One reading of the returning probe at the safety maximum is
+            # enough: nothing more is heated without it in this outage. A
+            # low one changes nothing.
+            blind.stopped = Stop.PROBE_HOT
+            if blind.heating:
+                self._stop(blind, events, Stop.PROBE_HOT, now)
         hold = self._hold(blind, data, appointment, given_up)
         if hold is None and (stop := self._limit(blind, data)) is not None:
             if stop in LATCHED_STOPS:
@@ -633,8 +756,13 @@ class ProbeFallback:
         data: FallbackInput,
         appointment: Guarded | None,
         given_up: bool,
+        *,
+        preview: bool = False,
     ) -> Hold | None:
-        """Return the first condition of the backup that is not met."""
+        """Return the first condition of the backup that is not met.
+
+        ``preview``: before an outage (:meth:`ready`).
+        """
         now = data.now
         if not data.enabled:
             return Hold.OPTION_OFF
@@ -645,7 +773,7 @@ class ProbeFallback:
         if data.away:
             return Hold.AWAY
         if not blind.calibrated:
-            return Hold.NOT_CALIBRATED
+            return Hold.PROBE_UNSTABLE if blind.unstable else Hold.NOT_CALIBRATED
         if data.cutoff_samples < MIN_CUTOFF_SAMPLES:
             return Hold.CUTOFF_NOT_LEARNED
         if data.last_cutoff is None or now - data.last_cutoff > MAX_CUTOFF_AGE:
@@ -661,10 +789,12 @@ class ProbeFallback:
             return Hold.NO_REGULATOR
         if data.power is None:
             return Hold.NO_POWER
-        if data.estimate is None:
+        if data.estimate is None and not preview:
             return Hold.NO_ESTIMATE
         if blind.stopped is not None:
             return Hold.STOPPED
+        if preview:
+            return None
         if now >= blind.since + data.max_time:
             return Hold.EXPIRED
         if appointment is None:
@@ -744,6 +874,7 @@ class ProbeFallback:
                 appointment.start - blind.since,
                 estimate.drawn_liters,
                 metered=estimate.metered,
+                unanchored=blind.unanchored,
             )
             * estimate.kwh_per_liter
         )
@@ -914,6 +1045,7 @@ class ProbeFallback:
             "recent": None
             if self.recent is None
             else [self.recent[0].isoformat(), self.recent[1].as_dict()],
+            "reliable_since": _iso(self.reliable_since),
         }
 
     @classmethod
@@ -933,6 +1065,7 @@ class ProbeFallback:
                     datetime.fromisoformat(recent[0]),
                     Blind.from_dict(recent[1]),
                 )
+            fallback.reliable_since = _moment(data.get("reliable_since"))
         except (AttributeError, IndexError, KeyError, TypeError) as err:
             raise ValueError(f"probe fallback not readable: {err}") from err
         report = data.get("last_report")

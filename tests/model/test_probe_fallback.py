@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 from tankwise_model.guardian import Guarded
@@ -16,20 +17,32 @@ from tankwise_model.probe_fallback import (
     EVENT_STARTED,
     EVENT_STOPPED,
     FLAP_STABLE,
+    FLAP_WINDOW,
     OVERRUN_KWH,
     OVERRUN_TIME,
+    RELIABLE_GAP,
+    RETURN_STABLE,
     SOURCE_CHEAPEST,
     SOURCE_GUARDIAN,
     SOURCE_PLANNED,
+    UNCERTAINTY_UNANCHORED_L,
     Estimate,
     FallbackInput,
     Hold,
     PlannedHeat,
     ProbeFallback,
     Stop,
+    gap_only,
     uncertainty_liters,
 )
-from tankwise_model.tank import TankModel
+from tankwise_model.tank import (
+    REASON_DATA_GAP,
+    REASON_FEW_LOSS_WINDOWS,
+    REASON_NEVER_CALIBRATED,
+    REASON_TANK_RESET,
+    ModelStatus,
+    TankModel,
+)
 
 from .simulator import PARAMS as BASE, TankSimulator, drive
 
@@ -616,3 +629,398 @@ def test_the_outage_survives_a_restart() -> None:
     assert again.blind.budget_kwh == pytest.approx(fallback.blind.budget_kwh, abs=0.05)
     with pytest.raises(ValueError):
         ProbeFallback.from_dict({"blind": {"since": None}})
+
+
+# ----------------------------------------------------------------------
+# A model left uncertain by an earlier outage
+# ----------------------------------------------------------------------
+
+# The probe came back from a long outage here; the model is uncertain since.
+RETURNED = LAST - timedelta(hours=26)
+NIGHT = datetime(2026, 12, 23, 2, 5, tzinfo=UTC)
+
+
+def tank_state(**changes) -> SimpleNamespace:
+    """What :func:`gap_only` reads of the tank: uncertain by a gap in the data."""
+    values = {
+        "available": True,
+        "status": ModelStatus.UNCERTAIN,
+        "status_reason": REASON_DATA_GAP,
+        "calibration_count": 31,
+        "last_calibration": RETURNED - timedelta(hours=14),
+        "uncertain_since": RETURNED,
+    }
+    values.update(changes)
+    return SimpleNamespace(**values)
+
+
+def returned(stable: timedelta) -> ProbeFallback:
+    """The probe is back from an outage and reliable for ``stable``."""
+    fallback = ProbeFallback()
+    first = LAST - stable
+    fallback.reading(first - 20 * MINUTE, 40.0)
+    fallback.lost(first - 5 * MINUTE, calibrated=True)
+    fallback.reading(first, 45.0)
+    fallback.recovered(
+        first, estimate=None, measured_liters=None, measured_temperature=None
+    )
+    moment = first
+    while moment < LAST:
+        moment = min(LAST, moment + MINUTE)
+        fallback.reading(moment, 47.0)
+    return fallback
+
+
+def test_only_a_gap_in_the_data_after_a_calibration_is_accepted() -> None:
+    assert gap_only(tank_state(), losses_learned=True) is True
+    # Dates not stored: the calibrations counted are enough.
+    assert gap_only(tank_state(last_calibration=None), losses_learned=True) is True
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"status_reason": REASON_NEVER_CALIBRATED},
+        {"status_reason": REASON_DATA_GAP, "calibration_count": 0},
+        {"status": ModelStatus.LEARNING, "status_reason": REASON_TANK_RESET},
+        {"status": ModelStatus.LEARNING, "status_reason": REASON_FEW_LOSS_WINDOWS},
+        {"status_reason": "anything_else"},
+        {"available": False},
+        # A calibration that is later than the gap cannot be: not trusted.
+        {"last_calibration": RETURNED + timedelta(hours=1)},
+    ],
+)
+def test_any_other_reason_and_learning_are_not_accepted(changes: dict) -> None:
+    assert gap_only(tank_state(**changes), losses_learned=True) is False
+
+
+def test_without_the_heat_losses_learned_it_is_not_accepted() -> None:
+    assert gap_only(tank_state(), losses_learned=False) is False
+    assert gap_only(None, losses_learned=True) is False
+    # A calibrated model does not come this way.
+    calibrated = tank_state(status=ModelStatus.CALIBRATED, status_reason="calibrated")
+    assert gap_only(calibrated, losses_learned=True) is False
+
+
+def test_thirty_stable_minutes_after_an_outage_and_the_backup_acts() -> None:
+    fallback = returned(RETURN_STABLE)
+    assert fallback.reliable_for() == RETURN_STABLE
+    blind = fallback.lost(LAST + 2 * MINUTE, calibrated=False, gap_only=True)
+    assert (blind.calibrated, blind.unanchored, blind.unstable) == (True, True, False)
+    assert (blind.flaps, blind.energy_kwh) == (0, 0.0)
+    decision = step(fallback, NIGHT)
+    assert (decision.armed, decision.heat, decision.hold) == (True, True, None)
+
+
+def test_twenty_nine_stable_minutes_are_not_enough() -> None:
+    fallback = returned(RETURN_STABLE - MINUTE)
+    blind = fallback.lost(LAST + 2 * MINUTE, calibrated=False, gap_only=True)
+    assert (blind.calibrated, blind.unanchored, blind.unstable) == (False, True, True)
+    decision = step(fallback, NIGHT)
+    assert (decision.armed, decision.heat) == (False, False)
+    assert decision.hold is Hold.PROBE_UNSTABLE
+
+
+def test_other_reasons_stay_not_calibrated_however_stable_the_probe() -> None:
+    fallback = returned(timedelta(hours=26))
+    blind = fallback.lost(LAST + 2 * MINUTE, calibrated=False, gap_only=False)
+    assert (blind.calibrated, blind.unanchored, blind.unstable) == (False, False, False)
+    assert step(fallback, NIGHT).hold is Hold.NOT_CALIBRATED
+
+
+def test_a_calibrated_model_needs_no_stable_time_and_gets_no_margin() -> None:
+    fallback = returned(5 * MINUTE)
+    blind = fallback.lost(LAST + 40 * MINUTE, calibrated=True, gap_only=False)
+    assert (blind.calibrated, blind.unanchored, blind.unstable) == (True, False, False)
+
+
+def test_an_uncertain_model_adds_a_fixed_margin_to_the_uncertainty() -> None:
+    elapsed = timedelta(hours=2)
+    plain = uncertainty_liters(elapsed, 30.0, metered=True)
+    wider = uncertainty_liters(elapsed, 30.0, metered=True, unanchored=True)
+    assert wider - plain == pytest.approx(UNCERTAINTY_UNANCHORED_L)
+    assert UNCERTAINTY_UNANCHORED_L == 10.0
+    # The same estimate promises that much less water.
+    now = LAST + elapsed
+    assert estimate(now, 60.0, uncertainty_liters=wider).prudent_liters == (
+        pytest.approx(estimate(now, 60.0, uncertainty_liters=plain).prudent_liters - 10)
+    )
+
+
+def test_the_margin_widens_the_budget_but_never_past_the_cut_off() -> None:
+    budgets = {}
+    for unanchored in (False, True):
+        fallback = returned(RETURN_STABLE)
+        fallback.lost(LAST + 2 * MINUTE, calibrated=not unanchored, gap_only=unanchored)
+        wide = uncertainty_liters(
+            NIGHT - LAST, 0.0, metered=True, unanchored=unanchored
+        )
+        step(fallback, NIGHT, estimate=estimate(NIGHT, 30.0, uncertainty_liters=wide))
+        budgets[unanchored] = fallback.blind.budget_kwh
+    assert budgets[True] > budgets[False]
+    # What takes the estimated tank to its cut-off, plus the overrun.
+    assert budgets[True] <= (90.0 - 30.0) * 0.04 + OVERRUN_KWH + 1e-9
+
+
+def test_the_stable_time_survives_a_restart() -> None:
+    fallback = returned(RETURN_STABLE)
+    again = ProbeFallback.from_dict(fallback.as_dict())
+    assert again.reliable_for() == RETURN_STABLE
+    # Back within the time a silent probe is still followed: the same run.
+    again.reading(LAST + RELIABLE_GAP, 47.0)
+    assert again.reliable_for() == RETURN_STABLE + RELIABLE_GAP
+    blind = again.lost(LAST + 12 * MINUTE, calibrated=False, gap_only=True)
+    assert blind.calibrated is True
+
+
+def test_a_long_stop_of_home_assistant_starts_the_count_again() -> None:
+    again = ProbeFallback.from_dict(returned(timedelta(hours=5)).as_dict())
+    resumed = LAST + RELIABLE_GAP + MINUTE
+    again.reading(resumed, 47.0)
+    assert again.reliable_for() == timedelta(0)
+    blind = again.lost(resumed + 2 * MINUTE, calibrated=False, gap_only=True)
+    assert (blind.calibrated, blind.unstable) == (False, True)
+
+
+def test_a_stable_time_that_was_not_stored_is_not_taken_for_granted() -> None:
+    """The store of 0.32.0 has no ``reliable_since``: it counts from now."""
+    saved = returned(timedelta(hours=5)).as_dict()
+    del saved["reliable_since"]
+    again = ProbeFallback.from_dict(saved)
+    assert again.reliable_for() is None
+    blind = again._outage(LAST + MINUTE, False, True)
+    assert (blind.calibrated, blind.unstable) == (False, True)
+    again.reading(LAST + MINUTE, 47.0)
+    assert again.reliable_for() == timedelta(0)
+    for minute in range(2, 32):
+        again.reading(LAST + minute * MINUTE, 47.0)
+    assert again.reliable_for() == RETURN_STABLE
+    # Nothing at all stored: the same.
+    assert ProbeFallback().reliable_for() is None
+
+
+def test_a_probe_that_comes_and_goes_cannot_start_again_this_way() -> None:
+    """Within the half hour it is the same outage: its energy and its stop."""
+    fallback = returned(RETURN_STABLE)
+    fallback.lost(LAST + 2 * MINUTE, calibrated=False, gap_only=True)
+    now = heating(fallback)
+    step(fallback, now + 20 * MINUTE, heat_kwh=0.5, power=POWER_W)
+    fallback.blind.stopped = Stop.BUDGET
+    budget = fallback.blind.budget_kwh
+    back = now + 30 * MINUTE
+    fallback.reading(back, 55.0)
+    fallback.recovered(
+        back, estimate=None, measured_liters=None, measured_temperature=None
+    )
+    for minute in range(1, 21):
+        fallback.reading(back + minute * MINUTE, 55.0)
+    assert RETURN_STABLE >= FLAP_WINDOW
+
+    gone = back + 22 * MINUTE
+    blind = fallback.lost(gone, calibrated=False, gap_only=True)
+    assert blind.flaps == 1
+    assert blind.energy_kwh == pytest.approx(0.5)
+    assert blind.budget_kwh == budget
+    assert blind.stopped is Stop.BUDGET
+    # Still accepted, as the outage it belongs to, and still with its margin.
+    assert (blind.calibrated, blind.unanchored, blind.unstable) == (True, True, False)
+    decision = step(fallback, gone + MINUTE)
+    assert (decision.heat, decision.hold) == (False, Hold.STOPPED)
+
+
+def test_past_the_half_hour_without_thirty_stable_minutes_nothing_is_heated() -> None:
+    """No way between the two: a new outage needs the stable time."""
+    fallback = returned(RETURN_STABLE)
+    fallback.lost(LAST + 2 * MINUTE, calibrated=False, gap_only=True)
+    back = LAST + timedelta(hours=1)
+    fallback.reading(back, 55.0)
+    fallback.recovered(
+        back, estimate=None, measured_liters=None, measured_temperature=None
+    )
+    for minute in range(1, 26):
+        fallback.reading(back + minute * MINUTE, 55.0)
+    # Last reading 25 minutes after it came back, given up 10 minutes later.
+    blind = fallback.lost(back + 35 * MINUTE, calibrated=False, gap_only=True)
+    assert blind.flaps == 0
+    assert (blind.calibrated, blind.unstable) == (False, True)
+
+
+# ----------------------------------------------------------------------
+# The probe is back but not trusted yet
+# ----------------------------------------------------------------------
+
+
+def test_one_hot_reading_while_the_probe_is_confirmed_stops_for_good() -> None:
+    fallback = lost()
+    now = heating(fallback)
+    assert fallback.confirm(now + MINUTE, 75.0) is False
+    decision = step(fallback, now + MINUTE, power=POWER_W)
+    assert decision.heat is False
+    assert decision.hold is Hold.STOPPED
+    assert fallback.blind.stopped is Stop.PROBE_HOT
+    stops = [event for event in decision.events if event.kind == EVENT_STOPPED]
+    assert [event.data["reason"] for event in stops] == ["probe_hot"]
+    assert EVENT_ENDED in kinds(decision)
+    # Lost again, and cooler readings later: not tried again in this outage.
+    fallback.lost(now + 2 * MINUTE, calibrated=True)
+    assert step(fallback, now + 2 * MINUTE).heat is False
+    fallback.confirm(now + 3 * MINUTE, 50.0)
+    decision = step(fallback, now + 3 * MINUTE)
+    assert (decision.heat, decision.hold) == (False, Hold.STOPPED)
+
+
+def test_a_hot_reading_that_came_too_soon_counts_too() -> None:
+    fallback = lost()
+    now = heating(fallback)
+    fallback.confirm(now + MINUTE, 60.0)
+    fallback.confirm(now + MINUTE + timedelta(seconds=20), 76.0)
+    assert step(fallback, now + 2 * MINUTE, power=POWER_W).heat is False
+    assert fallback.blind.stopped is Stop.PROBE_HOT
+
+
+def test_a_hot_reading_before_any_heating_is_latched_without_a_notice() -> None:
+    fallback = lost()
+    fallback.confirm(LAST + 20 * MINUTE, 75.0)
+    decision = step(fallback, LAST + 20 * MINUTE)
+    assert (decision.armed, decision.heat, decision.hold) == (
+        False,
+        False,
+        Hold.STOPPED,
+    )
+    assert EVENT_STOPPED not in kinds(decision)
+
+
+def test_a_low_reading_while_the_probe_is_confirmed_changes_nothing() -> None:
+    """It neither allows a heating nor widens anything."""
+    plain, low = lost(), lost()
+    now = heating(plain)
+    assert heating(low) == now
+    for minute in (1, 2):
+        moment = now + minute * MINUTE
+        low.confirm(moment, 30.0)
+        first = step(plain, moment, heat_kwh=0.025, power=POWER_W)
+        second = step(low, moment, heat_kwh=0.025, power=POWER_W)
+        assert (first.armed, first.heat, first.hold) == (
+            second.armed,
+            second.heat,
+            second.hold,
+        )
+    assert low.blind.stopped is None
+    assert low.blind.budget_kwh == plain.blind.budget_kwh
+    assert low.blind.last_temperature == plain.blind.last_temperature == 47.0
+    # A backup held by a condition is not released by it either.
+    held = lost()
+    held.confirm(NIGHT, 30.0)
+    assert step(held, NIGHT, max_temperature=47.0).hold is Hold.TOO_HOT
+
+
+def test_with_the_option_off_a_hot_reading_latches_nothing() -> None:
+    fallback = lost()
+    fallback.confirm(NIGHT, 80.0)
+    decision = step(fallback, NIGHT, enabled=False)
+    assert decision.hold is Hold.OPTION_OFF
+    assert fallback.blind.stopped is None
+
+
+# ----------------------------------------------------------------------
+# Before the outage: is the backup ready?
+# ----------------------------------------------------------------------
+
+
+def ready(
+    fallback: ProbeFallback, *, calibrated: bool = True, gap: bool = False, **changes
+):
+    values = {
+        "now": LAST + MINUTE,
+        "enabled": True,
+        "max_time": timedelta(hours=6),
+        "min_outage": timedelta(minutes=10),
+        "acts": True,
+        "away": False,
+        "power": 0.0,
+        "manual": False,
+        "safety_cut": False,
+        "max_temperature": 75.0,
+        "power_threshold": 50.0,
+        "estimate": None,
+        "cutoff_samples": 20,
+        "last_cutoff": LAST - timedelta(days=2),
+    }
+    values.update(changes)
+    return fallback.ready(FallbackInput(**values), calibrated=calibrated, gap_only=gap)
+
+
+def test_ready_with_every_condition_and_nothing_is_changed() -> None:
+    fallback = returned(RETURN_STABLE)
+    saved = fallback.as_dict()
+    # No estimate and no appointment yet: only an outage can tell those.
+    assert ready(fallback) is None
+    assert ready(fallback, calibrated=False, gap=True) is None
+    assert fallback.blind is None
+    assert fallback.as_dict() == saved
+
+
+@pytest.mark.parametrize(
+    ("changes", "hold"),
+    [
+        ({"enabled": False}, Hold.OPTION_OFF),
+        ({"acts": False}, Hold.MODE),
+        ({"away": True}, Hold.AWAY),
+        ({"calibrated": False}, Hold.NOT_CALIBRATED),
+        ({"cutoff_samples": 2}, Hold.CUTOFF_NOT_LEARNED),
+        ({"last_cutoff": LAST - timedelta(days=15)}, Hold.CUTOFF_OLD),
+        ({"max_temperature": 47.0}, Hold.TOO_HOT),
+        ({"safety_cut": None}, Hold.SAFETY_CUT),
+        ({"manual": None}, Hold.NO_REGULATOR),
+        ({"power": None}, Hold.NO_POWER),
+    ],
+)
+def test_not_ready_gives_the_reason_the_backup_would_give(
+    changes: dict, hold: Hold
+) -> None:
+    assert ready(returned(RETURN_STABLE), **changes) is hold
+
+
+def test_not_ready_while_the_probe_has_not_been_back_for_long_enough() -> None:
+    fallback = returned(RETURN_STABLE - MINUTE)
+    # Past the half hour in which it would be the earlier outage going on.
+    now = LAST + 2 * MINUTE
+    assert ready(fallback, calibrated=False, gap=True, now=now) is Hold.PROBE_UNSTABLE
+    fallback.reading(LAST + MINUTE, 47.0)
+    assert ready(fallback, calibrated=False, gap=True, now=now) is None
+
+
+def test_not_ready_right_after_an_outage_that_a_limit_stopped() -> None:
+    fallback = lost()
+    fallback.blind.stopped = Stop.OVERRUN
+    back = LAST + timedelta(hours=1)
+    fallback.reading(back, 60.0)
+    fallback.recovered(
+        back, estimate=None, measured_liters=None, measured_temperature=None
+    )
+    assert ready(fallback, now=back + MINUTE) is Hold.STOPPED
+    assert ready(fallback, now=back + FLAP_WINDOW + MINUTE) is None
+
+
+def test_a_model_gone_uncertain_in_the_earlier_outage_is_not_inherited() -> None:
+    """Lost again within the half hour: one outage, but the stable time rules."""
+    fallback = lost()
+    back = LAST + timedelta(hours=4)
+    fallback.reading(back, 50.0)
+    fallback.recovered(
+        back, estimate=None, measured_liters=None, measured_temperature=None
+    )
+    for minute in range(1, 21):
+        fallback.reading(back + minute * MINUTE, 50.0)
+    blind = fallback.lost(back + 21 * MINUTE, calibrated=False, gap_only=True)
+    assert blind.flaps == 1
+    assert (blind.calibrated, blind.unstable) == (False, True)
+    # The model still calibrated, or not fit for any other reason: as before.
+    for gap, calibrated in ((False, True), (False, False)):
+        other = lost()
+        other.reading(back, 50.0)
+        other.recovered(
+            back, estimate=None, measured_liters=None, measured_temperature=None
+        )
+        blind = other.lost(back + 3 * MINUTE, calibrated=calibrated, gap_only=gap)
+        assert (blind.flaps, blind.calibrated, blind.unstable) == (1, True, False)

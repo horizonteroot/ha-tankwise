@@ -1287,9 +1287,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             return self._has_output_switch
         if not self.requests.opt_out_supported:
             return False
-        return (
-            self.requests.opt_out_status != STATUS_REFUSED or self._has_output_switch
-        )
+        return self.requests.opt_out_status != STATUS_REFUSED or self._has_output_switch
 
     def update_solar_opt_out(self, now: datetime, *, heating: bool) -> None:
         """Tell SolarSplit whether the water heater wants no sun now.
@@ -2337,6 +2335,8 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             # While the probe gives no data: the backup, and the tank as
             # estimated (never a measurement).
             **self.backup.status(),
+            # Before an outage: whether the backup would act, and why not.
+            **self.backup.readiness(),
             **(
                 {"estimate": self.backup.estimate.as_dict()}
                 if self.backup.estimate is not None

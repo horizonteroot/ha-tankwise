@@ -43,6 +43,7 @@ from .model.probe_fallback import (
     Hold,
     PlannedHeat,
     ProbeFallback,
+    gap_only,
     uncertainty_liters,
 )
 from .model.tank import ModelStatus, TankModel, TankParams, TankSample, TankState
@@ -88,6 +89,9 @@ class ProbeBackup:
         # Element energy of this step, for the counters of the backup.
         self._step_heat = 0.0
         self._recovering = False
+        # With the probe working: why the backup would not act if it were
+        # lost now (None: it would), once it has been worked out.
+        self._ready: tuple[Hold | None] | None = None
 
     # ------------------------------------------------------------------
     # Options and state
@@ -206,13 +210,7 @@ class ProbeBackup:
             else readings.temperature
         )
         if fresh is None:
-            tank = coordinator.data.tank if coordinator.data is not None else None
-            fallback.lost(
-                now,
-                calibrated=tank is not None
-                and tank.available
-                and tank.status is ModelStatus.CALIBRATED,
-            )
+            fallback.lost(now, **self._model_fit())
         elif fallback.blind is None:
             fallback.reading(now, fresh)
             return readings
@@ -233,6 +231,17 @@ class ProbeBackup:
                     _LOGGER.warning("Estimate not adopted: %s", err)
             return readings
         return replace(readings, temperature=None) if self.enabled else readings
+
+    def _model_fit(self) -> dict[str, bool]:
+        """Return whether the model is fit for the backup, and by which way."""
+        coordinator = self.coordinator
+        tank = coordinator.data.tank if coordinator.data is not None else None
+        return {
+            "calibrated": tank is not None
+            and tank.available
+            and tank.status is ModelStatus.CALIBRATED,
+            "gap_only": gap_only(tank, losses_learned=coordinator.model.losses_learned),
+        }
 
     def step(
         self,
@@ -351,7 +360,11 @@ class ProbeBackup:
             since=blind.since,
             liters=liters,
             uncertainty_liters=uncertainty_liters(
-                now - blind.since, self._drawn_liters, metered=self._metered
+                now - blind.since,
+                self._drawn_liters,
+                metered=self._metered,
+                # Only the backup accepts an uncertain model, with a margin.
+                unanchored=self.enabled and blind.unanchored,
             ),
             temperature=mean,
             full_temperature=full,
@@ -385,7 +398,57 @@ class ProbeBackup:
         """Take the step of the backup; log and tell what it did."""
         if self.fallback.blind is None:
             self.decision = FallbackDecision()
+            try:
+                self._ready = (
+                    self.fallback.ready(
+                        self._input(
+                            now,
+                            readings,
+                            tank,
+                            guarded,
+                            extra_liters=extra_liters,
+                            safety_cut=safety_cut,
+                        ),
+                        **self._model_fit(),
+                    ),
+                )
+            except Exception:  # never let the backup stop the control loop
+                _LOGGER.exception("Could not tell whether the backup is ready")
+                self._ready = None
             return self.decision
+        self._ready = None
+        heat_kwh, self._step_heat = self._step_heat, 0.0
+        try:
+            self.decision = self.fallback.decide(
+                self._input(
+                    now,
+                    readings,
+                    tank,
+                    guarded,
+                    extra_liters=extra_liters,
+                    safety_cut=safety_cut,
+                    heat_kwh=heat_kwh,
+                )
+            )
+        except Exception:  # never let the backup stop the control loop
+            _LOGGER.exception("Could not decide the backup without the probe")
+            self.decision = FallbackDecision(hold=Hold.NO_ESTIMATE)
+        if self.decision.events:
+            await self._async_events(self.decision)
+        return self.decision
+
+    def _input(
+        self,
+        now: datetime,
+        readings: TankReadings,
+        tank: TankState,
+        guarded: list[Guarded],
+        *,
+        extra_liters: float,
+        safety_cut: bool | None,
+        heat_kwh: float = 0.0,
+    ) -> FallbackInput:
+        """Return what the backup sees now."""
         coordinator = self.coordinator
         controller = coordinator.controller
         planner = coordinator.planner
@@ -409,51 +472,40 @@ class ProbeBackup:
                 if slot.grid_kwh > 0 and not slot.rescue and slot.start < upcoming
             ]
         prices = planner.prices
-        heat_kwh, self._step_heat = self._step_heat, 0.0
-        try:
-            self.decision = self.fallback.decide(
-                FallbackInput(
-                    now=now,
-                    enabled=self.enabled,
-                    max_time=self.max_time,
-                    min_outage=PROBE_TIMEOUT,
-                    acts=controller.active
-                    and mode in BACKUP_MODES
-                    and controller.boost is None,
-                    away=is_away(mode, readings.occupancy),
-                    power=readings.power,
-                    manual=readings.manual_mode,
-                    safety_cut=safety_cut,
-                    max_temperature=coordinator.settings[SETTING_MAX_TEMPERATURE],
-                    power_threshold=float(parameters[CONF_CUTOFF_POWER_THRESHOLD]),
-                    estimate=self.estimate,
-                    cutoff_samples=len(tank.cutoff_samples),
-                    last_cutoff=tank.last_cutoff,
-                    appointments=guarded,
-                    extra_liters=extra_liters,
-                    lead=timedelta(minutes=float(parameters[CONF_GUARDIAN_MINUTES]))
-                    if controller.guardian_enabled
-                    else timedelta(0),
-                    planned=planned,
-                    prices=[
-                        (prices.start + index * SLOT, price)
-                        for index, price in enumerate(prices.buy)
-                    ]
-                    if prices is not None
-                    else [],
-                    heater_power_w=tank.heater_power_w
-                    or float(parameters[CONF_RATED_POWER]),
-                    heat_kwh=heat_kwh,
-                    price=readings.price,
-                    outlet_temperature=self._outlet_temperature(),
-                )
-            )
-        except Exception:  # never let the backup stop the control loop
-            _LOGGER.exception("Could not decide the backup without the probe")
-            self.decision = FallbackDecision(hold=Hold.NO_ESTIMATE)
-        if self.decision.events:
-            await self._async_events(self.decision)
-        return self.decision
+        return FallbackInput(
+            now=now,
+            enabled=self.enabled,
+            max_time=self.max_time,
+            min_outage=PROBE_TIMEOUT,
+            acts=controller.active
+            and mode in BACKUP_MODES
+            and controller.boost is None,
+            away=is_away(mode, readings.occupancy),
+            power=readings.power,
+            manual=readings.manual_mode,
+            safety_cut=safety_cut,
+            max_temperature=coordinator.settings[SETTING_MAX_TEMPERATURE],
+            power_threshold=float(parameters[CONF_CUTOFF_POWER_THRESHOLD]),
+            estimate=self.estimate,
+            cutoff_samples=len(tank.cutoff_samples),
+            last_cutoff=tank.last_cutoff,
+            appointments=guarded,
+            extra_liters=extra_liters,
+            lead=timedelta(minutes=float(parameters[CONF_GUARDIAN_MINUTES]))
+            if controller.guardian_enabled
+            else timedelta(0),
+            planned=planned,
+            prices=[
+                (prices.start + index * SLOT, price)
+                for index, price in enumerate(prices.buy)
+            ]
+            if prices is not None
+            else [],
+            heater_power_w=tank.heater_power_w or float(parameters[CONF_RATED_POWER]),
+            heat_kwh=heat_kwh,
+            price=readings.price,
+            outlet_temperature=self._outlet_temperature(),
+        )
 
     def _outlet_temperature(self) -> float | None:
         """Return the outlet probe now; None without one or without data."""
@@ -597,11 +649,37 @@ class ProbeBackup:
             "backup_stopped": blind.stopped.value if blind.stopped else None,
         }
 
+    def readiness(self) -> dict[str, Any]:
+        """Return whether the backup would act, before the probe is lost.
+
+        With the probe down it is what the backup does now. ``backup_ready``
+        is None until the first step has worked it out.
+        """
+        hold: Hold | None
+        if self.fallback.blind is not None:
+            ready, hold = self.decision.armed, self.decision.hold
+        elif not self.enabled:
+            ready, hold = False, Hold.OPTION_OFF
+        elif self._ready is None:
+            ready, hold = None, None
+        else:
+            hold = self._ready[0]
+            ready = hold is None
+        return {
+            "backup_ready": ready,
+            "backup_not_ready_reason": hold.value if hold else None,
+        }
+
     def report(self) -> dict[str, Any]:
         """Return the estimate and the backup, for the diagnostics."""
         blind = self.fallback.blind
+        reliable = self.fallback.reliable_for()
         return {
             "enabled": self.enabled,
+            **self.readiness(),
+            "probe_reliable_minutes": None
+            if reliable is None
+            else round(reliable.total_seconds() / 60, 1),
             "max_hours": self.max_time.total_seconds() / 3600,
             "outage": None if blind is None else blind.as_dict(),
             "status": self.status(),

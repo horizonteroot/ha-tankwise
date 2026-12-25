@@ -248,6 +248,10 @@ MESSAGES: dict[str, dict[str, str]] = {
             "the outlet probe is above the safety maximum; not tried again in "
             "this outage"
         ),
+        "backup_stop_probe_hot": (
+            "the tank probe is back and reads the safety maximum or more; not "
+            "tried again in this outage"
+        ),
         "backup_stop_power_lost": "the power of the element is not available",
         "backup_stop_regulator_lost": "the regulator is not available",
         "backup_stop_safety_cut": "the safety cut entity is on or unknown",
@@ -257,6 +261,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "backup_hold_mode": "the mode does not heat from the grid",
         "backup_hold_away": "the home is empty",
         "backup_hold_not_calibrated": "the model was not calibrated before the outage",
+        "backup_hold_probe_unstable": (
+            "the model is uncertain after an earlier outage and the probe had "
+            "not given reliable readings for 30 minutes in a row"
+        ),
         "backup_hold_cutoff_not_learned": (
             "the thermostat cut-off is not learned with enough samples"
         ),
@@ -557,6 +565,10 @@ MESSAGES: dict[str, dict[str, str]] = {
             "la sonda de salida supera la máxima de seguridad; no se reintenta "
             "en esta avería"
         ),
+        "backup_stop_probe_hot": (
+            "la sonda del termo ha vuelto y marca la máxima de seguridad o más; "
+            "no se reintenta en esta avería"
+        ),
         "backup_stop_power_lost": "la potencia de la resistencia no está disponible",
         "backup_stop_regulator_lost": "el regulador no está disponible",
         "backup_stop_safety_cut": (
@@ -569,6 +581,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "backup_hold_away": "la casa está vacía",
         "backup_hold_not_calibrated": (
             "el modelo no estaba calibrado antes de la avería"
+        ),
+        "backup_hold_probe_unstable": (
+            "el modelo está incierto por una avería anterior y la sonda no "
+            "llevaba 30 minutos seguidos con lecturas fiables"
         ),
         "backup_hold_cutoff_not_learned": (
             "el corte del termostato no está aprendido con suficientes muestras"

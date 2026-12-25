@@ -527,7 +527,12 @@ shortages.
 
 - the option is on, and the mode heats for appointments (auto, eco or
   comfort; never shadow, off or holiday, nor with the home empty);
-- the model was calibrated before the outage;
+- the model was calibrated before the outage; or it is *uncertain* only
+  because of an earlier gap in the data (`reason: data_gap` in **Model
+  status**), it had been calibrated before that gap and the probe had given
+  reliable readings for at least 30 minutes in a row before the new outage.
+  Never calibrated, a new water heater, *learning* or any other reason
+  still prevent the backup;
 - the thermostat cut-off is learned with at least 3 samples, the last one
   seen less than 14 days ago;
 - the last reading of the probe was below the safety maximum;
@@ -536,6 +541,20 @@ shortages.
 - an active appointment starts within *Maximum time without the probe*
   (6 hours by default, counted from the last reading), or up to an hour
   after it. The heating itself never goes past that time.
+
+An *uncertain* model follows the tank with the probe, but its stored energy
+has not been anchored to a heating to the cut-off since the gap, which it
+only leaves when a heating reaches the thermostat cut-off. That can take
+days, and until 0.32.1 the backup was not there for the next outage. When
+the estimate starts from such a model it carries **10 more litres of
+uncertainty**, fixed, on top of the ones above: more than the mean error of
+a calibrated model measured against real draws (about 7 L in a 150 L tank).
+Those litres are subtracted from the water available like the rest; the
+heating is bounded as always by the learned cut-off and the limits below.
+The 30 minutes survive a restart of Home Assistant and a reload when the
+readings resume within 10 minutes; after a longer stop, or when the time was
+never stored (the first start after updating from 0.32.0), they are counted
+again from zero.
 
 If any of them fails, TankWise behaves as without the option. With them
 all, and once the probe has been silent for 10 minutes, it heats what the
@@ -552,6 +571,7 @@ cut-off calibration nor a rescue for the rest of the day.
 | No power for 3 minutes in manual mode (the thermostat cut, as always) | Back to automatic; the tank is taken as full at the learned cut-off, the new starting point of the estimate |
 | The estimate reached the cut-off and the element still draws power 0.5 kWh or 20 minutes later | The backup stops, back to automatic, and it does not heat again in that outage |
 | The outlet probe, when it works, is above the safety maximum | The same |
+| The tank probe is back, not trusted yet, and one reading is at the safety maximum or above | The same, at that reading |
 | The power of the element or the regulator is lost, or the safety cut entity goes on | Back to automatic; nothing is heated while it lasts |
 | More than 2 hours in a row in manual mode | Back to automatic for 15 minutes, as always |
 | *Maximum time without the probe* has passed | Back to automatic; nothing more is heated without the probe |
@@ -560,10 +580,19 @@ The energy, the cost and the time of the backup in the outage survive a
 restart of Home Assistant and a reload. A probe that comes back and is lost
 again within 30 minutes is the same outage: its counters and its stops
 stand, the backup does not wait another 10 minutes, and the probe must then
-stay up 5 minutes before it is trusted.
+stay up 5 minutes before it is trusted. A new outage starts from zero only
+after those 30 minutes, the same ones an uncertain model needs: a probe that
+comes and goes gets no new budget that way. And if the model went uncertain
+in the earlier outage, the one that follows within 30 minutes does not
+inherit that it was calibrated.
 
 **When the probe is back** it is trusted after three readings a minute
 apart within 3 °C (with the option off, at its first reading, as before).
+Until then its readings are not used, with one exception: a single reading
+at the safety maximum or above stops the backup at once and for the rest of
+the outage (`backup_stopped: probe_hot`, with its line in the logbook and
+its notice). A low reading meanwhile neither allows a heating nor widens a
+limit.
 If the backup heated, the model takes the estimate as the state the probe
 corrects (otherwise it resumes as after any gap). A new plan is computed at
 once, and if that plan also heats now the heater is not switched off and
@@ -575,10 +604,19 @@ reason. While the probe is down, **Degraded mode** carries `backup_active`,
 `backup_appointment`, `backup_due`, `backup_energy_kwh`,
 `backup_max_energy_kwh`, `backup_deadline`, `backup_hold` (why it does not
 act: `option_off`, `waiting`, `mode`, `away`, `not_calibrated`,
-`cutoff_not_learned`, `cutoff_old`, `too_hot`, `no_power`, `no_regulator`,
+`probe_unstable`, `cutoff_not_learned`, `cutoff_old`, `too_hot`, `no_power`, `no_regulator`,
 `safety_cut`, `no_estimate`, `stopped`, `expired` or `no_appointment`) and
-`backup_stopped` (the limit that stopped it for good: `overrun`, `budget`
-or `outlet_hot`). The card says *No probe* or *No probe: heating with the
+`backup_stopped` (the limit that stopped it for good: `overrun`, `budget`,
+`outlet_hot` or `probe_hot`). **Before an outage**, with the probe working,
+**Tank probe problem** says whether the backup would act if the probe were
+lost now: `backup_ready` (`true` or `false`) and `backup_not_ready_reason`
+(empty when ready; otherwise `option_off`, `mode`, `away`,
+`not_calibrated`, `probe_unstable`, `cutoff_not_learned`, `cutoff_old`,
+`too_hot`, `safety_cut`, `no_regulator`, `no_power` or `stopped`, the same
+reasons as `backup_hold`). What only an outage can tell is left out: the
+estimate, the time without the probe and whether an appointment falls
+within it. During an outage the two attributes say what the backup does.
+No notice is sent for them. The card says *No probe* or *No probe: heating with the
 backup* and leaves the figures empty. The energy and the cost of the backup
 count in the cost sensors like any heating. In the
 [cooperative mode](#cooperative-mode-with-solarsplit) SolarSplit sees the
@@ -749,7 +787,9 @@ they fell in one of those windows), with `restarts_24h`, `restarts_7d`,
 `last_restart`, `last_reading` and `last_outage_minutes`. The same data is
 in the diagnostics. While the probe gives no data the sensor also carries
 `estimate`, the tank as estimated without it (never a measurement), and
-what the [backup](#backup-without-the-tank-probe) does.
+what the [backup](#backup-without-the-tank-probe) does. At all times it
+carries `backup_ready` and `backup_not_ready_reason`: whether the backup
+would act if the probe were lost now, and why not.
 
 ## Boost
 

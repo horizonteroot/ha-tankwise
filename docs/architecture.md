@@ -847,8 +847,8 @@ safeties as they were.
 - **One decision function.** `ProbeFallback.decide` returns whether the
   controller is authorised to heat without the probe (`armed`) and whether
   it should heat now. `Hold` names the first condition that fails, `Stop`
-  the limit that ends a heating; `OVERRUN`, `BUDGET` and `OUTLET_HOT` are
-  latched for the outage. The schedule heats only what the prudent litres
+  the limit that ends a heating; `OVERRUN`, `BUDGET`, `OUTLET_HOT` and
+  `PROBE_HOT` are latched for the outage. The schedule heats only what the prudent litres
   still miss: in the slots where the frozen plan heated from the grid
   before the appointment (none of them if the plan was heading for an
   anti-legionella target first, and never a rescue), then in the cheapest
@@ -856,6 +856,24 @@ safeties as they were.
   and in the lead of the guardian until the prudent litres cover the
   appointment. No heating starts with the estimate closer than 0.3 kWh to
   the cut-off.
+- **A model left uncertain by an earlier outage (0.32.1).** The model
+  leaves "uncertain" only at a heating to the cut-off, which can take days,
+  and the backup asked for "calibrated": after one long outage it was not
+  there for the next. When the model changes status is not touched.
+  Instead `gap_only` tells the one case that is accepted (uncertain,
+  `data_gap`, calibrated before, losses learned) and
+  `ProbeFallback.reliable_since` counts how long the probe has been
+  reliable without a break: 30 minutes (`RETURN_STABLE`) are asked, which
+  is also `FLAP_WINDOW`, so an outage is either the earlier one going on
+  (its counters and its stops) or a new one that waited the stable time.
+  The count is stored; readings more than 10 minutes apart, or a store
+  without it, start it again. The estimate then carries
+  `UNCERTAINTY_UNANCHORED_L` (10 L) more uncertainty. `ready` runs the same
+  conditions as `decide` on the outage that would start now, without
+  changing anything: it is `backup_ready` in **Tank probe problem**.
+- **The returning probe can only stop.** While it is confirmed its readings
+  are hidden from the model and the control. `Blind.returned` keeps the
+  highest one and `decide` latches `Stop.PROBE_HOT` at the safety maximum.
 - **The controller changes in one place.** `ControlInput.blind` and
   `blind_heat` come from the decision. `_desired` then takes only the
   backup (no boost, plan or degraded rule), and `_safety` skips

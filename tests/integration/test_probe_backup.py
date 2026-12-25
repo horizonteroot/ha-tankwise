@@ -43,6 +43,10 @@ from custom_components.tankwise.const import (
 )
 from custom_components.tankwise.diagnostics import async_get_config_entry_diagnostics
 from custom_components.tankwise.model.planning import Mode
+from custom_components.tankwise.model.probe_fallback import (
+    UNCERTAINTY_UNANCHORED_L,
+    uncertainty_liters,
+)
 
 from .conftest import (
     ENERGY,
@@ -83,6 +87,8 @@ MORNING = {
 START = "2026-12-23 01:20:00+01:00"
 LOST = (1, 57)
 BACK = (5, 50)
+# The evening before, for an earlier outage of hours.
+EVENING = "2026-12-22 20:00:00+01:00"
 
 
 @pytest.fixture(autouse=True)
@@ -825,7 +831,7 @@ OLD = (dt_util.parse_datetime("2026-12-01 12:00:00+00:00")).isoformat()
 @pytest.mark.parametrize(
     ("extra_options", "tank", "hold"),
     [
-        ({}, {"uncertain": True}, "not_calibrated"),
+        ({}, {"uncertain": True, "calibration_count": 0}, "not_calibrated"),
         (
             {},
             {"cutoff_samples": [65.6, 65.5], "cutoff_times": [OLD, OLD]},
@@ -971,3 +977,463 @@ async def test_an_error_in_the_backup_never_stops_the_control(
     assert hass.states.get(MANUAL).state == "off"
     assert coordinator.backup.estimate is None
     assert hass.states.get(DEGRADED).state == "on"
+
+
+# ----------------------------------------------------------------------
+# A model left uncertain by an earlier outage
+# ----------------------------------------------------------------------
+
+# The model as an earlier long outage left it: calibrated before, uncertain
+# by the gap in the data since.
+AFTER_OUTAGE = {
+    "uncertain": True,
+    "uncertain_reason": "data_gap",
+    "uncertain_since": "2026-12-22T05:50:00+01:00",
+    "last_calibration": "2026-12-21T15:50:00+01:00",
+}
+
+
+async def stable_for(heater: Heater, minutes: int) -> None:
+    """Run until the probe has been reliable for so long, then lose it."""
+    fallback = heater.entry.runtime_data.backup.fallback
+    while (fallback.reliable_for() or timedelta(0)) < timedelta(minutes=minutes):
+        await heater.minute()
+    assert fallback.reliable_for() == timedelta(minutes=minutes)
+    heater.probe = False
+
+
+@pytest.mark.parametrize("extra_options", [{CONF_PROBE_BACKUP: False}])
+async def test_long_outage_then_thirty_stable_minutes_and_the_backup_acts(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The real case: 233 minutes without the probe and the backup off.
+
+    The model is left uncertain. The backup is switched on afterwards, the
+    probe stays up, and the next outage finds the backup ready.
+    """
+    heater = await start(hass, mock_entry, freezer, hass_storage, moment=EVENING)
+    await heater.until(20, 30)
+    heater.probe = False
+    while clock() != (0, 23):
+        await heater.minute()
+    assert heater.switched == []
+    heater.probe = True
+    await heater.minute()
+    tank = mock_entry.runtime_data.data.tank
+    assert (tank.status.value, tank.status_reason) == ("uncertain", "data_gap")
+    hass.config_entries.async_update_entry(
+        mock_entry, options={**mock_entry.options, CONF_PROBE_BACKUP: True}
+    )
+    await hass.async_block_till_done()
+    coordinator = mock_entry.runtime_data
+    assert coordinator.backup.enabled is True
+    await heater.minute()
+    assert hass.states.get(PROBLEM).attributes["backup_ready"] is False
+    assert (
+        hass.states.get(PROBLEM).attributes["backup_not_ready_reason"]
+        == "probe_unstable"
+    )
+
+    await stable_for(heater, 30)
+    assert hass.states.get(PROBLEM).attributes["backup_ready"] is True
+    assert hass.states.get(PROBLEM).attributes["backup_not_ready_reason"] is None
+    await heater.until(6, 30)
+    blind = coordinator.backup.fallback.blind
+    assert (blind.flaps, blind.calibrated, blind.unanchored) == (0, True, True)
+    assert coordinator.data.tank.status.value == "uncertain"
+    # It heated for the morning, within its budget and below the cut-off.
+    assert heater.switched[0] == "turn_on"
+    assert hass.states.get(MANUAL).state == "off"
+    assert 0.5 < heater.heated_kwh <= blind.budget_kwh + 0.05
+    assert blind.stopped is None
+    # Never past the learned cut-off: there the backup ends by itself.
+    assert heater.temperature <= CUTOFF + 0.1
+    assert any("Backup without the probe" in line for line in logbook(caplog))
+
+
+async def test_uncertain_by_an_outage_and_thirty_stable_minutes_heats_with_a_margin(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    heater = await start(hass, mock_entry, freezer, hass_storage, tank=AFTER_OUTAGE)
+    coordinator = mock_entry.runtime_data
+    await heater.minute()
+    assert coordinator.data.tank.status_reason == "data_gap"
+    await stable_for(heater, 30)
+    await heater.until(2, 30)
+    blind = coordinator.backup.fallback.blind
+    assert (blind.calibrated, blind.unanchored, blind.unstable) == (True, True, False)
+    estimate = coordinator.backup.estimate
+    plain = uncertainty_liters(
+        estimate.timestamp - estimate.since, estimate.drawn_liters, metered=False
+    )
+    assert estimate.uncertainty_liters == pytest.approx(
+        plain + UNCERTAINTY_UNANCHORED_L
+    )
+    await heater.until(6, 30)
+    assert heater.switched[0] == "turn_on"
+    assert 0.5 < heater.heated_kwh <= blind.budget_kwh + 0.05
+    assert heater.temperature < CUTOFF
+
+
+async def test_twenty_nine_stable_minutes_and_the_backup_does_not_act(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    heater = await start(hass, mock_entry, freezer, hass_storage, tank=AFTER_OUTAGE)
+    await stable_for(heater, 29)
+    attributes = hass.states.get(PROBLEM).attributes
+    assert attributes["backup_ready"] is False
+    assert attributes["backup_not_ready_reason"] == "probe_unstable"
+    await heater.until(6, 30)
+    assert heater.switched == []
+    assert heater.heated_kwh == 0
+    assert hass.states.get(DEGRADED).attributes["backup_hold"] == "probe_unstable"
+    assert hass.states.get(PROBLEM).attributes["backup_ready"] is False
+    assert any(
+        "had not given reliable readings for 30 minutes" in text
+        for text in notices(hass)
+    )
+
+
+@pytest.mark.parametrize(
+    ("tank", "status"),
+    [
+        ({"uncertain": True, "calibration_count": 0}, "uncertain"),
+        (
+            {"uncertain": True, "uncertain_reason": "never_calibrated"},
+            "uncertain",
+        ),
+        (
+            {
+                "uncertain": True,
+                "uncertain_reason": "tank_reset",
+                "calibration_count": 0,
+                "tank_since": "2026-12-22T10:00:00+01:00",
+            },
+            "learning",
+        ),
+        ({"loss_windows": 1}, "learning"),
+        ({**AFTER_OUTAGE, "loss_windows": 1}, "uncertain"),
+    ],
+)
+async def test_uncertain_for_other_reasons_and_learning_do_not_act(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+    tank: dict[str, Any],
+    status: str,
+) -> None:
+    heater = await start(hass, mock_entry, freezer, hass_storage, tank=tank)
+    await heater.minute()
+    assert mock_entry.runtime_data.data.tank.status.value == status
+    await stable_for(heater, 35)
+    attributes = hass.states.get(PROBLEM).attributes
+    assert attributes["backup_ready"] is False
+    assert attributes["backup_not_ready_reason"] == "not_calibrated"
+    await heater.until(6, 30)
+    assert heater.switched == []
+    assert heater.heated_kwh == 0
+    assert hass.states.get(DEGRADED).attributes["backup_hold"] == "not_calibrated"
+
+
+@pytest.mark.parametrize(("before", "acts"), [(20, True), (10, False)])
+async def test_restart_between_the_two_outages(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+    before: int,
+    acts: bool,
+) -> None:
+    """The stable minutes before a reload count; they are never made up."""
+    heater = await start(hass, mock_entry, freezer, hass_storage, tank=AFTER_OUTAGE)
+    fallback = mock_entry.runtime_data.backup.fallback
+    while (fallback.reliable_for() or timedelta(0)) < timedelta(minutes=before):
+        await heater.minute()
+    assert await hass.config_entries.async_reload(mock_entry.entry_id)
+    await hass.async_block_till_done()
+    fallback = mock_entry.runtime_data.backup.fallback
+    assert fallback.reliable_for() >= timedelta(minutes=before)
+    for _ in range(12):
+        await heater.minute()
+    assert fallback.reliable_for() == timedelta(minutes=before + 12)
+    assert hass.states.get(PROBLEM).attributes["backup_ready"] is acts
+    heater.probe = False
+    await heater.until(6, 30)
+    assert bool(heater.switched) is acts
+    hold = hass.states.get(DEGRADED).attributes["backup_hold"]
+    assert hold == ("no_appointment" if acts else "probe_unstable")
+
+
+async def test_restart_without_the_stable_time_stored_counts_from_zero(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    """A long stop, or the store of 0.32.0: the minutes are not assumed."""
+    heater = await start(hass, mock_entry, freezer, hass_storage, tank=AFTER_OUTAGE)
+    await stable_for(heater, 31)
+    heater.probe = True
+    assert await hass.config_entries.async_unload(mock_entry.entry_id)
+    await hass.async_block_till_done()
+    stored = hass_storage[f"{DOMAIN}.{mock_entry.entry_id}"]["data"]
+    assert stored["probe_backup"]["fallback"].pop("reliable_since")
+    assert await hass.config_entries.async_setup(mock_entry.entry_id)
+    await hass.async_block_till_done()
+    fallback = mock_entry.runtime_data.backup.fallback
+    assert fallback.reliable_for() in (None, timedelta(0))
+    await heater.minute()
+    assert hass.states.get(PROBLEM).attributes["backup_ready"] is False
+    await stable_for(heater, 10)
+    await heater.until(6, 30)
+    assert heater.switched == []
+    assert hass.states.get(DEGRADED).attributes["backup_hold"] == "probe_unstable"
+
+
+async def test_probe_that_comes_and_goes_keeps_its_energy_and_its_limits(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    """Accepted as uncertain, it goes on as one outage: nothing starts again."""
+    heater = await start(hass, mock_entry, freezer, hass_storage, tank=AFTER_OUTAGE)
+    coordinator = mock_entry.runtime_data
+    await stable_for(heater, 30)
+    await heater.until(3, 20)
+    blind = coordinator.backup.fallback.blind
+    spent, budget = blind.energy_kwh, blind.budget_kwh
+    assert spent > 0.2
+    # A limit stops it, and then the probe comes and goes for an hour.
+    heater.thermostat = False
+    blind.budget_kwh = blind.energy_kwh
+    seen = set()
+    while clock() < (4, 40):
+        heater.probe = (clock()[1] // 8) % 2 == 0
+        await heater.minute()
+        blind = coordinator.backup.fallback.blind
+        if blind is not None:
+            seen.add(blind.flaps)
+            assert blind.stopped is not None
+            assert blind.unanchored is True
+            # Without the probe nothing more is heated in this outage.
+            assert not coordinator.backup.decision.heat
+    assert max(seen) >= 2
+    heater.probe = False
+    await heater.minute()
+    heated = heater.heated_kwh
+    await heater.until(6, 30)
+    blind = coordinator.backup.fallback.blind
+    assert blind.stopped.value == "budget"
+    assert blind.energy_kwh == pytest.approx(spent, abs=0.06)
+    assert blind.energy_kwh <= budget + 0.06
+    assert heater.heated_kwh == pytest.approx(heated, abs=0.03)
+
+
+# ----------------------------------------------------------------------
+# The probe is back but not trusted yet
+# ----------------------------------------------------------------------
+
+
+async def test_hot_reading_while_the_probe_is_confirmed_stops_the_backup(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """One reading at the safety maximum is enough, before it is trusted."""
+    heater = await start(hass, mock_entry, freezer, hass_storage)
+    coordinator = mock_entry.runtime_data
+    await heater.until(*LOST)
+    heater.probe = False
+    await heater.until(3, 20)
+    assert hass.states.get(MANUAL).state == "on"
+    # The tank was much hotter than estimated: the probe says so at once.
+    heater.temperature = coordinator.settings["max_temperature"] + 0.5
+    heater.thermostat = False
+    heater.probe = True
+    await heater.minute()
+    blind = coordinator.backup.fallback.blind
+    assert blind is not None and len(blind.confirming) == 1
+    assert blind.stopped.value == "probe_hot"
+    assert hass.states.get(MANUAL).state == "off"
+    assert heater.switched == ["turn_on", "turn_off"]
+    assert hass.states.get(DEGRADED).attributes["backup_stopped"] == "probe_hot"
+    lines = logbook(caplog)
+    assert any(
+        "the tank probe is back and reads the safety maximum or more" in line
+        for line in lines
+    )
+    assert any("reads the safety maximum" in text for text in notices(hass))
+    # Lost again: nothing more in this outage.
+    heater.probe = False
+    heated = heater.heated_kwh
+    await heater.until(6, 30)
+    assert heater.heated_kwh == heated
+    assert heater.switched == ["turn_on", "turn_off"]
+
+
+async def test_low_reading_while_the_probe_is_confirmed_changes_nothing(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    """Neither a heating that the backup did not want, nor a wider limit."""
+    heater = await start(hass, mock_entry, freezer, hass_storage)
+    coordinator = mock_entry.runtime_data
+    await heater.until(*LOST)
+    heater.probe = False
+    await heater.until(2, 30)
+    blind = coordinator.backup.fallback.blind
+    budget, since = blind.budget_kwh, blind.since
+    assert hass.states.get(MANUAL).state == "off"
+    real, heater.temperature = heater.temperature, 25.0
+    heater.probe = True
+    await heater.minute()
+    heater.probe = False
+    heater.temperature = real
+    await heater.minute()
+    blind = coordinator.backup.fallback.blind
+    assert blind.since == since and blind.flaps == 0
+    assert blind.last_temperature > 40
+    assert blind.stopped is None
+    assert blind.budget_kwh == pytest.approx(budget, abs=0.02)
+    assert hass.states.get(MANUAL).state == "off"
+    assert heater.switched == []
+    await heater.until(6, 30)
+    # The planned heating and the last check, as without that reading.
+    assert heater.heated_kwh <= blind.budget_kwh + 0.05
+
+
+# ----------------------------------------------------------------------
+# Before the outage: is the backup ready?
+# ----------------------------------------------------------------------
+
+
+async def test_backup_ready_with_the_probe_working(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+) -> None:
+    heater = await start(hass, mock_entry, freezer, hass_storage)
+    await heater.minute()
+    attributes = hass.states.get(PROBLEM).attributes
+    assert attributes["backup_ready"] is True
+    assert attributes["backup_not_ready_reason"] is None
+    # Only on Tank probe problem.
+    assert "backup_ready" not in hass.states.get(DEGRADED).attributes
+    hass.states.async_set(POWER, "unavailable")
+    await mock_entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    attributes = hass.states.get(PROBLEM).attributes
+    assert (attributes["backup_ready"], attributes["backup_not_ready_reason"]) == (
+        False,
+        "no_power",
+    )
+    diagnostics = await async_get_config_entry_diagnostics(hass, mock_entry)
+    report = diagnostics["probe_backup"]
+    assert report["backup_not_ready_reason"] == "no_power"
+    assert report["probe_reliable_minutes"] is not None
+    # During the outage it says what the backup does.
+    await night(heater, back=None)
+    attributes = hass.states.get(PROBLEM).attributes
+    assert attributes["backup_ready"] is False
+    assert attributes["backup_not_ready_reason"] == attributes["backup_hold"]
+
+
+@pytest.mark.parametrize(
+    ("extra_options", "tank", "reason"),
+    [
+        ({}, {"uncertain": True, "calibration_count": 0}, "not_calibrated"),
+        (
+            {},
+            {"cutoff_samples": [65.6, 65.5], "cutoff_times": [OLD, OLD]},
+            "cutoff_not_learned",
+        ),
+        ({}, {"cutoff_times": [OLD] * 5}, "cutoff_old"),
+        ({CONF_SAFETY_CUT_ENTITY: SAFETY}, {}, "safety_cut"),
+        ({}, {}, "mode"),
+        ({}, {}, "too_hot"),
+    ],
+)
+async def test_backup_not_ready_gives_the_reason_of_the_backup(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+    tank: dict[str, Any],
+    reason: str,
+) -> None:
+    heater = await start(
+        hass,
+        mock_entry,
+        freezer,
+        hass_storage,
+        tank=tank,
+        mode=Mode.SHADOW if reason == "mode" else Mode.AUTO,
+    )
+    if reason == "safety_cut":
+        hass.states.async_set(SAFETY, "on")
+    if reason == "too_hot":
+        mock_entry.runtime_data.settings["max_temperature"] = 43.0
+    await heater.minute()
+    attributes = hass.states.get(PROBLEM).attributes
+    assert attributes["backup_ready"] is False
+    assert attributes["backup_not_ready_reason"] == reason
+    assert notices(hass) == []
+
+
+@pytest.mark.parametrize("extra_options", [{CONF_PROBE_BACKUP: False}])
+async def test_backup_ready_with_the_option_off_and_no_notice(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+    hass_storage: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Off: it says so, tells nobody, and nothing else changes."""
+    heater = await start(hass, mock_entry, freezer, hass_storage, tank=AFTER_OUTAGE)
+    await heater.minute()
+    attributes = hass.states.get(PROBLEM).attributes
+    assert attributes["backup_ready"] is False
+    assert attributes["backup_not_ready_reason"] == "option_off"
+    await stable_for(heater, 35)
+    assert notices(hass) == []
+    await heater.until(*BACK)
+    # As in 0.32.0: nothing heated, and the estimate without any margin.
+    assert heater.switched == []
+    assert heater.heated_kwh == 0
+    coordinator = mock_entry.runtime_data
+    estimate = coordinator.backup.estimate
+    assert estimate.uncertainty_liters == pytest.approx(
+        uncertainty_liters(
+            estimate.timestamp - estimate.since, estimate.drawn_liters, metered=False
+        )
+    )
+    attributes = hass.states.get(PROBLEM).attributes
+    assert attributes["backup_not_ready_reason"] == "option_off"
+    assert hass.states.get(DEGRADED).attributes["backup_hold"] == "option_off"
+    # A hot reading stops nothing that was not there, and it is trusted at once.
+    heater.temperature = 80.0
+    heater.probe = True
+    await heater.minute()
+    assert coordinator.backup.fallback.blind is None
+    assert coordinator.backup.fallback.recent[1].stopped is None
+    assert not any("Backup without the probe" in line for line in logbook(caplog))
+    assert not any(
+        "backup" in text.lower() for text in notices(hass) if "since" in text
+    )

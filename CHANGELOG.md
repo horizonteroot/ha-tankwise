@@ -7,6 +7,76 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.32.1] - 2026-12-25
+
+A tank probe was offline for 233 minutes. When it came back the model was
+"uncertain" (`data_gap`), and more than two days later it still was: it
+only leaves that status when a heating reaches the thermostat cut-off. The
+probe had been stable for over 24 hours, with 31 calibrations and 20
+samples of the cut-off, but the backup of 0.32.0 asks for a calibrated
+model, so it was not available for the next outage, which is when it is
+needed most.
+
+### Added
+
+- **Tank probe problem** says, with the probe working, whether the backup
+  would act if the probe were lost now: `backup_ready` (`true` or `false`)
+  and `backup_not_ready_reason` (empty when ready; `option_off`, `mode`,
+  `away`, `not_calibrated`, `probe_unstable`, `cutoff_not_learned`,
+  `cutoff_old`, `too_hot`, `safety_cut`, `no_regulator`, `no_power` or
+  `stopped`, the reasons of `backup_hold`). The estimate, the time without
+  the probe and the appointment are left out: only an outage can tell them.
+  During an outage the two attributes say what the backup does. No notice
+  is sent for them. They are in the diagnostics too, with
+  `probe_reliable_minutes`.
+
+### Changed
+
+- **The backup accepts a model left uncertain by an earlier outage.** Apart
+  from a calibrated model, it now acts when the model is uncertain only by
+  a gap in the data (`data_gap`), it had been calibrated before that gap
+  (and its heat losses are learned), and the probe had given reliable
+  readings for at least 30 minutes in a row before the new outage. Never
+  calibrated, a new water heater, "learning" and any other reason prevent
+  it as before, and with less than 30 minutes it does not act and says why
+  (`backup_hold: probe_unstable`, also in the notice). When the model
+  becomes uncertain and when it is calibrated again do not change, and
+  every other condition and limit of the backup is the same.
+- **10 more litres of uncertainty** when the estimate starts from an
+  uncertain model, fixed, on top of the ones that grow with the time and
+  the litres drawn. They are subtracted from the water available, and the
+  heating stays bounded by the learned cut-off and the limits of the
+  backup.
+- The 30 minutes survive a restart of Home Assistant and a reload when the
+  readings resume within 10 minutes. After a longer stop, or when the time
+  was never stored, they are counted again from zero.
+- A probe lost again within 30 minutes of coming back is still the same
+  outage, with its energy, its budget and its stops, so the new way gives
+  it no new start. And when the model went uncertain in the earlier outage,
+  the one that follows within 30 minutes no longer inherits that it was
+  calibrated: the stable time is asked.
+
+### Fixed
+
+- **A hot reading while the returning probe is confirmed did not stop the
+  backup.** A probe that is back is trusted after three readings a minute
+  apart, and until then the backup went on from its estimate. Now a single
+  reading at the safety maximum or above stops it at once and for the rest
+  of the outage (`backup_stopped: probe_hot`), with its line in the logbook
+  and its notice. A low reading meanwhile neither allows a heating nor
+  widens a limit.
+
+### When updating
+
+Nothing to do, and nothing learned is lost: the config entry does not
+change and the store only gains fields in `probe_backup`. The option *Heat
+for appointments without the tank probe* stays off by default, and with it
+off TankWise behaves exactly as 0.32.0. With it on, the 30 stable minutes
+start to count at the first update after the restart, so `backup_ready` is
+`false` with `probe_unstable` for half an hour on an installation whose
+model is uncertain by an earlier outage. No new SolarSplit version is
+needed.
+
 ## [0.32.0] - 2026-12-23
 
 A tank probe on its own device was offline from 01:57 to 05:50. The
