@@ -17,6 +17,36 @@ TankWise plans a heating to the cut-off by itself:
   row that did not reach the cut-off, until a cut-off is seen or the reason
   changes.
 
+The limit is for the whole extra cost of one attempt, which has two parts:
+
+* the fill: what the plan costs more to have the tank full at the chosen
+  time than without that target (both plans from the same input, the
+  surplus at its exported value). It is an estimate, the last one made
+  before the heating that fills the tank starts; the energy of the fill
+  cannot be metered apart from what the plan would have bought anyway.
+  With an anti-legionella cycle or a full charge of the plan it is zero.
+* the final stretch, from full by the model to the thermostat cut-off:
+  metered, all of it extra. Before it runs it is estimated with the energy
+  of the last attempts (:attr:`Recalibration.stretch_kwh`) or, with none
+  known, the energy to heat the whole tank :data:`START_MARGIN` degrees
+  (the furthest from full the heating may start), at the dearest purchase
+  price of the hour after the chosen time.
+
+Their sum must fit in the limit for a time to be chosen, and the attempt in
+progress stops when the fill plus the metered stretch reach it.
+
+A time of its own, once chosen, holds: it is checked against the limit at
+each evaluation but only moved if it is no longer allowed, costs more than
+the limit, or new prices bring a better one before the heating that fills
+the tank has started. From then until :data:`START_GRACE` after the time it
+does not move. A fill that does not end in an attempt (the tank was not
+full by the model, or something blocked it) is the attempt of the day: it
+is not paid twice.
+
+A full charge of the plan is waited for :data:`FULL_CHARGE_WAIT` at most
+from the moment the recalibration was needed and possible; after that only
+one that ends within :data:`FULL_CHARGE_SOON` counts.
+
 This module only keeps the state: what is needed, what is planned, the
 attempt in progress with its real extra cost, and the result of the last
 one. The planner chooses the time and the cost, and the controller heats,
@@ -44,6 +74,11 @@ EVALUATE_INTERVAL = timedelta(hours=1)
 # A planned recalibration that could not start is dropped after this long.
 START_GRACE = timedelta(hours=1)
 
+# A full charge the plan promises is waited for this long, from the moment
+# the recalibration is needed and may be done; later, only one about to end.
+FULL_CHARGE_WAIT = timedelta(hours=24)
+FULL_CHARGE_SOON = timedelta(hours=2)
+
 REASON_DATA_GAP = "data_gap"
 REASON_NO_CUTOFF = "no_cutoff"
 
@@ -59,6 +94,10 @@ OWN_TARGET = (SOURCE_SUN, SOURCE_GRID)
 START_MARGIN = 5.0
 # A slot of the plan this close to the cut-off (°C) ends a full charge.
 FULL_CHARGE_MARGIN = 0.5
+# A time of its own is only taken if the plan reaches this close to full
+# (°C) by then: well inside START_MARGIN, so the heating to the cut-off does
+# start when the tank has been filled for it.
+FILL_MARGIN = START_MARGIN / 2
 
 
 class Status(StrEnum):
@@ -80,6 +119,7 @@ class Result(StrEnum):
     TIMEOUT = "timeout"  # the longest time in a row without a cut-off
     BUDGET = "budget"  # the real extra cost reached the limit
     INTERRUPTED = "interrupted"  # away, boost, maintenance, no probe...
+    MISSED = "missed"  # the tank was filled for it, and it never started
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,6 +155,26 @@ def need(
     return None
 
 
+_KWH_PER_LITER_K = 4186.0 / 3.6e6
+
+
+def stretch_energy(volume_l: float, capacity_factor: float) -> float:
+    """Return the energy (kWh) taken as the final stretch when none is known.
+
+    The heating to the cut-off starts with the model at most
+    :data:`START_MARGIN` below full: the whole tank that many degrees.
+    """
+    return volume_l * _KWH_PER_LITER_K * START_MARGIN / max(capacity_factor, 0.1)
+
+
+def first_difference(plan: Any, base: Any) -> int | None:
+    """Return the first slot where ``plan`` heats more than ``base``."""
+    for index, (slot, other) in enumerate(zip(plan.slots, base.slots, strict=False)):
+        if slot.grid_kwh + slot.solar_kwh > other.grid_kwh + other.solar_kwh + 1e-6:
+            return index
+    return None
+
+
 def full_charge_slot(plan: Any, full: float) -> int | None:
     """Return the slot at whose start the plan has just filled the tank.
 
@@ -134,7 +194,11 @@ def full_charge_slot(plan: Any, full: float) -> int | None:
 
 @dataclass(slots=True)
 class Attempt:
-    """One heating to the cut-off: when, why, and its real extra energy and cost."""
+    """One heating to the cut-off: when, why, and its extra energy and cost.
+
+    ``energy_kwh`` and ``cost`` are the metered final stretch; ``fill_cost``
+    is the estimated extra cost of the fill that came before it.
+    """
 
     reason: str
     started: datetime
@@ -142,6 +206,12 @@ class Attempt:
     result: Result | None = None
     energy_kwh: float = 0.0
     cost: float = 0.0
+    fill_cost: float = 0.0
+
+    @property
+    def total_cost(self) -> float:
+        """Return the whole extra cost: the fill plus the final stretch."""
+        return self.fill_cost + self.cost
 
     def as_dict(self) -> dict[str, Any]:
         """Return a JSON-serialisable representation."""
@@ -152,6 +222,8 @@ class Attempt:
             "result": None if self.result is None else self.result.value,
             "energy_kwh": round(self.energy_kwh, 4),
             "cost": round(self.cost, 4),
+            "fill_cost": round(self.fill_cost, 4),
+            "total_cost": round(self.total_cost, 4),
         }
 
     @classmethod
@@ -165,6 +237,7 @@ class Attempt:
             result=Result(result) if result else None,
             energy_kwh=float(data.get("energy_kwh", 0.0)),
             cost=float(data.get("cost", 0.0)),
+            fill_cost=float(data.get("fill_cost", 0.0)),
         )
 
 
@@ -182,7 +255,18 @@ class Recalibration:
         self.planned: datetime | None = None
         self.source: str | None = None
         self.estimated_cost: float | None = None
+        # Of that estimate, the fill; and when the heating that fills the
+        # tank starts (None: the plan does not heat more for it).
+        self.fill_cost = 0.0
+        self.fill_begins: datetime | None = None
         self.evaluated: datetime | None = None
+        # Since when it is needed and may be done (the wait for a full
+        # charge of the plan counts from here), and the energy of the final
+        # stretch of the last attempts.
+        self.possible_since: datetime | None = None
+        self.stretch_kwh: float | None = None
+        # A fill that ended in no attempt, until the controller logs it.
+        self.missed: Attempt | None = None
         self.running: Attempt | None = None
         self.last: Attempt | None = None
         self.last_attempt_day: date | None = None
@@ -225,19 +309,29 @@ class Recalibration:
             return False
         if self.max_cost <= 0:
             self._drop(Status.OFF)
-            self.reason = self.key = None
+            self.reason = self.key = self.possible_since = None
             return False
         if need is None:
             self._drop(Status.NOT_NEEDED)
-            self.reason = self.key = None
+            self.reason = self.key = self.possible_since = None
             return False
         if need.key != self.key:
+            # Another reason for the same heating: what is planned for it
+            # stands (the tank may be being filled already).
             self.reason, self.key = need.reason, need.key
-            self._drop(Status.WAITING)
             if self.failed_key != need.key:
                 # A new reason: tried again.
                 self.failures = 0
                 self._given_up_told = False
+        if self.status is Status.PLANNED and self.fill_started(now):
+            assert self.planned is not None
+            if now > self.planned + START_GRACE:
+                # Paid for and never started: the attempt of the day.
+                self._miss(now, today)
+            elif blocked or not stable:
+                # It cannot start now; the time holds while it may still.
+                self._eligible = False
+                return False
         if self.failures >= MAX_FAILURES:
             self._drop(Status.GIVEN_UP)
             told, self._given_up_told = self._given_up_told, True
@@ -254,14 +348,30 @@ class Recalibration:
         ):
             self._drop(Status.WAITING)
         self._eligible = True
+        if self.possible_since is None:
+            self.possible_since = now
         return False
 
     _eligible = False
+
+    def _miss(self, now: datetime, today: date) -> None:
+        """Close a fill that ended in no attempt as the attempt of the day."""
+        self.last = self.missed = Attempt(
+            self.reason or REASON_NO_CUTOFF,
+            self.planned or now,
+            ended=now,
+            result=Result.MISSED,
+            fill_cost=self.fill_cost,
+        )
+        self.last_attempt_day = today
+        self.failures += 1
+        self.failed_key = self.key
 
     def _drop(self, status: Status) -> None:
         """Forget what was planned."""
         self.status = status
         self.planned = self.source = None
+        self.fill_cost, self.fill_begins = 0.0, None
         self.evaluated = None
         self._eligible = False
         if status is not Status.TOO_EXPENSIVE:
@@ -272,10 +382,46 @@ class Recalibration:
         """Return True while the planner may choose a time for it."""
         return self._eligible and self.running is None
 
+    def fill_started(self, now: datetime) -> bool:
+        """Return True once the heating that fills the tank for it has begun."""
+        return (
+            self.status is Status.PLANNED
+            and self.source in OWN_TARGET
+            and self.fill_begins is not None
+            and now >= self.fill_begins
+        )
+
+    def held(self, now: datetime) -> bool:
+        """Return True while the time chosen must not move.
+
+        From the start of the heating that fills the tank, and for any
+        source from the time itself, until it starts or is dropped.
+        """
+        return (
+            self.status is Status.PLANNED
+            and self.planned is not None
+            and (now >= self.planned or self.fill_started(now))
+        )
+
+    def wait_over(self, now: datetime) -> bool:
+        """Return True once a full charge of the plan is no longer waited for."""
+        return (
+            self.possible_since is not None
+            and now - self.possible_since >= FULL_CHARGE_WAIT
+        )
+
     def should_evaluate(self, now: datetime, *, force: bool = False) -> bool:
         """Return True when the time and the cost must be worked out again."""
-        if not self.eligible:
+        if not self.eligible or self.held(now):
             return False
+        if (
+            self.own_target
+            and self.fill_begins is not None
+            and self.fill_begins - now <= EVALUATE_INTERVAL
+        ):
+            # The fill is about to start: its cost is the one of the last
+            # plan before it, so it is worked out with every plan.
+            return True
         return (
             force or self.evaluated is None or now - self.evaluated >= EVALUATE_INTERVAL
         )
@@ -284,17 +430,32 @@ class Recalibration:
     def own_target(self) -> bool:
         """Return True if the plan needs a target of its own for it."""
         return (
-            self.eligible
+            self.running is None
             and self.status is Status.PLANNED
             and self.source in OWN_TARGET
         )
 
-    def plan(self, now: datetime, when: datetime, cost: float, source: str) -> bool:
-        """Set the time chosen; return True if it is new (worth a log entry)."""
+    def plan(
+        self,
+        now: datetime,
+        when: datetime,
+        cost: float,
+        source: str,
+        *,
+        fill_cost: float = 0.0,
+        fill_begins: datetime | None = None,
+    ) -> bool:
+        """Set the time chosen; return True if it is new (worth a log entry).
+
+        ``cost``: the whole extra cost expected (the fill and the final
+        stretch); ``fill_cost``: the fill alone; ``fill_begins``: when the
+        heating that fills the tank for it starts.
+        """
         new = self.status is not Status.PLANNED or self.planned != when
         self.status = Status.PLANNED
         self.planned, self.source = when, source
         self.estimated_cost = cost
+        self.fill_cost, self.fill_begins = max(0.0, fill_cost), fill_begins
         self.evaluated = now
         return new
 
@@ -302,6 +463,7 @@ class Recalibration:
         """Note that it would cost more than the limit; looked at again later."""
         self.status = Status.TOO_EXPENSIVE
         self.planned = self.source = None
+        self.fill_cost, self.fill_begins = 0.0, None
         self.estimated_cost = cost
         self.evaluated = now
 
@@ -309,6 +471,7 @@ class Recalibration:
         """Note that no time could be chosen now."""
         self.status = Status.WAITING
         self.planned = self.source = None
+        self.fill_cost, self.fill_begins = 0.0, None
         self.estimated_cost = None
         self.evaluated = now
 
@@ -332,10 +495,13 @@ class Recalibration:
 
     def start(self, now: datetime, today: date) -> Attempt:
         """Start the attempt of today."""
-        self.running = Attempt(self.reason or REASON_NO_CUTOFF, now)
+        # The fill it comes from, if the tank was being filled for it.
+        fill = self.fill_cost if self.fill_started(now) else 0.0
+        self.running = Attempt(self.reason or REASON_NO_CUTOFF, now, fill_cost=fill)
         self.last_attempt_day = today
         self.status = Status.RUNNING
         self.planned = self.source = None
+        self.fill_cost, self.fill_begins = 0.0, None
         self._eligible = False
         return self.running
 
@@ -348,11 +514,13 @@ class Recalibration:
 
     @property
     def over_budget(self) -> bool:
-        """Return True once the real extra cost reaches the limit."""
-        return (
-            self.running is not None
-            and self.max_cost > 0
-            and self.running.cost >= self.max_cost
+        """Return True once the whole extra cost reaches the limit.
+
+        The fill plus the metered final stretch; and at once with the limit
+        set to zero meanwhile.
+        """
+        return self.running is not None and (
+            self.max_cost <= 0 or self.running.total_cost >= self.max_cost
         )
 
     def finish(self, now: datetime, result: Result) -> Attempt | None:
@@ -366,9 +534,12 @@ class Recalibration:
         if result is Result.CUTOFF:
             self.failures = 0
             self.failed_key = None
+            self.stretch_kwh = attempt.energy_kwh
         elif result in (Result.TIMEOUT, Result.BUDGET):
             self.failures += 1
             self.failed_key = self.key
+            # It needs at least what this one took.
+            self.stretch_kwh = max(self.stretch_kwh or 0.0, attempt.energy_kwh)
         self.status = Status.WAITING
         self.estimated_cost = None
         return attempt
@@ -406,6 +577,14 @@ class Recalibration:
             "planned": None if self.planned is None else self.planned.isoformat(),
             "source": self.source,
             "estimated_cost": self.estimated_cost,
+            "fill_cost": self.fill_cost,
+            "fill_begins": None
+            if self.fill_begins is None
+            else self.fill_begins.isoformat(),
+            "possible_since": None
+            if self.possible_since is None
+            else self.possible_since.isoformat(),
+            "stretch_kwh": self.stretch_kwh,
             "evaluated": None if self.evaluated is None else self.evaluated.isoformat(),
             "running": None if self.running is None else self.running.as_dict(),
             "last": None if self.last is None else self.last.as_dict(),
@@ -438,6 +617,11 @@ class Recalibration:
             state.source = data.get("source")
             cost = data.get("estimated_cost")
             state.estimated_cost = None if cost is None else float(cost)
+            state.fill_cost = float(data.get("fill_cost") or 0.0)
+            state.fill_begins = moment("fill_begins")
+            state.possible_since = moment("possible_since")
+            stretch = data.get("stretch_kwh")
+            state.stretch_kwh = None if stretch is None else float(stretch)
             state.evaluated = moment("evaluated")
             if running := data.get("running"):
                 state.running = Attempt.from_dict(running)

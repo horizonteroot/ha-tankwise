@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
+import pytest
 from tankwise_model.optimizer import PlanInput, optimise
 from tankwise_model.recalibration import (
     MAX_FAILURES,
@@ -19,8 +20,10 @@ from tankwise_model.recalibration import (
     Recalibration,
     Result,
     Status,
+    first_difference,
     full_charge_slot,
     need,
+    stretch_energy,
 )
 
 TZ = ZoneInfo("Europe/Berlin")
@@ -289,3 +292,224 @@ def test_the_plan_fills_the_tank_with_the_sun_when_there_is_some() -> None:
 
 def test_no_target_no_change() -> None:
     assert optimise(_input()) == optimise(_input(full_target=None))
+
+
+# ---------------------------------------------------------------------------
+# 0.33.1: the time holds, the wait ends, the limit is the sum
+# ---------------------------------------------------------------------------
+
+
+def _own(state: Recalibration, now: datetime, when: datetime, begins: datetime) -> None:
+    """A time of its own: 0.20 € of fill and 0.10 € of final stretch."""
+    _step(state, now)
+    state.plan(now, when, 0.30, SOURCE_GRID, fill_cost=0.20, fill_begins=begins)
+
+
+def test_a_time_holds_from_the_fill_to_an_hour_after_it() -> None:
+    state = Recalibration()
+    when, begins = NOW + 6 * HOUR, NOW + 5 * HOUR
+    _own(state, NOW, when, begins)
+    # Far from it: worked out again each hour, and at once with new prices.
+    assert not state.should_evaluate(NOW + timedelta(minutes=30))
+    assert state.should_evaluate(NOW + timedelta(minutes=30), force=True)
+    assert state.should_evaluate(NOW + HOUR)
+    # In the hour before the fill: with every plan (its cost is the one of
+    # the last plan before it starts).
+    state.evaluated = begins - timedelta(minutes=15)
+    assert state.should_evaluate(begins - timedelta(minutes=1))
+    # From the fill on it is not worked out again, whatever the prices.
+    for moment in (begins, when - timedelta(minutes=1), when, when + HOUR):
+        _step(state, moment)
+        assert state.held(moment)
+        assert not state.should_evaluate(moment, force=True)
+        assert state.own_target
+        assert state.planned == when
+    assert state.due(when)
+
+
+def test_any_source_holds_from_its_time() -> None:
+    """The planner runs before the controller: it must find the time there."""
+    state = Recalibration()
+    _step(state)
+    state.plan(NOW, NOW + HOUR, 0.1, SOURCE_ANTI_LEGIONELLA)
+    assert state.should_evaluate(NOW + timedelta(minutes=59), force=True)
+    assert not state.should_evaluate(NOW + HOUR, force=True)
+    assert not state.should_evaluate(NOW + 2 * HOUR, force=True)
+    assert state.due(NOW + 2 * HOUR)
+
+
+def test_a_block_during_the_fill_does_not_drop_the_time() -> None:
+    state = Recalibration()
+    when, begins = NOW + 2 * HOUR, NOW + HOUR
+    _own(state, NOW, when, begins)
+    # Before the fill a block drops it: nothing was paid.
+    _step(state, NOW + timedelta(minutes=30), blocked=True)
+    assert state.status is Status.WAITING
+    _own(state, NOW + timedelta(minutes=40), when, begins)
+    # During the fill (the guardian heats a while, the probe hiccups) it
+    # cannot start, but the time stands and the plan keeps its target.
+    _step(state, begins + timedelta(minutes=10), blocked=True)
+    assert (state.status, state.planned) == (Status.PLANNED, when)
+    assert state.own_target
+    assert not state.due(when)
+    _step(state, when)
+    assert state.due(when)
+
+
+def test_another_reason_keeps_what_is_planned() -> None:
+    """No cut-off for days, and then the gap is half a day old: one heating."""
+    state = Recalibration()
+    when = NOW + 2 * HOUR
+    _step(state, why=Need(REASON_NO_CUTOFF, "no_cutoff@never"))
+    state.plan(NOW, when, 0.3, SOURCE_GRID, fill_cost=0.2, fill_begins=NOW + HOUR)
+    since = state.possible_since
+    _step(state, NOW + HOUR + timedelta(minutes=30))
+    assert (state.reason, state.planned) == (REASON_DATA_GAP, when)
+    assert state.fill_cost == 0.2
+    assert state.possible_since == since
+
+
+def test_a_fill_that_ends_in_no_attempt_is_the_attempt_of_the_day() -> None:
+    state = Recalibration()
+    when, begins = NOW + 2 * HOUR, NOW + HOUR
+    _own(state, NOW, when, begins)
+    # The tank was filled, and an hour after the time nothing has started.
+    _step(state, when + HOUR)
+    assert state.status is Status.PLANNED
+    after = when + HOUR + timedelta(minutes=1)
+    _step(state, after)
+    assert state.status is Status.WAITING
+    missed = state.missed
+    assert missed is state.last
+    assert missed.result is Result.MISSED
+    assert (missed.fill_cost, missed.cost, missed.total_cost) == (0.20, 0.0, 0.20)
+    assert state.last_attempt_day == after.date()
+    assert state.failures == 1
+    assert not state.should_evaluate(after + 3 * HOUR)
+    # The next day it may be tried again.
+    _step(state, NOW + timedelta(days=1))
+    assert state.should_evaluate(NOW + timedelta(days=1))
+
+
+def test_a_time_never_reached_without_a_fill_is_no_attempt() -> None:
+    state = Recalibration()
+    _step(state)
+    state.plan(NOW, NOW + HOUR, 0.1, SOURCE_ANTI_LEGIONELLA)
+    _step(state, NOW + 2 * HOUR + timedelta(minutes=1))
+    assert state.status is Status.WAITING
+    assert state.last is None
+    assert state.last_attempt_day is None
+    assert state.should_evaluate(NOW + 2 * HOUR + timedelta(minutes=1))
+
+
+def test_the_wait_for_a_full_charge_is_a_day_from_needed_and_possible() -> None:
+    state = Recalibration()
+    _step(state, blocked=True)
+    assert state.possible_since is None
+    assert not state.wait_over(NOW + timedelta(days=3))
+    first = NOW + 2 * HOUR
+    _step(state, first)
+    assert state.possible_since == first
+    # Blocks and attempts in between do not start it again.
+    _step(state, first + HOUR, blocked=True)
+    _step(state, first + 2 * HOUR)
+    assert state.possible_since == first
+    assert not state.wait_over(first + timedelta(hours=23, minutes=59))
+    assert state.wait_over(first + timedelta(hours=24))
+    # It survives a restart, and ends with the need.
+    restored = Recalibration.from_dict(state.as_dict())
+    assert restored.possible_since == first
+    _step(state, first + 3 * HOUR, why=None)
+    assert state.possible_since is None
+
+
+def test_the_limit_is_for_the_fill_plus_the_final_stretch() -> None:
+    state = Recalibration()
+    when, begins = NOW + 2 * HOUR, NOW + HOUR
+    _own(state, NOW, when, begins)
+    _step(state, when)
+    attempt = state.start(when, when.date())
+    assert attempt.fill_cost == 0.20
+    state.account(1.0, 0.25)  # 0.25 € of final stretch
+    assert attempt.total_cost == pytest.approx(0.45)
+    assert not state.over_budget  # the limit is 0.50
+    state.account(0.2, 0.25)
+    assert state.running.cost < 0.5 <= state.running.total_cost
+    assert state.over_budget
+    # A restart in the middle keeps both parts.
+    restored = Recalibration.from_dict(state.as_dict())
+    assert restored.running.fill_cost == 0.20
+    assert restored.running.total_cost == pytest.approx(0.50)
+    restored.max_cost = 0.5
+    assert restored.over_budget
+    done = state.finish(when + HOUR, Result.BUDGET)
+    assert done.as_dict()["total_cost"] == pytest.approx(0.50)
+
+
+def test_without_a_fill_only_the_stretch_counts() -> None:
+    """With a full charge of the plan, or started before the fill began."""
+    state = Recalibration()
+    _own(state, NOW, NOW + 2 * HOUR, NOW + HOUR)
+    attempt = state.start(NOW + timedelta(minutes=30), NOW.date())
+    assert attempt.fill_cost == 0
+
+
+def test_the_limit_set_to_zero_stops_the_attempt() -> None:
+    state = Recalibration()
+    _own(state, NOW, NOW, NOW)
+    _step(state, NOW)
+    state.start(NOW, NOW.date())
+    assert not state.over_budget
+    _step(state, NOW + timedelta(minutes=1), max_cost=0.0)
+    assert state.status is Status.RUNNING
+    assert state.over_budget
+    state.finish(NOW + timedelta(minutes=1), Result.INTERRUPTED)
+    assert state.failures == 0
+    _step(state, NOW + timedelta(minutes=2), max_cost=0.0)
+    assert state.status is Status.OFF
+
+
+def test_the_final_stretch_is_learned_from_the_attempts() -> None:
+    assert stretch_energy(100, 1.0) == pytest.approx(0.581, abs=0.001)
+    state = Recalibration()
+    assert state.stretch_kwh is None
+    # One that did not reach the cut-off: it takes at least that much.
+    _attempt(state, NOW, Result.TIMEOUT)
+    assert state.stretch_kwh == 0
+    _step(state, NOW + timedelta(days=1))
+    state.plan(NOW + timedelta(days=1), NOW + timedelta(days=1), 0.1, SOURCE_GRID)
+    state.start(NOW + timedelta(days=1), (NOW + timedelta(days=1)).date())
+    state.account(0.9, 0.2)
+    state.finish(NOW + timedelta(days=1, hours=1), Result.BUDGET)
+    assert state.stretch_kwh == 0.9
+    # One that did: what it took.
+    day = NOW + timedelta(days=2)
+    _step(state, day)
+    state.plan(day, day, 0.1, SOURCE_GRID)
+    state.start(day, day.date())
+    state.account(0.3, 0.2)
+    state.finish(day + HOUR, Result.CUTOFF)
+    assert state.stretch_kwh == 0.3
+    assert Recalibration.from_dict(state.as_dict()).stretch_kwh == 0.3
+
+
+def test_a_store_of_0_33_0_is_read() -> None:
+    """Without the new fields: no fill, no wait started, nothing learned."""
+    state = Recalibration()
+    _own(state, NOW, NOW + HOUR, NOW)
+    data = state.as_dict()
+    for key in ("fill_cost", "fill_begins", "possible_since", "stretch_kwh"):
+        del data[key]
+    restored = Recalibration.from_dict(data)
+    assert (restored.fill_cost, restored.fill_begins) == (0.0, None)
+    assert restored.possible_since is None
+    assert restored.stretch_kwh is None
+    assert restored.planned == NOW + HOUR
+
+
+def test_first_difference_of_two_plans() -> None:
+    base = optimise(_input(buy=[0.20] * SLOTS))
+    target = optimise(_input(buy=[0.20] * SLOTS, full_target=40))
+    first = first_difference(target, base)
+    assert first is not None and 30 < first < 40
+    assert first_difference(base, base) is None

@@ -158,7 +158,8 @@ async def test_planned_after_half_a_day_and_run_to_the_cut_off(
     assert state.source == SOURCE_GRID
     assert state.planned == NOW + SLOT * 44
     assert used.full_target == 44
-    assert 0 <= state.estimated_cost == plan.cost - base.cost <= 0.5
+    assert 0 <= state.fill_cost == plan.cost - base.cost <= 0.5
+    assert state.fill_cost < state.estimated_cost <= 0.5
 
     # Before the time nothing starts; at the time the heating goes on.
     assert controller._calibration(NOW, tank, False, 64.0, False) is False
@@ -235,7 +236,9 @@ async def test_goes_with_a_full_charge_already_planned(
     state = controller.recalibration
     assert state.status is Status.PLANNED
     assert state.source == SOURCE_FULL_CHARGE
-    assert state.estimated_cost == 0
+    # Nothing to fill: only the stretch to the cut-off is extra.
+    assert state.fill_cost == 0
+    assert 0 < state.estimated_cost < 0.2
     assert plan is base
     assert used is data
     assert not state.own_target

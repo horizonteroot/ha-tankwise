@@ -180,6 +180,9 @@ MESSAGES: dict[str, dict[str, str]] = {
         "recalibration_result_timeout": "no cut-off in two hours",
         "recalibration_result_budget": "the cost limit was reached",
         "recalibration_result_interrupted": "interrupted before the cut-off",
+        "recalibration_result_missed": (
+            "the tank was filled for it but the heating to the cut-off did not start"
+        ),
         "recalibration_given_up": (
             "Recalibration: {count} attempts in a row without a thermostat "
             "cut-off; no more until a cut-off is seen or the reason changes"
@@ -524,6 +527,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "recalibration_result_timeout": "sin corte en dos horas",
         "recalibration_result_budget": "se ha alcanzado el tope de coste",
         "recalibration_result_interrupted": "interrumpida antes del corte",
+        "recalibration_result_missed": (
+            "el termo se llenó para ella, pero el calentamiento hasta el corte "
+            "no llegó a empezar"
+        ),
         "recalibration_given_up": (
             "Recalibración: {count} intentos seguidos sin corte del termostato; "
             "no se intenta más hasta que haya un corte o cambie el motivo"

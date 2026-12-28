@@ -115,6 +115,7 @@ from .model.planning import Mode, is_away
 from .model.recalibration import (
     PROBE_STABLE,
     START_MARGIN,
+    Attempt as RecalibrationAttempt,
     Recalibration,
     Result as RecalibrationResult,
     Status as RecalibrationStatus,
@@ -832,6 +833,9 @@ class TankWiseController:
                     now,
                     RecalibrationResult.CUTOFF
                     if done
+                    # The limit set to zero meanwhile: switched off, not failed.
+                    else RecalibrationResult.INTERRUPTED
+                    if over and recalibration.max_cost <= 0
                     else RecalibrationResult.BUDGET
                     if over
                     else RecalibrationResult.TIMEOUT
@@ -934,6 +938,11 @@ class TankWiseController:
             stable=reliable is not None and reliable >= PROBE_STABLE,
             last_cutoff=tank.last_cutoff,
         )
+        if (missed := recalibration.missed) is not None:
+            # The tank was filled for it and the heating never started.
+            recalibration.missed = None
+            self._log_recalibration_end(missed)
+            self._recalibration_changed = True
         if gave_up:
             log(
                 self.hass,
@@ -960,15 +969,20 @@ class TankWiseController:
         attempt = self.recalibration.finish(now, result)
         if attempt is None:
             return
+        self._log_recalibration_end(attempt)
+        self._recalibration_changed = True
+
+    def _log_recalibration_end(self, attempt: RecalibrationAttempt) -> None:
+        """Write how an attempt ended, with its whole extra cost."""
+        assert attempt.result is not None
         log(
             self.hass,
             self.coordinator.config_entry.title,
             "recalibration_ended",
-            result=message(self.hass, f"recalibration_result_{result.value}"),
+            result=message(self.hass, f"recalibration_result_{attempt.result.value}"),
             kwh=f"{attempt.energy_kwh:.2f}",
-            cost=f"{attempt.cost:.2f}",
+            cost=f"{attempt.total_cost:.2f}",
         )
-        self._recalibration_changed = True
 
     def _fresh_temperature(self, now: datetime, readings: TankReadings) -> float | None:
         """Return the probe temperature, or None if missing or not updated."""

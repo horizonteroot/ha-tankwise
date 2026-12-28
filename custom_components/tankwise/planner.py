@@ -77,11 +77,15 @@ from .model.optimizer import Plan, PlanInput, PlanSlot, optimise
 from .model.planning import HORIZON_SLOTS, Mode, build_plan_input, is_away
 from .model.prices import DayPrices, SlotPrices, parse_hourly_prices, slot_prices
 from .model.recalibration import (
+    FILL_MARGIN,
+    FULL_CHARGE_SOON,
     SOURCE_ANTI_LEGIONELLA,
     SOURCE_FULL_CHARGE,
     SOURCE_GRID,
     SOURCE_SUN,
+    first_difference,
     full_charge_slot,
+    stretch_energy,
 )
 from .model.reference import Reference
 from .model.solar import (
@@ -594,20 +598,22 @@ class Planner:
                 initial_run_slots=math.ceil((dt_util.utcnow() - manual_since) / SLOT),
             )
         recalibration = coordinator.controller.recalibration
-        evaluate = recalibration.should_evaluate(
-            dt_util.utcnow(), force=reason == "prices"
-        )
+        forced = reason == "prices"
+        evaluate = recalibration.should_evaluate(dt_util.utcnow(), force=forced)
         if (
             not evaluate
             and recalibration.own_target
             and recalibration.planned is not None
             and 0 < (index := int((recalibration.planned - start) / SLOT)) < data.slots
         ):
-            # The time already chosen: kept until it is worked out again.
+            # The time already chosen: kept until it is worked out again,
+            # and not moved once the tank is being filled for it.
             data = replace(data, full_target=index)
         plan = await self.hass.async_add_executor_job(optimise, data)
         if evaluate:
-            plan, data = await self._async_plan_recalibration(start, tank, data, plan)
+            plan, data = await self._async_plan_recalibration(
+                start, tank, data, plan, forced=forced
+            )
         self.solar_priority = False
         if plan.at_risk and self.reserved_surplus:
             # SolarSplit gives the water heater priority while the plan is at
@@ -786,39 +792,139 @@ class Planner:
         return round(power), PRIORITY_HIGH if self.solar_needed else PRIORITY_LOW
 
     async def _async_plan_recalibration(
-        self, start: datetime, tank: TankState, data: PlanInput, plan: Plan
+        self,
+        start: datetime,
+        tank: TankState,
+        data: PlanInput,
+        plan: Plan,
+        *,
+        forced: bool = False,
     ) -> tuple[Plan, PlanInput]:
         """Choose when to heat to the thermostat cut-off, if it is worth it.
 
         ``plan`` is the plan without it. With an anti-legionella cycle or a
         full charge already in the plan, the recalibration goes with them
-        and the plan does not change. Otherwise the tank must be full at the
-        end of an hour with expected surplus, or of the cheapest grid hour
-        outside the appointment blocks when no sunny hour is in the horizon;
-        the plan is made once more with that target, and it is kept only if
-        it costs no more than the limit over the plan without it (the
-        surplus valued at what it is worth exported).
+        and the plan does not change (a full charge is waited for a day at
+        most, then only one about to end counts). Otherwise the tank must be
+        full at the end of an hour with expected surplus, or of the cheapest
+        grid hour outside the appointment blocks when no sunny hour is in
+        the horizon; the plan is made once more with that target, and it is
+        kept only if its whole extra cost (the fill over the plan without
+        it, the surplus valued at what it is worth exported, plus the final
+        stretch to the cut-off) is no more than the limit.
+
+        A time of its own already chosen is kept while it is allowed and
+        within the limit; ``forced`` (new prices) also looks for a better
+        one.
         """
         recalibration = self.coordinator.controller.recalibration
         now = dt_util.utcnow()
-        when: datetime | None = None
-        source = SOURCE_GRID
-        if data.legionella is not None:
-            when = start + SLOT * data.legionella[0]
-            source = SOURCE_ANTI_LEGIONELLA
-        elif (index := full_charge_slot(plan, data.max_temperature)) is not None:
-            when, source = plan.slots[index].start, SOURCE_FULL_CHARGE
-        if when is not None:
-            if recalibration.plan(now, when, 0.0, source):
-                self._log_recalibration(when, source, 0.0)
-            return plan, data
         blocked = {
             slot
             for block in data.blocks
             for slot in range(max(0, block.first), min(data.slots, block.last))
         }
+        per_hour = 60 // data.slot_minutes
+        stretch_kwh = recalibration.stretch_kwh
+        if stretch_kwh is None:
+            stretch_kwh = stretch_energy(data.volume_l, data.capacity_factor)
+
+        unreachable: set[int] = set()
+        # Slots the element needs to fill the tank from where it is now: no
+        # time before them can be met.
+        needed = heating_slots(
+            volume_l=data.volume_l,
+            rise=data.max_temperature - FILL_MARGIN - data.initial_temperature,
+            heater_power_w=tank.heater_power_w,
+            capacity_factor=data.capacity_factor,
+            slot_minutes=data.slot_minutes,
+        )
+
+        def stretch(index: int) -> float:
+            """The final stretch after slot ``index``, at a prudent price."""
+            window = data.buy[index : index + per_hour] or data.buy[-1:]
+            return stretch_kwh * max(0.0, max(window))
+
+        async def own(index: int) -> tuple[Plan, PlanInput, float, float, int | None]:
+            """The plan with the tank full at ``index`` and what it costs."""
+            with_target = replace(data, full_target=index)
+            candidate = await self.hass.async_add_executor_job(optimise, with_target)
+            fill = max(0.0, candidate.cost - plan.cost)
+            total = fill + stretch(index)
+            if candidate.slots[index].temperature < data.max_temperature - FILL_MARGIN:
+                # The tank would not be full by then: the fill would be
+                # paid and the heating to the cut-off would not start.
+                unreachable.add(index)
+                total = math.inf
+            elif candidate.at_risk and not plan.at_risk:
+                total = math.inf
+            return (
+                candidate,
+                with_target,
+                fill,
+                total,
+                first_difference(candidate, plan),
+            )
+
+        def accept(
+            index: int,
+            chosen: tuple[Plan, PlanInput, float, float, int | None],
+            source: str,
+        ) -> tuple[Plan, PlanInput]:
+            candidate, with_target, fill, total, first = chosen
+            moment = start + SLOT * index
+            if recalibration.plan(
+                now,
+                moment,
+                total,
+                source,
+                fill_cost=fill,
+                fill_begins=None if first is None else start + SLOT * first,
+            ):
+                self._log_recalibration(moment, source, total)
+            return candidate, with_target
+
+        # The time of its own already chosen, while it is still allowed.
+        kept: tuple[Plan, PlanInput, float, float, int | None] | None = None
+        kept_index = 0
+        kept_source = recalibration.source or SOURCE_GRID
+        if recalibration.own_target and recalibration.planned is not None:
+            kept_index = int((recalibration.planned - start) / SLOT)
+            if 0 < kept_index < data.slots and not any(
+                slot in blocked for slot in range(kept_index - per_hour, kept_index)
+            ):
+                kept = await own(kept_index)
+                if kept[3] > recalibration.max_cost:
+                    kept = None
+            if kept is not None and not forced:
+                return accept(kept_index, kept, kept_source)
+
+        when: datetime | None = None
+        source = SOURCE_GRID
+        index: int | None = None
+        if data.legionella is not None:
+            index = data.legionella[0]
+            when = start + SLOT * index
+            source = SOURCE_ANTI_LEGIONELLA
+        elif (index := full_charge_slot(plan, data.max_temperature)) is not None and (
+            not recalibration.wait_over(now)
+            or plan.slots[index].start <= now + FULL_CHARGE_SOON
+        ):
+            when, source = plan.slots[index].start, SOURCE_FULL_CHARGE
+        if when is not None and index is not None:
+            # Nothing to fill: only the final stretch is extra.
+            total = stretch(index)
+            if kept is not None and kept[3] <= total + 1e-6:
+                return accept(kept_index, kept, kept_source)
+            if total > recalibration.max_cost:
+                recalibration.too_expensive(now, total)
+            elif recalibration.plan(now, when, total, source):
+                self._log_recalibration(when, source, total)
+            return plan, data
+        # Not in an appointment block, nor sooner than the tank can be filled.
+        early = max(0, needed - per_hour)
         solar = [
-            0.0 if slot in blocked else value
+            0.0 if slot in blocked or slot < early else value
             for slot, value in enumerate(data.solar_kwh or [0.0] * data.slots)
         ]
         heater_slot_kwh = tank.heater_power_w / 1000 * data.slot_minutes / 60
@@ -827,7 +933,7 @@ class Planner:
             start + SLOT * (data.slots - 2),
             slot_minutes=data.slot_minutes,
             buy=[
-                math.inf if slot in blocked else price
+                math.inf if slot in blocked or slot < early else price
                 for slot, price in enumerate(data.buy)
             ],
             surplus_value=data.surplus_value,
@@ -836,23 +942,30 @@ class Planner:
         )
         index = int((moment - start) / SLOT) if moment is not None else 0
         if moment is None or not 0 < index < data.slots:
+            if kept is not None:
+                return accept(kept_index, kept, kept_source)
             recalibration.no_time(now)
             return plan, data
-        per_hour = 60 // data.slot_minutes
+        if kept is not None and index == kept_index:
+            return accept(kept_index, kept, kept_source)
         sunny = all(
             solar[slot] >= SUNNY_SHARE * heater_slot_kwh
             for slot in range(index - per_hour, index)
         )
         source = SOURCE_SUN if sunny else SOURCE_GRID
-        with_target = replace(data, full_target=index)
-        candidate = await self.hass.async_add_executor_job(optimise, with_target)
-        extra = max(0.0, candidate.cost - plan.cost)
-        if extra > recalibration.max_cost or (candidate.at_risk and not plan.at_risk):
-            recalibration.too_expensive(now, extra)
+        chosen = await own(index)
+        if kept is not None and kept[3] <= chosen[3] + 1e-6:
+            # New prices, and the time of before is still the better one.
+            return accept(kept_index, kept, kept_source)
+        if index in unreachable:
+            recalibration.no_time(now)
             return plan, data
-        if recalibration.plan(now, moment, extra, source):
-            self._log_recalibration(moment, source, extra)
-        return candidate, with_target
+        if chosen[3] > recalibration.max_cost:
+            recalibration.too_expensive(
+                now, chosen[2] + stretch(index) if math.isinf(chosen[3]) else chosen[3]
+            )
+            return plan, data
+        return accept(index, chosen, source)
 
     def _log_recalibration(self, when: datetime, source: str, cost: float) -> None:
         self.log(
