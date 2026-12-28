@@ -25,6 +25,7 @@ from homeassistant.util import dt as dt_util
 from .const import (
     CONF_ANTI_LEGIONELLA_AWAY,
     CONF_ANTI_LEGIONELLA_RETURN,
+    CONF_APPOINTMENT_MARGIN_AT_GOOD_PRICE,
     CONF_BILLING_DAY,
     CONF_ENERGY_TERM_FACTOR,
     CONF_GRID_EXPORT_SENSOR,
@@ -508,6 +509,11 @@ class Planner:
             # With guests, the blocks that start before they leave ask for
             # more litres.
             guests=coordinator.guests_raise,
+            guardian_liters=coordinator.guardian_liters,
+            optional_margin=bool(
+                coordinator.parameters[CONF_APPOINTMENT_MARGIN_AT_GOOD_PRICE]
+            ),
+            drawn=coordinator.drawn_between,
             workdays=workdays,
             occupied=readings.occupancy,
             reserve_liters=coordinator.settings[SETTING_RESERVE_LITERS],

@@ -152,6 +152,12 @@ def _controller(coordinator: Any) -> dict[str, Any]:
     }
 
 
+def _suggested(data: Any, appointment_id: str) -> Any:
+    """The suggested litres of the next block of an appointment, if known."""
+    suggested = data.appointment_suggestions.get(appointment_id)
+    return suggested.next if suggested is not None else None
+
+
 def _outlet_calibration(coordinator: Any) -> dict[str, Any]:
     """Report of the outlet probe; its samples against a probe in the sheath.
 
@@ -375,11 +381,13 @@ async def async_get_config_entry_diagnostics(
         "appointments": [
             {
                 **appointment.as_dict(),
-                "suggested_liters_p50": usage.suggested_p50 if usage else None,
-                "suggested_liters_p90": usage.suggested if usage else None,
+                "suggested_liters_p50": usage.p50 if usage else None,
+                "suggested_liters_p90": usage.p90 if usage else None,
                 "measured_days": usage.days if usage else 0,
+                "breakdown": details.as_dict() if details else None,
             }
             for appointment in coordinator.appointments
-            for usage in [data.appointment_usage.get(appointment.id)]
+            for usage in [_suggested(data, appointment.id)]
+            for details in [data.appointment_breakdowns.get(appointment.id)]
         ],
     }

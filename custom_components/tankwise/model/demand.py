@@ -184,6 +184,41 @@ class ForecastSlot:
     p90: float
 
 
+@dataclass(frozen=True, slots=True)
+class WindowStats:
+    """The demand of a window across the past days of its type (kWh).
+
+    ``p50`` and ``p90`` are the quantiles the plan uses for that window.
+    ``p90_day`` is the past day whose total is the P90, ``days`` how many
+    days were used and ``metered_days`` how many of them a hot water meter
+    measured; ``hot_p50`` and ``hot_p90`` are the litres that left the tank
+    on those. ``extra`` is the part added on top of the past days (guests).
+    """
+
+    p50: float
+    p90: float
+    days: int = 0
+    metered_days: int = 0
+    p90_day: date | None = None
+    extra: float = 0.0
+    hot_p50: float | None = None
+    hot_p90: float | None = None
+    totals: tuple[float, ...] = ()
+    weights: tuple[float, ...] = ()
+
+    def share_above(self, value: float) -> float:
+        """Return the weighted share of the past days that drew more than ``value``."""
+        total = sum(self.weights)
+        if total <= 0:
+            return 0.0
+        above = sum(
+            weight
+            for amount, weight in zip(self.totals, self.weights, strict=True)
+            if amount > value + 1e-9
+        )
+        return above / total
+
+
 @dataclass(slots=True)
 class _DayCurves:
     """Adjusted observations of the days of one type, with their weights."""
@@ -199,6 +234,47 @@ class _DayCurves:
     # none), and the weighted mean shape of the day.
     extra: list[float] = field(default_factory=list)
     shape: list[float] = field(default_factory=list)
+    # The day of each row and, on the days a hot water meter measured, the
+    # litres that left the tank in each slot (adjusted like the rows).
+    dates: list[date] = field(default_factory=list)
+    liters: list[list[float] | None] = field(default_factory=list)
+
+    def stats(self, first: int, last: int) -> WindowStats:
+        """Describe the demand between two slots across the past days.
+
+        The same totals and weights as :meth:`window`, so its P50 and P90
+        are the ones the plan uses, with the day that sets the P90, the
+        number of days and the litres measured by the meter.
+        """
+        first = max(0, first)
+        if last <= first:
+            return WindowStats(0.0, 0.0)
+        extra = sum(self.extra[first:last])
+        if not self.rows:
+            return WindowStats(extra, extra, extra=extra)
+        totals = [sum(row[first:last]) for row in self.rows]
+        index = _quantile_index(totals, self.weights, Q90)
+        metered = [
+            (sum(liters[first:last]), weight)
+            for liters, weight in zip(self.liters, self.weights, strict=False)
+            if liters is not None
+        ]
+        hot = [value for value, _ in metered]
+        hot_weights = [weight for _, weight in metered]
+        return WindowStats(
+            p50=weighted_quantile(totals, self.weights, Q50) + extra,
+            p90=weighted_quantile(totals, self.weights, Q90) + extra,
+            days=len(totals),
+            metered_days=len(metered),
+            p90_day=self.dates[index]
+            if index is not None and index < len(self.dates)
+            else None,
+            extra=extra,
+            hot_p50=weighted_quantile(hot, hot_weights, Q50) if hot else None,
+            hot_p90=weighted_quantile(hot, hot_weights, Q90) if hot else None,
+            totals=tuple(total + extra for total in totals),
+            weights=tuple(self.weights),
+        )
 
     def window(self, first: int, last: int, quantile: float) -> float:
         """Quantile of the demand between slots ``first`` and ``last`` (excl.).
@@ -258,6 +334,66 @@ class DemandForecast:
                 total += curves.window(_slot_index(moment), last, quantile)
             moment = stop
         return total
+
+    def stats(self, start: datetime, end: datetime) -> WindowStats:
+        """Describe the demand between two instants, as :meth:`window` adds it.
+
+        The window is not cut at the start of the horizon (a block already
+        in progress is described whole), only to the days the forecast
+        knows. Across days the quantiles are added, and the days described
+        are those of the part with the largest P90.
+        """
+        if not self.occupied or end <= start:
+            return WindowStats(0.0, 0.0)
+        moment = start.astimezone(self.tz)
+        end = end.astimezone(self.tz)
+        parts: list[WindowStats] = []
+        while moment < end:
+            day = moment.date()
+            midnight = datetime.combine(day + timedelta(days=1), time.min, self.tz)
+            stop = min(end, midnight)
+            curves = self.days.get(day)
+            if curves is not None:
+                last = SLOTS_PER_DAY if stop >= midnight else _slot_index_ceil(stop)
+                parts.append(curves.stats(_slot_index(moment), last))
+            moment = stop
+        if not parts:
+            return WindowStats(0.0, 0.0)
+        if len(parts) == 1:
+            return parts[0]
+        main = max(parts, key=lambda part: part.p90)
+        others = sum(part.p90 for part in parts if part is not main)
+        return WindowStats(
+            p50=sum(part.p50 for part in parts),
+            p90=sum(part.p90 for part in parts),
+            days=main.days,
+            metered_days=main.metered_days,
+            p90_day=main.p90_day,
+            extra=sum(part.extra for part in parts),
+            hot_p50=main.hot_p50,
+            hot_p90=main.hot_p90,
+            totals=tuple(total + others for total in main.totals),
+            weights=main.weights,
+        )
+
+
+def _quantile_index(
+    values: Sequence[float], weights: Sequence[float], quantile: float
+) -> int | None:
+    """Return the position of the value :func:`weighted_quantile` returns."""
+    order = sorted(
+        range(len(values)), key=lambda index: (values[index], weights[index])
+    )
+    total = sum(weights)
+    if not order or total <= 0:
+        return None
+    target = quantile * total
+    accumulated = 0.0
+    for index in order:
+        accumulated += weights[index]
+        if accumulated >= target - 1e-9:
+            return index
+    return order[-1]
 
 
 def weighted_quantile(
@@ -647,6 +783,16 @@ class DemandModel:
         ]
         weights = [self.weight(obs, now, params) for obs in candidates]
         curves = _DayCurves(rows, weights)
+        curves.dates = [obs.day for obs in candidates]
+        curves.liters = [
+            None
+            if obs.liters is None
+            else [
+                value * factor
+                for value, factor in zip(obs.liters, factors, strict=True)
+            ]
+            for obs in candidates
+        ]
         weight_total = sum(weights)
         if not rows or weight_total <= 0:
             return curves
@@ -743,6 +889,40 @@ class DemandModel:
             result.slots.append(ForecastSlot(moment, max(0.0, p50), max(0.0, p90)))
             moment = (moment.astimezone(UTC) + SLOT).astimezone(self._tz)
         return result
+
+    def window_stats(
+        self,
+        start: datetime,
+        end: datetime,
+        now: datetime,
+        params: DemandParams,
+        *,
+        workdays: Mapping[date, bool] | None = None,
+        extra_day_kwh: float = 0.0,
+        extra_until: datetime | None = None,
+    ) -> WindowStats:
+        """Describe the demand between two instants, on any day.
+
+        The same curves as :meth:`forecast` builds for those days, so a
+        window inside the horizon of the plan gives the figures of the plan.
+        """
+        workdays = workdays or {}
+        local = now.astimezone(self._tz)
+        first = start.astimezone(self._tz)
+        last = end.astimezone(self._tz)
+        result = DemandForecast(start=first, slots=[], occupied=True, tz=self._tz)
+        day = first.date()
+        while day <= last.date():
+            result.days[day] = self._curves(
+                day,
+                local,
+                params,
+                workdays.get(day),
+                extra_kwh=extra_day_kwh,
+                extra_until=extra_until,
+            )
+            day += timedelta(days=1)
+        return result.stats(first, last)
 
     def day_liters(
         self,

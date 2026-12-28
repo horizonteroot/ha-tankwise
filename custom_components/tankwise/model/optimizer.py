@@ -33,6 +33,13 @@ night heating costs when the injection price is high.
     tank followed in two layers (0.25.1) the litres are those of the layers,
     as the sensor of the water available counts them, and the floor is the
     energy the layers leave of no use.
+    With the margin of the appointments bought only at a good price (an
+    option, off by default) a block has a firm part, required as above, and
+    a margin up to its whole requirement that is a preference: each kWh of
+    it missing at the start of the block costs the share of past days that
+    needed it times the mean purchase price of the block, so it is bought
+    where it is worth it and never flags the plan at risk. Inside the block
+    only the firm part is drawn from the plan.
     Heating inside a block is the rescue recharge, if enabled: in quarters
     of a slot, so it buys the energy missing plus the margin, not a full
     tank; heating earlier (cheaper, or with surplus) is chosen whenever it
@@ -52,6 +59,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 import itertools
 import math
+from typing import Any
 
 from .profile import (
     TOP_MIXING_TAU,
@@ -96,11 +104,24 @@ class Block:
     last: int  # slot after the block
     minimum_kwh: float  # appointment minimum, as draw energy
     demand_kwh: float  # demand quantile of the whole block, as draw energy
+    # The margin only at a good price: the firm part of the requirement
+    # (None: all of it is firm) and the share of past days that drew more.
+    firm_kwh: float | None = None
+    optional_weight: float = 0.0
+    # Where the litres come from (for the entities; the plan ignores it).
+    details: Any = field(default=None, compare=False)
 
     @property
     def required_kwh(self) -> float:
-        """Draw energy the block must be able to deliver without reheating."""
+        """Draw energy the block asks for, to deliver without reheating."""
         return max(self.minimum_kwh, self.demand_kwh)
+
+    @property
+    def hard_kwh(self) -> float:
+        """Draw energy the block must have: the firm part, or all of it."""
+        if self.firm_kwh is None:
+            return self.required_kwh
+        return min(self.firm_kwh, self.required_kwh)
 
 
 @dataclass(frozen=True, slots=True)
@@ -213,6 +234,15 @@ class BlockResult:
     capacity_short_liters: float = 0.0
     required_liters: float = 0.0  # shower litres the block needs
     full_liters: float = 0.0  # shower litres a full tank gives at its start
+    # The margin only at a good price (0 and None: the block has no margin
+    # apart): the firm litres, the temperature that gives them, the litres of
+    # margin the plan leaves out and why ("price": not worth their price;
+    # "capacity": the tank is full).
+    firm_liters: float = 0.0
+    firm_temperature: float | None = None
+    optional_left_liters: float = 0.0
+    optional_reason: str | None = None
+    details: Any = field(default=None, compare=False)
 
     @property
     def at_risk(self) -> bool:
@@ -414,9 +444,9 @@ class _Model:
             shape = self.demand[first:last]
             total = sum(shape)
             if total > 0:
-                scaled = [value * block.required_kwh / total for value in shape]
+                scaled = [value * block.hard_kwh / total for value in shape]
             else:
-                scaled = [block.required_kwh / (last - first)] * (last - first)
+                scaled = [block.hard_kwh / (last - first)] * (last - first)
             self.demand[first:last] = scaled
             left = 0.0
             for index in range(last - 1, first - 1, -1):
@@ -446,8 +476,14 @@ class _Model:
             for block in data.blocks
             if block.first < 0
             or self.block_target(block)[0] > self.e_max
-            or block.required_kwh + self.margin_kwh > self.block_capacity
+            or block.hard_kwh + self.margin_kwh > self.block_capacity
         }
+        # Mean purchase price of each block: what a kWh of its margin is
+        # worth when it has to be bought inside it.
+        self.block_price: dict[str, float] = {}
+        for block in data.blocks:
+            prices = data.buy[max(0, block.first) : min(slots, block.last)]
+            self.block_price[block.id] = sum(prices) / len(prices) if prices else 0.0
         self.enforced = self._enforced_demand()
         self.terminal_price = (
             data.terminal_price
@@ -683,9 +719,7 @@ class _Model:
 
     def block_target(self, block: Block) -> tuple[float, float]:
         """Return (energy needed, energy reachable target) at a block start."""
-        needed = self.energy_for(
-            block.required_kwh + self.margin_kwh, max(block.first, 0)
-        )
+        needed = self.energy_for(block.hard_kwh + self.margin_kwh, max(block.first, 0))
         return needed, min(needed, self.e_max)
 
     def options(self, slot: int, energy: float) -> list[tuple[float, bool, bool]]:
@@ -742,11 +776,21 @@ class _Model:
             if needed <= self.e_max:
                 # The block must be covered without reheating.
                 shortfall += self.missing(
-                    block_start.required_kwh + self.margin_kwh, energy, slot
+                    block_start.hard_kwh + self.margin_kwh, energy, slot
                 )
             else:
                 # More than a full tank: arrive full, the rescue does the rest.
                 cost += TARGET_PENALTY * max(0.0, target - energy)
+            if block_start.firm_kwh is not None and block_start.optional_weight > 0:
+                # The margin is a preference: what is missing of it costs
+                # what buying it inside the block would, as often as needed.
+                cost += (
+                    block_start.optional_weight
+                    * self.block_price[block_start.id]
+                    * self.missing(
+                        block_start.required_kwh + self.margin_kwh, energy, slot
+                    )
+                )
         legionella = data.legionella
         if legionella is not None and slot == legionella[0]:
             target = min(
@@ -900,28 +944,57 @@ def _optimise(data: PlanInput) -> Plan:
             continue
         inside = plan_slots[first:last]
         needed, _target = model.block_target(block)
-        required_liters = (block.required_kwh + model.margin_kwh) / model.liter_kwh if (
-            model.liter_kwh > 0
-        ) else 0.0
+        required_liters = (
+            (block.required_kwh + model.margin_kwh) / model.liter_kwh
+            if (model.liter_kwh > 0)
+            else 0.0
+        )
         full_liters = (
             model.block_capacity / model.liter_kwh if model.liter_kwh > 0 else 0.0
         )
+        hard_liters = (
+            (block.hard_kwh + model.margin_kwh) / model.liter_kwh
+            if (model.liter_kwh > 0)
+            else 0.0
+        )
+        split = block.firm_kwh is not None
+        predicted = plan_slots[first]
+        left = (
+            max(0.0, required_liters - max(predicted.useful_liters, hard_liters))
+            if split
+            else 0.0
+        )
+        reason = None
+        if left > 0.5:
+            full = model.temperature(model.e_max) - predicted.temperature < 0.5
+            reason = "capacity" if full else "price"
         results.append(
             BlockResult(
                 id=block.id,
                 name=block.name,
                 start=plan_slots[first].start,
-                required_temperature=model.temperature(needed),
+                required_temperature=model.temperature(
+                    model.energy_for(
+                        block.required_kwh + model.margin_kwh, max(block.first, 0)
+                    )
+                )
+                if split
+                else model.temperature(needed),
                 predicted_temperature=plan_slots[first].temperature,
                 predicted_liters=plan_slots[first].useful_liters,
                 rescue_kwh=sum(item.grid_kwh for item in inside if item.rescue),
                 rescue_cost=sum(item.cost for item in inside if item.rescue),
                 shortfall_kwh=sum(item.shortfall_kwh for item in inside),
-                capacity_short_liters=max(0.0, required_liters - full_liters)
+                capacity_short_liters=max(0.0, hard_liters - full_liters)
                 if block.first >= 0
                 else 0.0,
                 required_liters=required_liters,
                 full_liters=full_liters,
+                firm_liters=hard_liters if split else 0.0,
+                firm_temperature=model.temperature(needed) if split else None,
+                optional_left_liters=left,
+                optional_reason=reason,
+                details=block.details,
             )
         )
     legionella = None

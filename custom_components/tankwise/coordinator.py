@@ -59,6 +59,7 @@ from .const import (
     CONF_ACTUATOR_TYPE,
     CONF_AMBIENT_SENSOR,
     CONF_AMBIENT_TEMPERATURE,
+    CONF_APPOINTMENT_MARGIN_AT_GOOD_PRICE,
     CONF_APPOINTMENTS,
     CONF_COOPERATIVE_MODE,
     CONF_CUTOFF_POWER_THRESHOLD,
@@ -136,6 +137,7 @@ from .const import (
     SETTING_GUESTS_EXTRA_PEOPLE,
     SETTING_MAINS_WATER_TEMPERATURE,
     SETTING_MAX_TEMPERATURE,
+    SETTING_RESERVE_LITERS,
     SETTING_SHOWER_TEMPERATURE,
     SHORTAGE_WINDOW,
     UNUSUAL_DEMAND_BEFORE_HOUR,
@@ -167,10 +169,15 @@ from .model.appointments import (
     Appointment,
     AppointmentRequirement,
     AppointmentUsage,
+    Breakdown,
+    Suggestion,
     appointment_requirement,
     appointment_usage,
+    breakdown,
     full_tank_liters,
     load_appointments,
+    required_temperature,
+    suggestion,
 )
 from .model.compensation import CompensationEstimate
 from .model.control import PROBE_TIMEOUT
@@ -199,7 +206,7 @@ from .model.maintenance import (
     uptime_seconds,
 )
 from .model.optimizer import Plan
-from .model.planning import Mode, is_away
+from .model.planning import Mode, is_away, mode_factor, mode_quantile
 from .model.probe_health import DAY, NOTICE_OUTAGE, WEEK, ProbeHealth, ProbeNotice
 from .model.reclose import RecloseLearner
 from .model.replay import (
@@ -326,10 +333,18 @@ class TankWiseData:
     # P50 and P90 of a whole usual day of today's type (profile): kWh, litres.
     profile_today: tuple[float, float] = (0.0, 0.0)
     profile_liters_today: tuple[float, float] | None = None
+    # What the guardian, the backup without the probe and the degraded rule
+    # ask for each appointment (the litres they had before 0.33).
     appointment_usage: dict[str, AppointmentUsage] = field(default_factory=dict)
     appointment_requirements: dict[str, AppointmentRequirement] = field(
         default_factory=dict
     )
+    # The litres of the next block of each appointment and where they come
+    # from (the plan's block when it has one), the temperature they need and
+    # the suggested litres.
+    appointment_breakdowns: dict[str, Breakdown] = field(default_factory=dict)
+    appointment_needs: dict[str, AppointmentRequirement] = field(default_factory=dict)
+    appointment_suggestions: dict[str, Suggestion] = field(default_factory=dict)
     # Active appointments the tank cannot cover even with the rescue.
     at_risk: list[str] = field(default_factory=list)
     # Surplus power TankWise wants now (W) and its priority (SolarSplit).
@@ -393,6 +408,8 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         # was announced.
         self.guests = Guests()
         self.guests_raise = Raise()
+        # What the guardian asks for each appointment (shower litres).
+        self.guardian_liters: dict[str, float] = {}
         self._unusual_day: date | None = None
         self.settings: dict[str, float] = dict(DEFAULT_SETTINGS)
         self.bootstrap = BootstrapInfo(BootstrapStatus.PENDING)
@@ -1419,11 +1436,19 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             requirements, at_risk = self._appointment_requirements(
                 usage, self.data.tank, self.data.readings.occupancy
             )
+            breakdowns, needs = self._appointment_breakdowns(
+                self.data.tank, requirements
+            )
             self.async_set_updated_data(
                 replace(
                     self.data,
                     appointment_usage=usage,
                     appointment_requirements=requirements,
+                    appointment_breakdowns=breakdowns,
+                    appointment_needs=needs,
+                    appointment_suggestions=self._appointment_suggestions(
+                        self.data.tank
+                    ),
                     at_risk=at_risk,
                 )
             )
@@ -2005,14 +2030,19 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             forecast.window(now, midnight, 0.5),
             forecast.window(now, midnight, 0.9),
         )
+        # What the guardian asks for goes into the plan too (the firm part
+        # of a block with the margin only at a good price).
+        usage = self._appointment_usage()
+        requirements = self._guardian_requirements(usage, tank)
+        self.guardian_liters = {
+            key: requirement.liters for key, requirement in requirements.items()
+        }
         await self.planner.async_update(
             now, readings, tank, forecast, workdays, maintenance=maintenance.active
         )
         _mains, source = self.mains_water_temperature_at(now)
-        usage = self._appointment_usage()
-        requirements, at_risk = self._appointment_requirements(
-            usage, tank, readings.occupancy
-        )
+        at_risk = self._appointments_at_risk(requirements, tank, readings.occupancy)
+        breakdowns, needs = self._appointment_breakdowns(tank, requirements)
         await self.controller.async_update(
             now,
             readings,
@@ -2078,6 +2108,9 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             profile_liters_today=profile_liters,
             appointment_usage=usage,
             appointment_requirements=requirements,
+            appointment_breakdowns=breakdowns,
+            appointment_needs=needs,
+            appointment_suggestions=self._appointment_suggestions(tank),
             at_risk=at_risk,
             risk_reasons=risk_reasons,
             power_request=power_request,
@@ -2378,14 +2411,121 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         tank: TankState,
         occupancy: bool | None,
     ) -> tuple[dict[str, AppointmentRequirement], list[str]]:
-        """Temperature each appointment needs, and those beyond a full tank.
+        """What the guardian asks for each appointment, and those at risk."""
+        requirements = self._guardian_requirements(usage, tank)
+        return requirements, self._appointments_at_risk(requirements, tank, occupancy)
 
-        With guests, the litres rise only when the next start of the
-        appointment is before the guests leave (as its block in the plan).
+    def drawn_between(self, start: datetime, end: datetime) -> float:
+        """Return the energy (kWh) of the draws that started in an interval."""
+        return sum(
+            draw.demand_kwh
+            for draw in self.model.consumptions
+            if start <= draw.start < end
+        )
+
+    def _appointment_suggestions(self, tank: TankState) -> dict[str, Suggestion]:
+        """The suggested litres of each appointment: the P90 of its next block."""
+        return {
+            appointment.id: suggestion(
+                appointment,
+                self.demand,
+                self.demand_params,
+                dt_util.now(),
+                workdays=self._workdays,
+                shower_temperature=self.tank_params.shower_temperature,
+                mains_temperature=tank.mains_temperature,
+            )
+            for appointment in self.appointments
+        }
+
+    def _appointment_breakdowns(
+        self, tank: TankState, requirements: dict[str, AppointmentRequirement]
+    ) -> tuple[dict[str, Breakdown], dict[str, AppointmentRequirement]]:
+        """The litres of the next block of each appointment, and their temperature.
+
+        The breakdown of the plan's block when the plan has one for the
+        appointment; otherwise the same calculation for the next time it is
+        due. The temperature is the estimate from the litres alone (the plan
+        knows better: its block gives the one the entities show).
         """
         params = self.tank_params
         local = dt_util.now()
-        requirements = {
+        mode = self.planner.mode
+        plan = self.planner.plan
+        planned: dict[str, Breakdown] = {}
+        for block in plan.blocks if plan is not None else []:
+            if isinstance(block.details, Breakdown):
+                planned.setdefault(block.id.split("@", 1)[0], block.details)
+        guests_kwh, guests_until = (
+            self.guests_extra_kwh(local),
+            self.guests_until(local),
+        )
+        breakdowns: dict[str, Breakdown] = {}
+        needs: dict[str, AppointmentRequirement] = {}
+        for appointment in self.appointments:
+            details = planned.get(appointment.id)
+            if details is None:
+                due = appointment.next_due(local, self._workdays)
+                if due is None:
+                    continue
+                guardian = requirements.get(appointment.id)
+                details = breakdown(
+                    appointment,
+                    due,
+                    self.demand.window_stats(
+                        due,
+                        due + appointment.duration,
+                        local,
+                        self.demand_params,
+                        workdays=self._workdays,
+                        extra_day_kwh=guests_kwh,
+                        extra_until=guests_until,
+                    ),
+                    quantile=mode_quantile(mode),
+                    factor=mode_factor(mode),
+                    shower_temperature=params.shower_temperature,
+                    mains_temperature=tank.mains_temperature,
+                    margin_liters=tank.margin_liters,
+                    reserve_liters=self.settings[SETTING_RESERVE_LITERS],
+                    raised_liters=self.guests_raise.liters(appointment.liters, due),
+                    guardian_liters=None if guardian is None else guardian.liters,
+                    split=bool(self.parameters[CONF_APPOINTMENT_MARGIN_AT_GOOD_PRICE]),
+                )
+            breakdowns[appointment.id] = details
+            temperature = required_temperature(
+                details.liters,
+                volume_l=params.volume_l,
+                comfort_temperature=tank.mains_temperature
+                if tank.stratified
+                else tank.useful_floor_temperature,
+                shower_temperature=params.shower_temperature,
+                mains_temperature=tank.mains_temperature,
+                usable_factor=tank.usable_factor,
+                minimum_temperature=params.useful_threshold + tank.margin_temperature
+                if tank.stratified
+                else None,
+            )
+            needs[appointment.id] = AppointmentRequirement(
+                liters=details.liters,
+                source=details.source,
+                temperature=temperature,
+                feasible=temperature <= tank.full,
+            )
+        return breakdowns, needs
+
+    def _guardian_requirements(
+        self, usage: dict[str, AppointmentUsage], tank: TankState
+    ) -> dict[str, AppointmentRequirement]:
+        """Litres and temperature the guardian asks for each appointment.
+
+        The litres it had before 0.33: the minimum or the P90 of the last
+        four weeks, not the larger P90 of the plan. With guests, they rise
+        only when the next start of the appointment is before the guests
+        leave (as its block in the plan).
+        """
+        params = self.tank_params
+        local = dt_util.now()
+        return {
             appointment.id: appointment_requirement(
                 appointment,
                 usage.get(appointment.id),
@@ -2406,16 +2546,24 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             )
             for appointment in self.appointments
         }
+
+    def _appointments_at_risk(
+        self,
+        requirements: dict[str, AppointmentRequirement],
+        tank: TankState,
+        occupancy: bool | None,
+    ) -> list[str]:
+        """Return the appointments the tank cannot cover, even with the rescue."""
+        params = self.tank_params
         at_risk: list[str] = []
         if is_away(self.planner.mode, occupancy):
-            return requirements, at_risk  # appointments are suspended
+            return at_risk  # appointments are suspended
         plan = self.planner.plan
         if plan is not None:
             # The plan knows the rescue recharge and the time left to heat.
-            at_risk = sorted(
+            return sorted(
                 {block.id.split("@", 1)[0] for block in plan.blocks if block.at_risk}
             )
-            return requirements, at_risk
         rescue = bool(self.parameters[CONF_RESCUE])
         for appointment in self.appointments:
             requirement = requirements[appointment.id]
@@ -2432,7 +2580,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
             )
             if not rescue or missing_kwh > rescue_kwh:
                 at_risk.append(appointment.id)
-        return requirements, at_risk
+        return at_risk
 
     def _appointment_usage(self) -> dict[str, AppointmentUsage]:
         """Measure the litres used in the hour after each appointment."""

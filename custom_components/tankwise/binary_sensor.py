@@ -73,13 +73,12 @@ class PlanAtRiskSensor(TankWiseEntity, BinarySensorEntity):
                 {
                     "name": names.get(appointment_id, appointment_id),
                     "required_temperature": round(
-                        data.appointment_requirements[appointment_id].temperature, 1
+                        data.appointment_needs[appointment_id].temperature, 1
                     ),
-                    "liters": round(
-                        data.appointment_requirements[appointment_id].liters, 1
-                    ),
+                    "liters": round(data.appointment_needs[appointment_id].liters, 1),
                 }
                 for appointment_id in data.at_risk
+                if appointment_id in data.appointment_needs
             ],
             "cutoff_temperature": round(data.tank.full, 1),
         }

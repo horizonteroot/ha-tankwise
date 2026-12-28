@@ -29,6 +29,7 @@ from homeassistant.config_entries import (
 from homeassistant.const import (
     ATTR_UNIT_OF_MEASUREMENT,
     CONF_NAME,
+    CURRENCY_EURO,
     PERCENTAGE,
     UnitOfEnergy,
     UnitOfPower,
@@ -73,6 +74,7 @@ from .const import (
     CONF_AMBIENT_TEMPERATURE,
     CONF_ANTI_LEGIONELLA_AWAY,
     CONF_ANTI_LEGIONELLA_RETURN,
+    CONF_APPOINTMENT_MARGIN_AT_GOOD_PRICE,
     CONF_APPOINTMENTS,
     CONF_BILLING_DAY,
     CONF_BOOST_AS_SHORTAGE,
@@ -119,6 +121,9 @@ from .const import (
     CONF_PROFILE_DAYS,
     CONF_PROFILE_MODE,
     CONF_RATED_POWER,
+    CONF_RECALIBRATION_MAX_COST,
+    CONF_REFERENCE_THERMOSTAT_HYSTERESIS,
+    CONF_REFERENCE_THERMOSTAT_TEMPERATURE,
     CONF_REGULATOR_ACTIVE_MODES,
     CONF_REGULATOR_MARGIN,
     CONF_REGULATOR_MODE_ENTITY,
@@ -427,6 +432,10 @@ PARAMETERS_SCHEMA = vol.Schema(
         vol.Required(CONF_ANTI_LEGIONELLA_RETURN): BooleanSelector(),
         vol.Required(CONF_SOLAR_HEATING_AWAY): BooleanSelector(),
         vol.Required(CONF_GRID_ALLOWANCE): BooleanSelector(),
+        vol.Required(CONF_APPOINTMENT_MARGIN_AT_GOOD_PRICE): BooleanSelector(),
+        vol.Required(CONF_RECALIBRATION_MAX_COST): _number_selector(
+            0, 2, 0.05, CURRENCY_EURO
+        ),
         vol.Required(CONF_GUARDIAN_MINUTES): _number_selector(
             0, 180, 5, UnitOfTime.MINUTES
         ),
@@ -532,6 +541,12 @@ PARAMETERS_SCHEMA = vol.Schema(
                     vol.Required(CONF_GUESTS_LITERS_PER_PERSON): _number_selector(
                         5, 150, 5, UnitOfVolume.LITERS
                     ),
+                    vol.Required(
+                        CONF_REFERENCE_THERMOSTAT_TEMPERATURE
+                    ): _number_selector(40, 80, 1, UnitOfTemperature.CELSIUS),
+                    vol.Required(
+                        CONF_REFERENCE_THERMOSTAT_HYSTERESIS
+                    ): _number_selector(1, 20, 0.5, UnitOfTemperature.CELSIUS),
                 }
             ),
             {"collapsed": True},

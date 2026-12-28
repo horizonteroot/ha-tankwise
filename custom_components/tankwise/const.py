@@ -286,6 +286,16 @@ CONF_GRID_ALLOWANCE: Final = "grid_allowance"
 CONF_SOLAR_DEVIATION_THRESHOLD: Final = "solar_deviation_threshold"
 CONF_SOLAR_DEVIATION_MINUTES: Final = "solar_deviation_minutes"
 
+# Appointments (0.33): the litres of a block above its firm part are bought
+# only where they are worth their price.
+CONF_APPOINTMENT_MARGIN_AT_GOOD_PRICE: Final = "appointment_margin_at_good_price"
+# Recalibration (0.33): the most a heating to the thermostat cut-off may cost
+# over the plan (€) when the model needs one. 0: never.
+CONF_RECALIBRATION_MAX_COST: Final = "recalibration_max_cost"
+# Savings (0.33): the plain thermostat the real cost is compared with.
+CONF_REFERENCE_THERMOSTAT_TEMPERATURE: Final = "reference_thermostat_temperature"
+CONF_REFERENCE_THERMOSTAT_HYSTERESIS: Final = "reference_thermostat_hysteresis"
+
 # Options flow section with the parameters most users never change.
 SECTION_ADVANCED: Final = "advanced"
 ADVANCED_PARAMETERS: Final = (
@@ -311,6 +321,8 @@ ADVANCED_PARAMETERS: Final = (
     "guests_liters_per_person",
     "solar_deviation_threshold",
     "solar_deviation_minutes",
+    "reference_thermostat_temperature",
+    "reference_thermostat_hysteresis",
 )
 
 # Hot water appointments (list of dicts in the options).
@@ -353,6 +365,10 @@ DEFAULT_SOLAR_HEATING_AWAY: Final = True
 DEFAULT_GRID_ALLOWANCE: Final = True
 DEFAULT_SOLAR_DEVIATION_THRESHOLD: Final = 30  # %
 DEFAULT_SOLAR_DEVIATION_MINUTES: Final = 15  # min
+DEFAULT_APPOINTMENT_MARGIN_AT_GOOD_PRICE: Final = False
+DEFAULT_RECALIBRATION_MAX_COST: Final = 0.0  # €, 0: never
+DEFAULT_REFERENCE_THERMOSTAT_TEMPERATURE: Final = 60.0  # °C
+DEFAULT_REFERENCE_THERMOSTAT_HYSTERESIS: Final = 5.0  # °C
 
 DEFAULT_PARAMETERS: Final = {
     CONF_VOLUME: DEFAULT_VOLUME,
@@ -396,6 +412,10 @@ DEFAULT_PARAMETERS: Final = {
     CONF_GRID_ALLOWANCE: DEFAULT_GRID_ALLOWANCE,
     CONF_SOLAR_DEVIATION_THRESHOLD: DEFAULT_SOLAR_DEVIATION_THRESHOLD,
     CONF_SOLAR_DEVIATION_MINUTES: DEFAULT_SOLAR_DEVIATION_MINUTES,
+    CONF_APPOINTMENT_MARGIN_AT_GOOD_PRICE: DEFAULT_APPOINTMENT_MARGIN_AT_GOOD_PRICE,
+    CONF_RECALIBRATION_MAX_COST: DEFAULT_RECALIBRATION_MAX_COST,
+    CONF_REFERENCE_THERMOSTAT_TEMPERATURE: DEFAULT_REFERENCE_THERMOSTAT_TEMPERATURE,
+    CONF_REFERENCE_THERMOSTAT_HYSTERESIS: DEFAULT_REFERENCE_THERMOSTAT_HYSTERESIS,
 }
 INTEGER_PARAMETERS: Final = (
     CONF_VOLUME,

@@ -6,13 +6,18 @@ Its minimum litres (at the shower temperature, 40 °C by default) must be
 available at the start of the block and cover the whole block without
 reheating within it. The optimiser treats it as a hard constraint (phase 3).
 
-To help choosing the litres, the water actually drawn during the block is
-measured on the observed days and summarised as P50/P90 of the last weeks
-(the suggested litres, at the shower temperature). With a hot water meter the
-suggestion comes from the measured draws only: each one is worth
-``litres_tank · (T_tank - T_mains) / (T_shower - T_mains)`` litres at the
-shower temperature, with the tank temperature when it started (its metered
-energy). The litres that really left the tank are summarised too.
+The litres of a block come from one place, :func:`breakdown`: the demand of
+the block on the past days of the same type as its day (the sample of the
+plan, :class:`~.demand.WindowStats`), the minimum set by the user, the raise
+of the guests and the margin after shortages. The plan, the suggested
+litres, the temperature needed and the insufficient capacity all read it.
+
+The guardian, the backup without the probe and the degraded rule keep the
+litres they had before 0.33 (:func:`appointment_usage` and
+:func:`appointment_requirement`: the minimum or the P90 of the last four
+weeks on the days the appointment applies, whatever their type), so they do
+not ask for the larger P90 of the plan shortly before an appointment, at
+whatever price.
 
 This module is pure Python and must not import Home Assistant.
 """
@@ -32,6 +37,8 @@ from .demand import (
     WEEKDAY_NAMES,
     DemandModel,
     DemandParams,
+    WindowStats,
+    day_type,
     is_workday,
     slot_of,
     weighted_quantile,
@@ -214,10 +221,13 @@ def appointment_usage(
     mains_temperature: float,
     weeks: int = USAGE_WEEKS,
 ) -> AppointmentUsage:
-    """Measure the litres drawn during the block of the appointment.
+    """Measure the litres drawn during the block, as the guardian counts them.
 
-    Only the observed days of the last ``weeks`` weeks on which the
-    appointment applies are used, weighted by recency like the profile.
+    Kept as it was before 0.33 for the guardian, the backup without the
+    probe and the degraded rule (see the module docstring); everything else
+    reads :func:`breakdown`. Only the observed days of the last ``weeks``
+    weeks on which the appointment applies are used, weighted by recency
+    like the profile.
     """
     today = now.astimezone(demand.tz).date()
     oldest = today - timedelta(weeks=weeks)
@@ -274,6 +284,270 @@ def appointment_usage(
         shower_p50=weighted_quantile(shower, hot_weights, 0.5) if shower else None,
         shower_p90=weighted_quantile(shower, hot_weights, 0.9) if shower else None,
     )
+
+
+SOURCE_MINIMUM = "minimum"  # the litres set by the user
+SOURCE_USAGE = "usage"  # the demand of the block on the past days
+SOURCE_GUESTS = "guests"  # the minimum, raised by the guests
+
+
+@dataclass(frozen=True, slots=True)
+class Breakdown:
+    """Where the litres of an appointment block come from.
+
+    Litres at the shower temperature. ``liters`` is what the plan asks for
+    at the start of the block: the larger of the minimum (with the raise of
+    the guests) and the usage of the block (the quantile of the mode), plus
+    the margin after shortages. With the margin only at a good price it is
+    split in ``firm_liters``, which the plan must have, and
+    ``optional_liters``, bought only where it is worth it; ``probability``
+    is the share of past days that drew more than the firm part.
+    """
+
+    due: datetime
+    liters: float
+    minimum_liters: float
+    guests_liters: float
+    p50_liters: float
+    p90_liters: float
+    usage_liters: float
+    margin_liters: float
+    source: str
+    p90_day: date | None
+    days: int
+    metered_days: int
+    guardian_liters: float | None
+    reserve_liters: float
+    split: bool
+    firm_liters: float
+    optional_liters: float
+    probability: float
+    # What the plan takes, as draw energy (kWh).
+    minimum_kwh: float
+    demand_kwh: float
+    firm_kwh: float | None
+    hot_p50: float | None = None
+    hot_p90: float | None = None
+    in_progress: bool = False
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return the breakdown for the attributes of the entities."""
+        return {
+            "liters": round(self.liters, 1),
+            "liters_source": self.source,
+            "minimum_liters": round(self.minimum_liters, 1),
+            "guests_liters": round(self.guests_liters, 1),
+            "p50_liters": round(self.p50_liters, 1),
+            "p90_liters": round(self.p90_liters, 1),
+            "usage_liters": round(self.usage_liters, 1),
+            "shortage_margin_liters": round(self.margin_liters, 1),
+            "p90_day": None if self.p90_day is None else self.p90_day.isoformat(),
+            "days": self.days,
+            "metered_days": self.metered_days,
+            "guardian_liters": None
+            if self.guardian_liters is None
+            else round(self.guardian_liters, 1),
+            "firm_liters": round(self.firm_liters, 1),
+            "optional_liters": round(self.optional_liters, 1),
+            "optional_probability": round(self.probability, 2),
+        }
+
+
+def breakdown(
+    appointment: Appointment,
+    due: datetime,
+    stats: WindowStats,
+    *,
+    quantile: float,
+    factor: float,
+    shower_temperature: float,
+    mains_temperature: float,
+    margin_liters: float = 0.0,
+    reserve_liters: float = 0.0,
+    raised_liters: float | None = None,
+    guardian_liters: float | None = None,
+    split: bool = False,
+    remaining: WindowStats | None = None,
+    drawn_kwh: float = 0.0,
+) -> Breakdown:
+    """Return the litres of the block of an appointment that starts at ``due``.
+
+    ``stats``: the demand of the whole block on the past days of the type
+    of its day. ``quantile`` and ``factor``: those of the mode (P90 in
+    ``auto``, P50 in ``eco``, P90 plus 20 % in ``comfort``).
+    ``raised_liters``: the minimum with the raise of the guests (None: no
+    guests). ``guardian_liters``: what the guardian asks for this
+    appointment, without the reserve.
+
+    ``split`` (the margin only at a good price): the firm part is what the
+    guardian would ask for at the last minute (its litres plus the reserve)
+    and never less than the P50 of the block, nor more than the block asks
+    for without the option; the margin after shortages goes on top of it.
+
+    ``remaining`` (a block in progress): the demand from now to its end;
+    ``drawn_kwh`` is the energy drawn since it started. The block then has
+    no start to arrive at: it asks for the demand left and, when split,
+    for what is left of the firm part, never below the P50 left.
+    """
+
+    def to_liters(energy: float) -> float:
+        return liters_from_energy(energy, shower_temperature, mains_temperature)
+
+    def to_energy(liters: float) -> float:
+        return energy_from_liters(liters, shower_temperature, mains_temperature)
+
+    minimum = appointment.liters if raised_liters is None else raised_liters
+    usage_kwh = (stats.p50 if quantile < 0.9 else stats.p90) * factor
+    base_kwh = max(to_energy(minimum), usage_kwh)
+    firm_base_kwh = base_kwh
+    is_split = False
+    if split and guardian_liters is not None:
+        firm_base_kwh = min(
+            base_kwh, max(to_energy(guardian_liters + reserve_liters), stats.p50)
+        )
+        is_split = firm_base_kwh < base_kwh - 1e-6
+    probability = stats.share_above(firm_base_kwh) if is_split else 0.0
+    source = (
+        SOURCE_USAGE
+        if usage_kwh > to_energy(minimum)
+        else SOURCE_GUESTS
+        if minimum > appointment.liters
+        else SOURCE_MINIMUM
+    )
+    minimum_kwh, demand_kwh = to_energy(minimum), usage_kwh
+    firm_kwh = firm_base_kwh if is_split else None
+    asked_kwh = base_kwh
+    if remaining is not None:
+        # In progress: no minimum to arrive with, the demand left.
+        minimum_kwh = 0.0
+        demand_kwh = (remaining.p50 if quantile < 0.9 else remaining.p90) * factor
+        asked_kwh = demand_kwh
+        if is_split:
+            firm_kwh = min(
+                demand_kwh, max(firm_base_kwh - max(0.0, drawn_kwh), remaining.p50)
+            )
+            firm_base_kwh = firm_kwh
+        else:
+            firm_base_kwh = asked_kwh
+    return Breakdown(
+        due=due,
+        liters=to_liters(asked_kwh) + margin_liters,
+        minimum_liters=appointment.liters,
+        guests_liters=max(0.0, minimum - appointment.liters),
+        p50_liters=to_liters(stats.p50),
+        p90_liters=to_liters(stats.p90),
+        usage_liters=to_liters(usage_kwh),
+        margin_liters=margin_liters,
+        source=source,
+        p90_day=stats.p90_day,
+        days=stats.days,
+        metered_days=stats.metered_days,
+        guardian_liters=guardian_liters,
+        reserve_liters=reserve_liters,
+        split=is_split,
+        firm_liters=to_liters(firm_base_kwh) + margin_liters,
+        optional_liters=max(0.0, to_liters(asked_kwh - firm_base_kwh)),
+        probability=probability,
+        minimum_kwh=minimum_kwh,
+        demand_kwh=demand_kwh,
+        firm_kwh=firm_kwh,
+        hot_p50=stats.hot_p50,
+        hot_p90=stats.hot_p90,
+        in_progress=remaining is not None,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class DayTypeUsage:
+    """Litres (shower temperature) of a block on the past days of one type."""
+
+    day_type: str
+    due: datetime  # the next time the appointment falls on a day of the type
+    p50: float | None
+    p90: float | None
+    days: int
+    metered_days: int
+    p90_day: date | None
+    hot_p50: float | None = None
+    hot_p90: float | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return the figures for the attributes of the entity."""
+        return {
+            "next": self.due.isoformat(),
+            "p50": None if self.p50 is None else round(self.p50, 1),
+            "p90": None if self.p90 is None else round(self.p90, 1),
+            "days": self.days,
+            "metered_days": self.metered_days,
+            "p90_day": None if self.p90_day is None else self.p90_day.isoformat(),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class Suggestion:
+    """The suggested litres of an appointment: the P90 of its next block.
+
+    Always the P90 of the past days of the type of the day it next falls on,
+    whatever the mode, so it does not move when the mode changes; with the
+    figures of every type of day the appointment applies on.
+    """
+
+    next: DayTypeUsage | None
+    by_type: dict[str, DayTypeUsage]
+
+
+def suggestion(
+    appointment: Appointment,
+    demand: DemandModel,
+    params: DemandParams,
+    now: datetime,
+    *,
+    workdays: Mapping[date, bool] | None = None,
+    shower_temperature: float,
+    mains_temperature: float,
+    days_ahead: int = 8,
+) -> Suggestion:
+    """Return the suggested litres of the next times an appointment is due.
+
+    ``now`` is local. One entry per type of day among the next
+    ``days_ahead`` days the appointment applies on, each from the sample the
+    plan uses for a block on that day.
+    """
+    workdays = workdays or {}
+    by_type: dict[str, DayTypeUsage] = {}
+    first: DayTypeUsage | None = None
+    if not appointment.enabled or not appointment.days:
+        return Suggestion(None, {})
+    for offset in range(days_ahead):
+        day = now.date() + timedelta(days=offset)
+        due = datetime.combine(day, appointment.time, now.tzinfo)
+        if due <= now or not appointment.applies(day, workdays.get(day)):
+            continue
+        kind = day_type(day, params.mode, workdays.get(day))
+        if kind in by_type:
+            continue
+        stats = demand.window_stats(
+            due, due + appointment.duration, now, params, workdays=workdays
+        )
+        known = stats.days > 0
+        usage = DayTypeUsage(
+            day_type=kind,
+            due=due,
+            p50=liters_from_energy(stats.p50, shower_temperature, mains_temperature)
+            if known
+            else None,
+            p90=liters_from_energy(stats.p90, shower_temperature, mains_temperature)
+            if known
+            else None,
+            days=stats.days,
+            metered_days=stats.metered_days,
+            p90_day=stats.p90_day,
+            hot_p50=stats.hot_p50,
+            hot_p90=stats.hot_p90,
+        )
+        by_type[kind] = usage
+        first = first or usage
+    return Suggestion(first, by_type)
 
 
 @dataclass(frozen=True, slots=True)

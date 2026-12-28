@@ -341,9 +341,12 @@ def _plan_attributes(coordinator: TankWiseCoordinator) -> dict[str, Any]:
             {
                 "name": block.name,
                 "start": block.start.isoformat(),
-                # Shower litres the block needs (the appointment's, or the
-                # demand of the block when it is higher).
+                # Shower litres the block asks for (the appointment's, or the
+                # demand of the block when it is higher) and where they come
+                # from; with the margin only at a good price, the firm part
+                # and the margin the plan leaves out.
                 "liters": round(block.required_liters),
+                **_block_breakdown(block),
                 "required_temperature": round(block.required_temperature, 1),
                 "predicted_temperature": round(block.predicted_temperature, 1),
                 "at_risk": block.at_risk,
@@ -460,6 +463,26 @@ def _shortage_attributes(coordinator: TankWiseCoordinator) -> dict[str, Any]:
     }
 
 
+def _block_breakdown(block: Any) -> dict[str, Any]:
+    """Where the litres of a block of the plan come from.
+
+    The breakdown the plan was made with (minimum, P50 and P90 of the block,
+    margin after shortages, guests, what sets the litres and the day that
+    sets the P90) and, with the margin only at a good price, the litres of
+    margin the plan leaves out and why.
+    """
+    details = getattr(block, "details", None)
+    if details is None:
+        return {}
+    return {
+        key: value for key, value in details.as_dict().items() if key != "liters"
+    } | {
+        "in_progress": details.in_progress,
+        "optional_left_liters": round(block.optional_left_liters, 1),
+        "optional_left_reason": block.optional_reason,
+    }
+
+
 def _insufficient_capacity(data: TankWiseData) -> float | None:
     """Shower litres the most demanding block of the plan cannot fit in a full tank."""
     if data.plan is None:
@@ -484,6 +507,7 @@ def _insufficient_capacity_attributes(
                 "full_tank_liters": round(block.full_liters, 1),
                 "short_liters": round(block.capacity_short_liters, 1),
                 "rescue_kwh": round(block.rescue_kwh, 3),
+                **_block_breakdown(block),
             }
             for block in (plan.blocks if plan is not None else [])
         ]
@@ -1252,7 +1276,11 @@ class HistoryImportSensor(TankWiseEntity, SensorEntity):
 
 
 class SuggestedLitersSensor(AppointmentEntity, SensorEntity):
-    """Litres drawn in the hour after an appointment (P90 of recent weeks)."""
+    """Litres drawn in the block of an appointment: the P90 of its next day.
+
+    From the days the plan uses for the next time the appointment is due
+    (those of the same type as that day), always the P90 whatever the mode.
+    """
 
     _platform = "sensor"
 
@@ -1263,27 +1291,39 @@ class SuggestedLitersSensor(AppointmentEntity, SensorEntity):
 
     @property
     def native_value(self) -> float | None:
-        """Return the P90 of the litres used after the appointment."""
-        usage = self.coordinator.data.appointment_usage.get(self._appointment_id)
-        return usage.suggested if usage else None
+        """Return the P90 of the litres used in the next block."""
+        suggested = self.coordinator.data.appointment_suggestions.get(
+            self._appointment_id
+        )
+        if suggested is None or suggested.next is None:
+            return None
+        return suggested.next.p90
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Return the P50 and the number of days measured."""
-        usage = self.coordinator.data.appointment_usage.get(self._appointment_id)
-        if usage is None:
+        """Return the P50, the days used and the figures of each type of day."""
+        suggested = self.coordinator.data.appointment_suggestions.get(
+            self._appointment_id
+        )
+        if suggested is None or suggested.next is None:
             return {}
+        usage = suggested.next
         return {
-            "p50": _round(usage.suggested_p50, 1),
-            "days": usage.hot_days if usage.shower_p90 is not None else usage.days,
-            # Measured by the hot water meter: litres that left the tank and
-            # their equivalent at the shower temperature (the suggestion).
+            "next": usage.due.isoformat(),
+            "day_type": usage.day_type,
+            "p50": _round(usage.p50, 1),
+            "days": usage.days,
+            # How many of those days a hot water meter measured, and the
+            # litres that left the tank on them.
+            "metered_days": usage.metered_days,
+            "hot_days": usage.metered_days,
             "hot_liters_p50": _round(usage.hot_p50, 1),
             "hot_liters_p90": _round(usage.hot_p90, 1),
-            "shower_liters_p50": _round(usage.shower_p50, 1),
-            "shower_liters_p90": _round(usage.shower_p90, 1),
-            "hot_days": usage.hot_days,
-            "source": "meter" if usage.shower_p90 is not None else "probe",
+            "p90_day": usage.p90_day.isoformat() if usage.p90_day else None,
+            "source": "meter" if usage.metered_days else "probe",
+            "by_day_type": {
+                kind: item.as_dict() for kind, item in suggested.by_type.items()
+            },
         }
 
 
@@ -1318,28 +1358,38 @@ class RequiredTemperatureSensor(AppointmentEntity, SensorEntity):
         block = _plan_block(self.coordinator.data.plan, self._appointment_id)
         if block is not None:
             return block.required_temperature
-        requirement = self.coordinator.data.appointment_requirements.get(
-            self._appointment_id
-        )
+        requirement = self.coordinator.data.appointment_needs.get(self._appointment_id)
         return requirement.temperature if requirement else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        """Return the litres it covers and whether a full tank reaches it."""
-        requirement = self.coordinator.data.appointment_requirements.get(
-            self._appointment_id
-        )
-        if requirement is None:
+        """Return the litres it covers, where they come from and if they fit.
+
+        The litres are those of the temperature shown: the plan's block
+        when there is one, with its breakdown.
+        """
+        data = self.coordinator.data
+        requirement = data.appointment_needs.get(self._appointment_id)
+        details = data.appointment_breakdowns.get(self._appointment_id)
+        if requirement is None or details is None:
             return {}
-        return {
-            "liters": round(requirement.liters, 1),
-            "liters_source": requirement.source,
-            "cutoff_temperature": round(self.coordinator.data.tank.full, 1),
+        block = _plan_block(data.plan, self._appointment_id)
+        full = data.tank.full
+        attributes = details.as_dict() | {
+            "in_progress": details.in_progress,
+            "cutoff_temperature": round(full, 1),
             "feasible": requirement.feasible,
-            "source": "plan"
-            if _plan_block(self.coordinator.data.plan, self._appointment_id)
-            else "estimate",
+            "source": "plan" if block else "estimate",
         }
+        if block is not None:
+            attributes |= {
+                "liters": round(block.required_liters, 1),
+                "feasible": block.required_temperature <= full,
+                "firm_temperature": _round(block.firm_temperature, 1),
+                "optional_left_liters": round(block.optional_left_liters, 1),
+                "optional_left_reason": block.optional_reason,
+            }
+        return attributes
 
 
 class PredictedTemperatureSensor(AppointmentEntity, SensorEntity):

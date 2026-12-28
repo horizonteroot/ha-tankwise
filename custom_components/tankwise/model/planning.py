@@ -17,12 +17,12 @@ This module is pure Python and must not import Home Assistant.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime, timedelta, tzinfo
 from enum import StrEnum
 import math
 
-from .appointments import Appointment, energy_from_liters
+from .appointments import Appointment, breakdown, energy_from_liters
 from .demand import DemandForecast
 from .guests import Raise
 from .optimizer import Block, PlanInput
@@ -56,12 +56,18 @@ def is_away(mode: Mode, occupied: bool | None) -> bool:
     return occupied is False or mode is Mode.HOLIDAY
 
 
-def _quantile(mode: Mode) -> float:
+def mode_quantile(mode: Mode) -> float:
+    """Return the demand quantile a mode plans with."""
     return 0.5 if mode is Mode.ECO else 0.9
 
 
-def _factor(mode: Mode) -> float:
+def mode_factor(mode: Mode) -> float:
+    """Return the factor a mode multiplies the demand by."""
     return COMFORT_MARGIN if mode is Mode.COMFORT else 1.0
+
+
+_quantile = mode_quantile
+_factor = mode_factor
 
 
 def appointment_blocks(
@@ -76,12 +82,24 @@ def appointment_blocks(
     shower_temperature: float,
     mains_temperature: float,
     guests: Raise | None = None,
+    margin_liters: float = 0.0,
+    reserve_liters: float = 0.0,
+    guardian_liters: Mapping[str, float] | None = None,
+    optional_margin: bool = False,
+    drawn: Callable[[datetime, datetime], float] | None = None,
 ) -> list[Block]:
     """Return the appointment blocks that touch the horizon.
 
     A block already in progress keeps only the demand left (``first`` is -1:
     no start condition, only the rescue recharge applies). ``guests`` raises
     the minimum litres of the blocks that start before the guests leave.
+
+    The litres of each block come from :func:`~.appointments.breakdown`,
+    which goes with the block (``details``) for the entities.
+    ``optional_margin`` (the margin only at a good price) splits them in a
+    firm part and a margin, with ``guardian_liters`` (what the guardian asks
+    for each appointment), the reserve and ``drawn`` (the energy drawn
+    between two instants, for a block in progress).
     """
     end = start + SLOT * slots
     quantile, factor = _quantile(mode), _factor(mode)
@@ -99,27 +117,42 @@ def appointment_blocks(
             if block_end <= start or due >= end:
                 continue
             last = min(slots, math.ceil((block_end - start) / SLOT))
-            if due < start:
-                first = -1
-                demand = forecast.window(start, block_end, quantile) * factor
-                minimum = 0.0
-            else:
-                first = math.floor((due - start) / SLOT)
-                demand = forecast.window(due, block_end, quantile) * factor
-                liters = appointment.liters
-                if guests is not None:
-                    liters = guests.liters(liters, due)
-                minimum = energy_from_liters(
-                    liters, shower_temperature, mains_temperature
-                )
+            in_progress = due < start
+            first = -1 if in_progress else math.floor((due - start) / SLOT)
+            horizon_end = min(block_end, forecast.end)
+            details = breakdown(
+                appointment,
+                due,
+                forecast.stats(due, horizon_end),
+                quantile=quantile,
+                factor=factor,
+                shower_temperature=shower_temperature,
+                mains_temperature=mains_temperature,
+                margin_liters=margin_liters,
+                reserve_liters=reserve_liters,
+                raised_liters=None
+                if guests is None
+                else guests.liters(appointment.liters, due),
+                guardian_liters=(guardian_liters or {}).get(appointment.id),
+                split=optional_margin,
+                remaining=forecast.stats(max(start, forecast.start), horizon_end)
+                if in_progress
+                else None,
+                drawn_kwh=drawn(due, start)
+                if in_progress and drawn is not None
+                else 0.0,
+            )
             blocks.append(
                 Block(
                     id=f"{appointment.id}@{due.isoformat()}",
                     name=appointment.name,
                     first=first,
                     last=last,
-                    minimum_kwh=minimum,
-                    demand_kwh=demand,
+                    minimum_kwh=details.minimum_kwh,
+                    demand_kwh=details.demand_kwh,
+                    firm_kwh=details.firm_kwh,
+                    optional_weight=details.probability,
+                    details=details,
                 )
             )
     return blocks
@@ -161,6 +194,9 @@ def build_plan_input(
     usable_curve_measured: Sequence[tuple[float, float]] = (),
     hot_measured_hours: float = 0.0,
     guests: Raise | None = None,
+    guardian_liters: Mapping[str, float] | None = None,
+    optional_margin: bool = False,
+    drawn: Callable[[datetime, datetime], float] | None = None,
 ) -> PlanInput | None:
     """Return the optimiser input, or None in ``off`` mode."""
     if mode is Mode.OFF:
@@ -188,6 +224,11 @@ def build_plan_input(
             shower_temperature=shower_temperature,
             mains_temperature=mains_temperature,
             guests=guests,
+            margin_liters=margin_liters,
+            reserve_liters=reserve_liters,
+            guardian_liters=guardian_liters,
+            optional_margin=optional_margin,
+            drawn=drawn,
         )
     return PlanInput(
         start=start,
