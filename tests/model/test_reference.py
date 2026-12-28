@@ -282,11 +282,73 @@ def test_a_restart_keeps_everything() -> None:
     assert second.total.reference_kwh < 4.5
 
 
-def test_a_gap_invents_nothing() -> None:
+def _stall(real_kwh: float) -> tuple[Reference, dict, float]:
+    """An hour of samples, then none for two hours with a shower in them."""
+    reference = Reference(TZ)
+    now = _run(reference, START, 60)
+    before, mean = reference.total.as_dict(), reference.heater.mean
+    shower = (now + 30 * MINUTE, 2.5)
+    # The sample after the stall brings all the meter counted meanwhile;
+    # the next one must not take the shower again.
+    for step, energy in ((120 * MINUTE, real_kwh), (MINUTE, 0.0)):
+        now += step
+        reference.update(
+            now,
+            **TANK,
+            mains=15.0,
+            minimum=38.0,
+            real_kwh=energy,
+            real_cost=energy * 0.20,
+            draws=[shower],
+            buy_price=0.20,
+            surplus_value=0.05,
+            surplus_w=None,
+            away=False,
+        )
+    return reference, before, mean
+
+
+@pytest.mark.parametrize("real_kwh", [2.0, 0.0])
+def test_a_stall_counts_both_sides(real_kwh: float) -> None:
+    """Two hours without samples and no restart, whatever the real heater took."""
+    reference, before, mean = _stall(real_kwh)
+    total = reference.total
+    assert total.gap_minutes == pytest.approx(120)
+    assert total.real_kwh - before["real_kwh"] == pytest.approx(real_kwh)
+    assert total.real_cost - before["real_cost"] == pytest.approx(real_kwh * 0.20)
+    # The reference tank lived the two hours: the shower once, its losses
+    # and the thermostat, at the price of the real energy of the stretch.
+    taken = total.reference_kwh - before["reference_kwh"]
+    assert total.unserved_kwh == 0
+    assert len(reference.taken) == 1
+    stored = VOLUME * WATER_KWH_PER_L_K * (reference.heater.mean - mean)
+    loss = taken - 2.5 - stored
+    # Two hours of losses, of a tank cooler than full after the shower.
+    full = TANK["ua_w_per_k"] * (mean - TANK["ambient"]) * 2 / 1000
+    assert 0.6 * full < loss < full
+    # Never more than the element gives after the shower (91 minutes, with
+    # the sample that follows the stall).
+    assert 1.0 < taken <= TANK["power_w"] / 1000 * 91 / 60 + 1e-9
+    assert total.reference_cost - before["reference_cost"] == pytest.approx(
+        taken * 0.20
+    )
+
+
+def test_a_stall_while_away_counts_nothing() -> None:
+    reference = Reference(TZ)
+    now = _run(reference, START, 60)
+    before, layers = reference.total.as_dict(), list(reference.heater.layers)
+    _run(reference, now + timedelta(hours=2) - MINUTE, 1, real_w=1000.0, away=True)
+    assert reference.total.as_dict() == before
+    assert reference.heater.layers == layers
+
+
+def test_a_restart_invents_nothing() -> None:
     reference = Reference(TZ)
     now = _run(reference, START, 60)
     layers = list(reference.heater.layers)
-    # Six hours without data, and a draw inferred across them.
+    reference = Reference.from_dict(reference.as_dict(), TZ)
+    # Six hours off, and a draw inferred across them.
     later = now + timedelta(hours=6)
     _run(reference, later - MINUTE, 1, draws=[(now + MINUTE, 1.0)], real_w=0.0)
     total = reference.total
@@ -294,7 +356,7 @@ def test_a_gap_invents_nothing() -> None:
     assert total.reference_kwh == 0
     # The tank only gave the draw: no losses, no heating made up.
     assert reference.heater.mean < sum(layers) / len(layers)
-    assert reference.heater.layers[-1] == pytest.approx(layers[-1])
+    assert reference.heater.layers[-1] == pytest.approx(layers[-1], abs=0.001)
     _run(reference, later, 60)
     assert reference.total.gap_minutes == pytest.approx(360)
 

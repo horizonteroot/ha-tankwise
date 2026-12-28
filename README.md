@@ -571,9 +571,15 @@ The reference tank starts full and that first fill is not charged. The
 comparison starts when 0.33 is installed: nothing is worked out for the
 days before, and the first month counts from that moment. Both sides are
 always counted from the same `since`. While the home is away both stand
-still. Across a restart or a gap in the data nothing is invented: the
-reference tank is left as it was and the minutes are counted
-(`minutes_without_data`).
+still.
+
+The minutes between two samples more than five minutes apart are counted in
+`minutes_without_data`, and both sides are treated alike across them. If the
+integration kept running (the samples stalled), the real side counts what
+the meter says the heater took meanwhile and the reference tank is simulated
+across the stretch too: its losses, its thermostat and the draws, valued at
+the same prices as the real energy of the stretch. Across a restart nothing
+is invented on either side: the reference tank is left as it was.
 
 Attributes of the five sensors: `since`, `real_kwh`, `real_cost`,
 `reference_kwh`, `reference_cost`, `percentage` (the saving over the
@@ -584,6 +590,18 @@ It is a simulation and has the limits of one: it measures the whole system
 (plan, surplus and prices together) against a thermostat that knows none of
 them. It is not a comparison with a timer, and the thermostat it is compared
 with is the one of the options, not the one the water heater had before.
+
+Known limits:
+
+- The reference tank loses heat with the losses TankWise has learned for the
+  real one (*Heat loss coefficient*). If the real water heater loses more
+  than that (pipes, fittings, a figure not learned yet), a thermostat that
+  keeps it hot all day would lose more still, and the saving shown falls
+  short of the real one.
+- What the real heater takes while Home Assistant is off is never counted,
+  here or in the cost sensors, while the reference tank reheats afterwards
+  for its draws and its losses. A restart in the middle of a heating leaves
+  the saving somewhat high.
 
 ### Notifications
 

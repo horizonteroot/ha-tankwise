@@ -24,8 +24,21 @@ by minute:
 
 The tank starts full, and that first fill is not charged. While the home is
 away both sides stand still: nothing is simulated and nothing is counted.
-Across a gap in the data (a restart, readings missing) nothing is invented
-either: the reference tank is left as it was and the minutes are counted.
+The minutes between two samples more than five minutes apart are counted
+as minutes without data, and both sides are treated alike across them:
+
+* With the integration running all along (the samples stalled) the real
+  side counts what the meter says the heater took meanwhile, so the
+  reference tank is simulated across the stretch too: its losses, its
+  thermostat and the draws of the stretch, each at its time, valued with
+  the same prices as the real energy of the stretch (the ones in force at
+  its end).
+* Across a restart nothing is invented: the real side counts nothing (the
+  meter reading before it is not kept) and the reference tank is left as
+  it was. Known limit: what the real heater took while Home Assistant was
+  off is never counted, while the reference tank still reheats afterwards
+  for the draws and the losses it is given, so a restart during a heating
+  leaves the saving somewhat high.
 
 The real energy and cost are accumulated here again, from the same moment,
 so both sides of the comparison always cover the same time.
@@ -244,6 +257,9 @@ class Reference:
     # What it was last run with (shown next to the result).
     setpoint: float | None = None
     hysteresis: float | None = None
+    # Rebuilt from the store and not updated since (not saved): a long
+    # interval before the first sample is then a restart, not a stall.
+    resumed: bool = False
 
     def _roll(self, moment: datetime) -> None:
         local = moment.astimezone(self.tz).date()
@@ -296,6 +312,7 @@ class Reference:
             # Full, and the first fill is not charged.
             self.heater = ReferenceHeater(setpoint, layers=self.layers)
         last, self.last_update = self.last_update, now
+        resumed, self.resumed = self.resumed, False
         if last is None or self.draws_from is None:
             # The first sample: the draws so far are before the comparison.
             self.draws_from = now
@@ -313,22 +330,39 @@ class Reference:
             # Both sides stand still; draws seen meanwhile are not taken.
             return
         self._add(real_kwh=max(0.0, real_kwh), real_cost=max(0.0, real_cost))
+        # The draws are taken at once, before the interval is simulated;
+        # across a stall, each at its time in it.
+        pending = [(0.0, energy) for _, energy in new]
         if elapsed > MAX_STEP:
-            # A gap: nothing is invented for the time not seen.
             self._add(gap_minutes=elapsed.total_seconds() / 60)
-            elapsed = timedelta(0)
+            if resumed:
+                # A restart: nothing is invented for the time not seen.
+                elapsed = timedelta(0)
+            else:
+                # A stall: the real side counted the stretch, so does this.
+                pending = [
+                    (max(0.0, (start - last).total_seconds()), energy)
+                    for start, energy in new
+                ]
         heater = self.heater
-        for _, energy in new:
-            if energy > 0:
-                unserved = heater.draw(
-                    energy, volume_l=volume_l, mains=mains, minimum=minimum
-                )
-                self._add(unserved_kwh=unserved)
+
+        def take(until: float | None) -> None:
+            while pending and (until is None or pending[0][0] <= until):
+                _, wanted = pending.pop(0)
+                if wanted > 0:
+                    unserved = heater.draw(
+                        wanted, volume_l=volume_l, mains=mains, minimum=minimum
+                    )
+                    self._add(unserved_kwh=unserved)
+
         seconds = elapsed.total_seconds()
+        done = 0.0
         energy = 0.0
         while seconds > 1e-6:
+            take(done)
             step = min(SUBSTEP_SECONDS, seconds)
             seconds -= step
+            done += step
             energy += heater.step(
                 step,
                 volume_l=volume_l,
@@ -338,6 +372,7 @@ class Reference:
                 setpoint=setpoint,
                 hysteresis=hysteresis,
             )
+        take(None)
         if energy <= 0:
             return
         covered = 0.0
@@ -386,6 +421,7 @@ class Reference:
             return cls(
                 tz=tz,
                 layers=layers,
+                resumed=True,
                 heater=ReferenceHeater.from_dict(heater) if heater else None,
                 day=date.fromisoformat(day) if day else None,
                 month=(int(month[0]), int(month[1])) if month else None,

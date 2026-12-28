@@ -70,8 +70,9 @@ TankWise saves.
   `unserved_kwh`, `minutes_without_data`, `reference_temperature` and
   `reference_hysteresis`. Advanced options *Reference thermostat:
   temperature* (60 °C) and *hysteresis* (5 °C). Both sides stand still
-  while the home is away, nothing is made up across a restart or a gap in
-  the data, and the README says what the figure is and is not.
+  while the home is away and are treated alike when samples are missing
+  (both counted across a stall, neither across a restart), and the README
+  says what the figure is and is not, with its known limits.
 
 ### Changed
 

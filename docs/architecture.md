@@ -1379,9 +1379,15 @@ real one.
   accumulated again inside `Reference`, per day, month and in total, so a
   period never compares a whole month of real cost with part of a month of
   reference. Away: nothing runs and nothing is counted on either side.
-  An interval over five minutes is a gap: the real energy is counted (the
-  ledger counts it too), the reference is not stepped, the minutes are
-  reported.
+  An interval over five minutes is reported as minutes without data and
+  both sides are treated alike. A stall (the same `Reference` object was
+  updated before it): the real energy of the stretch is counted (the ledger
+  counts it too), so the reference is stepped across it as well, with the
+  draws at their time, at the prices of the sample that ends it. A restart
+  (the first sample after `from_dict`): the planner does not keep the meter
+  reading, the real side counts nothing and the reference is not stepped.
+  Known limit: the energy the real heater took while off is lost on the
+  real side only.
 - It lives in the store next to the ledger (`control.reference`); a store
   without it starts the comparison at that moment. No backfill from the
   recorder: the draws and prices of the past are not all there.
