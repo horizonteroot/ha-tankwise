@@ -299,6 +299,46 @@ def test_a_gap_invents_nothing() -> None:
     assert reference.total.gap_minutes == pytest.approx(360)
 
 
+def test_a_probe_outage_treats_both_sides_alike() -> None:
+    """The tank probe is out for four hours; the samples keep coming.
+
+    The meters still read, so it is not a gap: the real heater is counted
+    and the reference tank goes on (losses, thermostat) minute by minute.
+    The draw of those hours is only known once the probe is back, with its
+    start inside them: it is taken then, not lost.
+    """
+    reference = Reference(TZ)
+    now = _run(reference, START, 60)
+    before, mean = reference.total.as_dict(), reference.heater.mean
+    assert before["reference_kwh"] == 0  # full, resting
+
+    # The outage: the real heater takes 1 kWh in its first hour.
+    outage = now
+    now = _run(reference, outage, 60, real_w=1000.0, buy=0.25)
+    now = _run(reference, now, 180, buy=0.25)
+    during = reference.total
+    assert during.gap_minutes == 0
+    assert during.real_kwh - before["real_kwh"] == pytest.approx(1.0)
+    assert during.real_cost - before["real_cost"] == pytest.approx(0.25)
+    # The reference tank was not left as it was: it lost heat meanwhile.
+    loss = TANK["ua_w_per_k"] * (mean - TANK["ambient"]) * 4 / 1000
+    stored = VOLUME * WATER_KWH_PER_L_K * (mean - reference.heater.mean)
+    assert stored == pytest.approx(loss, rel=0.05)
+
+    # The probe is back: the model rebuilds the draw of the outage.
+    rebuilt = [(outage + 90 * MINUTE, 2.0)]
+    _run(reference, now, 180, draws=rebuilt, buy=0.25)
+    after = reference.total
+    assert after.gap_minutes == 0
+    assert after.unserved_kwh == 0
+    assert outage + 90 * MINUTE in reference.taken
+    # The thermostat made up for the draw: it was not lost.
+    assert after.reference_kwh > 2.0
+    assert after.reference_cost == pytest.approx(after.reference_kwh * 0.25)
+    # And the real side counted nothing but what the heater took.
+    assert after.real_kwh - before["real_kwh"] == pytest.approx(1.0)
+
+
 def test_away_both_sides_stand_still() -> None:
     reference = Reference(TZ)
     now = _run(reference, START, 60)
