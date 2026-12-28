@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
+import pytest
 from tankwise_model.legionella import (
     LegionellaTracker,
     choose_time,
@@ -149,3 +150,47 @@ def test_the_sun_before_the_deadline_wins_over_a_cheaper_grid_hour() -> None:
         heater_slot_kwh=0.375,
     )
     assert moment == start + timedelta(hours=13)
+
+
+def _choice(minute: int, *, sunny: bool, deadline_slots: int = 142) -> datetime | None:
+    """Choose over 36 hours from a start at ``minute`` past 10:00."""
+    start = T0.replace(hour=10, minute=minute)
+    slots = 36 * 4
+    hours = [(start + timedelta(minutes=15 * slot)).hour for slot in range(slots)]
+    solar = [0.0] * slots
+    if sunny:
+        solar = [0.35 if hour == 13 else 0.0 for hour in hours]
+    return choose_time(
+        start,
+        start + timedelta(minutes=15 * deadline_slots),
+        slot_minutes=15,
+        buy=[0.08 if hour == 3 else 0.20 for hour in hours],  # 03:00-04:00 cheap
+        surplus_value=[0.05] * slots,
+        solar_kwh=solar,
+        heater_slot_kwh=0.375,
+    )
+
+
+@pytest.mark.parametrize("minute", [0, 15, 30, 45])
+def test_a_deadline_inside_the_horizon_whatever_the_quarter(minute: int) -> None:
+    """The deadline two slots before the end of the horizon is inside it.
+
+    Whether a whole hour falls between the deadline and the end of the
+    horizon depends on the quarter the plan starts at; the grid hour must
+    not.
+    """
+    day = T0.replace(hour=0, minute=0)
+    # No sun: the cheapest grid hour, 03:00-04:00 of the next day.
+    assert _choice(minute, sunny=False) == day + timedelta(days=1, hours=4)
+    # With sun: the sunny hour comes first (13:00-14:00 today).
+    assert _choice(minute, sunny=True) == day + timedelta(hours=14)
+
+
+@pytest.mark.parametrize("minute", [0, 15, 30, 45])
+@pytest.mark.parametrize("beyond", [0, 1, 4 * 24])
+def test_a_deadline_beyond_the_horizon_never_takes_the_grid(
+    minute: int, beyond: int
+) -> None:
+    """At the end of the horizon or after it: the sun may still come."""
+    assert _choice(minute, sunny=False, deadline_slots=144 + beyond) is None
+    assert _choice(minute, sunny=True, deadline_slots=144 + beyond) is not None

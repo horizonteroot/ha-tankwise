@@ -231,19 +231,20 @@ def choose_time(
     heater power in each of its slots is sunny: sunny hours come first, the
     one whose surplus is worth least exported. Only when no sunny hour comes
     before the deadline does the grid heat it, at the cheapest hour; and not
-    while the deadline is beyond the horizon (the sun may still come). None:
-    no time chosen now. ``allow_grid`` False: sunny hours only.
+    while the deadline is at the end of the horizon or beyond it (the sun
+    may still come): two instants are compared, whatever the quarter the
+    horizon starts at. None: no time chosen now. ``allow_grid`` False: sunny
+    hours only.
     """
     per_hour = 60 // slot_minutes
     sunny_best: tuple[float, int] | None = None
     grid_best: tuple[float, int] | None = None
-    within = False
+    within = deadline < start + timedelta(minutes=slot_minutes * len(buy))
     for first in range(len(buy) - per_hour + 1):
         moment = start + timedelta(minutes=slot_minutes * (first + per_hour))
         if moment.minute != 0:
             continue
         if moment > deadline:
-            within = True
             break
         window = range(first, first + per_hour)
         if all(solar_kwh[index] >= SUNNY_SHARE * heater_slot_kwh for index in window):
