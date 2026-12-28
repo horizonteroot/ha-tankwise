@@ -195,11 +195,15 @@ water region; everything TankWise learns by itself is folded under
 | Tank probe: restarts in 24 hours (this many restarts of the probe's device or more are a problem; 0 = never) | 3 |
 | Heat for appointments without the tank probe (the backup: while the probe gives no data, heat for the next active appointment from an estimate; the only temperature limit is then the thermostat of the water heater itself; see [Backup without the tank probe](#backup-without-the-tank-probe)) | Off |
 | Maximum time without the probe (how long the backup may heat, counted from the last reading of the probe; 1 to 12 hours) | 6 h |
+| Appointment margin only at a good price (the litres of an appointment above what the guardian checks are bought only when the price is worth the risk of needing them; see [Margin only at a good price](#margin-only-at-a-good-price)) | Off |
+| Maximum cost of a recalibration (when the model needs a heating to the thermostat cut-off, TankWise plans one by itself if it costs no more than this over the plan, 0 to 2 €; 0 = never; see [Recalibration](#recalibration)) | 0 € |
 | *Advanced:* heating power (initial value, then learned) | 1500 W |
 | *Advanced:* ambient temperature without sensor | 20 °C |
 | *Advanced:* thermostat cut-off temperature (initial value, then learned) | 68 °C |
 | *Advanced:* thermostat cut-off power threshold | 50 W |
 | *Advanced:* days between thermostat cut-off calibrations (without a cut-off seen in these days, the next planned full charge, grid included, goes on until the thermostat cuts; 0 = never) | 7 |
+| *Advanced:* reference thermostat, temperature (the plain thermostat the saving is measured against; see [Savings against a plain thermostat](#savings-against-a-plain-thermostat)) | 60 °C |
+| *Advanced:* reference thermostat, hysteresis (how far below that temperature it switches on) | 5 °C |
 | *Advanced:* group days of the usage profile | Workdays and weekends/holidays |
 | *Advanced:* days of each type in the usage profile | 16 |
 | *Advanced:* rescue margin (shower litres a rescue recharge adds over the draws it covers) | 5 L |
@@ -239,19 +243,74 @@ six, none by default. They are added in **Options → Hot water appointments**.
 Each appointment gets entities to adjust it from a dashboard (changes are
 saved in the options): `time.<name>_<appointment>_time`,
 `number.<name>_<appointment>_liters` and `switch.<name>_<appointment>_enabled`.
-The sensor `sensor.<name>_<appointment>_suggested_liters` shows the litres
-actually used during the block (P90 of the last four weeks, raised like the
-plan after recent shortages, at the shower temperature) to help choosing the
-minimum. With a hot water meter the suggestion comes from the measured draws:
-each is worth `litres_tank · (T_tank − T_mains) / (T_shower − T_mains)` litres
-at the shower temperature, with the tank temperature when it started
-(attributes `shower_liters_p50` and `shower_liters_p90`, and `source`);
-`hot_liters_p50` and `hot_liters_p90` give the litres that really left the
-tank. And `sensor.<name>_<appointment>_required_temperature`
-the tank temperature needed when the block starts. If that temperature is
-above the learned thermostat cut-off, `binary_sensor.tankwise_plan_at_risk`
-turns on: even a full tank does not cover the block. From phase 3 the planner
-treats every active appointment as a hard constraint on useful litres.
+The litres an appointment asks for, the sensor that suggests them and the
+temperature they need are explained below.
+
+### The litres of an appointment
+
+The plan, the suggestion, the required temperature and *Insufficient
+capacity* all read one calculation, made from one sample: the days of the
+same type as the day the appointment falls on (the 16 days of the usage
+profile for that type, with or without a hot water meter, weighted by
+recency), and the energy drawn in the block on each of them.
+
+- The block asks for the larger of the appointment minimum (raised while
+  **Guests** is on) and the usage of the block at the quantile of the mode
+  (P90 in Auto, P50 in Eco, P90 × 1.2 in Comfort), plus the margin after
+  recent shortages.
+- `sensor.<name>_<appointment>_suggested_liters` is the P90 of the block the
+  next time the appointment is due, always without the factor of the mode,
+  to help choosing the minimum. Attributes: `next` (that block), `day_type`,
+  `p50`, `days` and `metered_days` (how many of them had a hot water
+  meter), `p90_day` (the day that sets the P90), `hot_liters_p50` and
+  `hot_liters_p90` (litres that really left the tank, with a meter),
+  `source` (`meter` or `probe`) and `by_day_type`, the same figures for each
+  type of day the appointment applies to.
+- `sensor.<name>_<appointment>_required_temperature` is the tank temperature
+  that gives those litres when the block starts. Its attributes are the
+  breakdown: `liters` and `liters_source` (what sets them: `minimum`,
+  `usage` or `guests`), `minimum_liters`, `guests_liters`, `p50_liters`,
+  `p90_liters`, `usage_liters` (the usage at the quantile of the mode),
+  `shortage_margin_liters`, `p90_day`, `days`, `metered_days`,
+  `guardian_liters`, `in_progress`, `cutoff_temperature` and `feasible`. The
+  same breakdown is in every block of the **Heating plan** sensor and of
+  **Insufficient capacity**. If the temperature is above the learned
+  thermostat cut-off, `binary_sensor.tankwise_plan_at_risk` turns on: even a
+  full tank does not cover the block.
+- The [guardian](#guardian), the
+  [backup without the tank probe](#backup-without-the-tank-probe) and the
+  degraded rule keep their own litres, `guardian_liters`: the minimum or the
+  P90 of the block over every day of the last four weeks the appointment
+  applies to, raised by the guests. They do not follow the day type.
+
+### Margin only at a good price
+
+With the option **Appointment margin only at a good price** (off by default)
+the litres of a block are split in two in the Auto and Comfort modes:
+
+- The **firm part** is what the plan must have when the block starts:
+  `min(base, max(guardian_liters + reserve, P50))` plus the margin after
+  shortages, where `base` is what the block asks without that margin. It is
+  never less than what the guardian checks, so the guardian does not have to
+  make up for it.
+- The **margin**, from the firm part up to `base`, is bought only when it is
+  worth it: leaving a kWh of it out costs the plan the mean purchase price
+  of the block times the probability of needing it (the share of the past
+  days of that type that used more than the firm part). A cheap hour or
+  surplus before the block buys it; a dear one does not.
+- When a day does use more, the rescue recharge covers it inside the block
+  as always. In a block in progress the plan must hold the rest of the firm
+  part (what was drawn already counts), never less than the P50 of what is
+  left, plus the rescue margin.
+
+Margin left out does not turn **Plan at risk** on. Each block of the plan and
+the required temperature say what was done: `firm_liters`,
+`optional_liters`, `optional_probability`, `firm_temperature`,
+`optional_left_liters` and `optional_left_reason` (`price`: not worth it at
+those prices; `capacity`: it does not fit in the tank). With the option on,
+`capacity_short_liters` and *Insufficient capacity* count the firm part.
+With the option off the plan is the one of 0.32. Eco has no margin: it
+already asks for the P50.
 
 ## Guests and atypical days
 
@@ -336,10 +395,10 @@ are translated.
 | Anti-legionella status | What the anti-legionella protection is doing: `weekly` (the weekly cycle), `away_off`, `away_solar_only` or `away_normal` (the home is away, with the policy of the option), `return_pending` (the return cycle is planned and not done yet) or `disabled` (the switch is off). Attributes: `away`, `away_since`, `away_policy`, `return_cycle_pending`, `return_cycle_since` and `solar_heating_blocked` (see [Home away](#home-away)) |
 | Actuator | What switches the element and what it is doing: `automatic` or `manual` (regulator), `on` or `off` (plug), `none`. Attributes: `type` (`regulator`, `switch`, `none`), `mode`, `regulator_mode` (the regulator's own mode entity), `percent` (regulator output, 0 to 100; a sensor in W is compared with the learned power), `on`, `heating`, `power_w`, `entity_id` (the entity TankWise switches) and `pending_mode` (the state TankWise has just ordered and the actuator has not confirmed yet, for a few seconds at most; empty otherwise). It follows the entities of the actuator as they change, without waiting for the next sample |
 | Estimated outlet temperature | Temperature of the hot layer at the outlet. With the probe at the top, what it sees: the modelled temperature plus the expected stratification. With the probe in the thermostat's sheath, the temperature of the last full charge less the losses (draws do not lower it while hot water remains) |
-| Model status | `calibrated`, `learning` or `uncertain`; attributes `reason`, `missing` (what is needed to calibrate), the `samples` of each learned parameter, the rest windows not used for the heat losses by reason (`loss_rejections`, `last_loss_rejection`), the intervals between cut-offs not used for the energy balance (`loss_balance_rejections`), and the time constant of the mixing of the hot layer at rest (`mixing_tau_hours`, 6 h until learned) |
+| Model status | `calibrated`, `learning` or `uncertain`; attributes `reason`, `missing` (what is needed to calibrate), the `samples` of each learned parameter, the rest windows not used for the heat losses by reason (`loss_rejections`, `last_loss_rejection`), the intervals between cut-offs not used for the energy balance (`loss_balance_rejections`), the time constant of the mixing of the hot layer at rest (`mixing_tau_hours`, 6 h until learned), and the [recalibration](#recalibration): `recalibration` (`off`, `not_needed`, `waiting`, `planned`, `running`, `too_expensive` or `given_up`), `recalibration_reason`, `recalibration_time`, `recalibration_source`, `recalibration_estimated_cost`, `recalibration_max_cost`, `recalibration_failures`, `recalibration_running` and `last_recalibration` |
 | Last draw | Start of the last hot water draw, with its energy, litres (with a hot water meter), minimum temperature and whether there was a shortage. With an immersion outlet probe also what was measured: `energy_measured_kwh` (energy delivered after the purge of the pipe), `outlet_stable_temperature`, `purge_liters` and `inlet_temperature` (the inlet during this draw, when the inlet probe found it steady) |
 | Hot water shortages (7 days) | Draws that took the water at least 1.5 °C below the minimum comfort temperature (with the outlet probe: below comfort while it flowed). Attribute `events`: each shortage of the last 7 days with its `start`, `end`, `liters` drawn, `short_liters` (litres that came out below comfort, with the outlet probe), `missing_kwh` (what they lacked to reach the shower temperature), `min_temperature`, and the appointment `block` it fell in or the `near_block` within 2 hours |
-| Insufficient capacity | Shower litres the most demanding appointment block of the plan cannot fit in a full tank (0: every block fits). Attribute `blocks`: each block with `required_liters`, `full_tank_liters`, `short_liters` and the `rescue_kwh` planned inside it. Explains the reheating between showers |
+| Insufficient capacity | Shower litres the most demanding appointment block of the plan cannot fit in a full tank (0: every block fits). Attribute `blocks`: each block with `required_liters`, `full_tank_liters`, `short_liters`, the `rescue_kwh` planned inside it and [where its litres come from](#the-litres-of-an-appointment). Explains the reheating between showers |
 | Model accuracy (diagnostic) | Mean error, in litres, between the useful litres the model promised when each of the last 10 draws started and what the immersion outlet probe then measured. Attributes: `error_percent`, `bias_liters` (positive: the model promised more), `samples`, `probe_offset` (how much the tank probe reads above the water delivered), `purge_liters` and `discarded_shortages`. A draw that did not run out is compared with the litres served plus those the model holds afterwards, so it is only a sample while a probe can still vouch for what is left: not once the cold water has reached a probe in the sheath. Unknown without an immersion outlet probe and a hot water meter |
 | Model temperature error (diagnostic) | Mean absolute difference, in °C, between the temperature the model gave the hot layer when each of the last 20 draws started (before that draw anchors the model to the outlet) and the steady temperature the immersion outlet probe then measured. Draws while the element heats count too. Not a sample: a draw that did not purge the pipe, a hot water shortage, litres counted across a gap of the meter, a maintenance window, and a draw that started in the first 10 minutes after a start of the integration. Draws under the *minimum litres* of the advanced options (3 L) are kept but left out. Attributes: `samples`, `bias` (mean of model minus outlet: negative, the water was hotter than the model said), `max_abs_error`, `last_error`, `last_model_temperature`, `last_outlet_temperature`, `last_draw_start`, `minimum_liters` and `draws` (the last 10: `start`, `liters`, `model`, `outlet`, `while_heating`). Kept across restarts; the first start fills it from the recorded history of *Last draw*. Unknown without an immersion outlet probe and a hot water meter |
 | Guardian active (binary) | On while the [guardian](#guardian) heats for an appointment that was not covered. Attributes: `enabled` and the last intervention (`appointment`, `due`, `started`, `available_liters`, `needed_liters`, `ended`, `end_reason`, `end_liters`) |
@@ -416,7 +475,9 @@ contradict the plan are logged there.
 | `<appointment>` predicted temperature | Temperature the plan expects when the block starts |
 | Water heater cost today / this month | Real cost: grid at the purchase price, surplus at its value |
 | Planned cost today / this month | What the plan spends |
-| Estimated savings this month | Real cost minus planned cost |
+| Real minus planned cost this month | Real cost minus planned cost: how far the month is from the plan, not a saving. It was called *Estimated savings this month* before 0.33; the entity is the same |
+| Cost with a plain thermostat today / this month | What the same water heater would have cost with a thermostat that heats whenever it asks (see [Savings against a plain thermostat](#savings-against-a-plain-thermostat)) |
+| Savings against a plain thermostat today / this month / in total | That cost minus the real one over the same time: positive when TankWise spent less |
 | Rescue recharges energy / cost this month | kWh and € of rescue recharges |
 | Surplus compensation / energy term this period, compensation cap margin | Automatic compensation cap (see below) |
 | Planned grid heating (binary) | The current slot of the plan heats from the grid |
@@ -447,6 +508,82 @@ rescue recharge decide.
   `tankwise_guardian` (`event`: `started` or `ended`) and is kept across
   restarts. The **Guardian active** binary sensor shows the last one.
 - The **Guardian** switch turns it off; so does 0 minutes in the option.
+
+### Recalibration
+
+The model is sure of what the tank holds only after a heating that reaches
+the thermostat cut-off. After a long gap in the data it stays `uncertain`
+(`data_gap`) until one happens, and the plan seldom fills the tank by
+itself. With **Maximum cost of a recalibration** above 0 € (0, never, by
+default) TankWise plans that heating:
+
+- **When it is needed**: the model has been uncertain by a gap in the data
+  for 12 hours, or no cut-off was seen for the days of *days between
+  thermostat cut-off calibrations*. The tank probe must have read without a
+  break for 30 minutes.
+- **When it is done**: with an anti-legionella cycle or a full charge
+  already in the plan, right after it. Otherwise the tank must be full at
+  the end of an hour with expected surplus, or of the cheapest grid hour of
+  the horizon outside the appointment blocks when no sunny hour comes. The
+  time is worked out again every hour and when the prices change.
+- **What it may cost**: the plan with that target against the plan without
+  it, the surplus valued at what it is worth exported. Above the limit it
+  is not done (`too_expensive`) and it is looked at again later. While it
+  runs, the energy the heater takes from the moment the plan would have
+  stopped is counted the same way, and the heating stops at the limit.
+- **How it ends**: when the thermostat cuts, after two hours at most, at the
+  cost limit, or when anything below stops it. Every safety applies, the
+  safety maximum included.
+- **One attempt a day.** After three attempts in a row without a cut-off it
+  stops trying (`given_up`, with a logbook entry) until a cut-off is seen or
+  the reason changes.
+- **Never** with the home away or in Holiday, in Shadow or Off, in a
+  maintenance window, in degraded mode, without the tank probe, with the
+  backup without the probe acting, during a boost or while the guardian
+  heats. A boost and the appointments come first.
+
+It is written to the logbook when it is planned, when it starts and when it
+ends (with the kWh and the cost over the plan), it survives a restart of
+Home Assistant without a second attempt, and **Model status** shows it.
+
+### Savings against a plain thermostat
+
+*Real minus planned cost* says how far the month is from the plan. What
+TankWise saves is something else: the cost of the same water heater left to
+a plain thermostat, minus what it really cost. TankWise simulates that
+thermostat next to the real heater, minute by minute:
+
+- The same tank: volume, learned heat losses and heating power, mains and
+  room temperature. A column of 20 layers with the cold water coming in at
+  the bottom and the thermostat in the lower third.
+- The thermostat of the advanced options (60 °C with 5 °C of hysteresis by
+  default): it heats whenever the water at its height falls below 55 °C,
+  at any hour and at any price.
+- The same hot water: every draw of the real heater is taken from the
+  reference tank by the energy it delivered. Water the reference could not
+  have given warm enough is not served and is counted (`unserved_kwh`).
+- The same prices: the purchase price from the grid, and the value of the
+  surplus only for the part the surplus of the house would have covered
+  (what the house exports at that moment plus what the real heater takes
+  from the sun). Without an export sensor all of it is bought.
+
+The reference tank starts full and that first fill is not charged. The
+comparison starts when 0.33 is installed: nothing is worked out for the
+days before, and the first month counts from that moment. Both sides are
+always counted from the same `since`. While the home is away both stand
+still. Across a restart or a gap in the data nothing is invented: the
+reference tank is left as it was and the minutes are counted
+(`minutes_without_data`).
+
+Attributes of the five sensors: `since`, `real_kwh`, `real_cost`,
+`reference_kwh`, `reference_cost`, `percentage` (the saving over the
+reference cost), `unserved_kwh`, `minutes_without_data`,
+`reference_temperature` and `reference_hysteresis`.
+
+It is a simulation and has the limits of one: it measures the whole system
+(plan, surplus and prices together) against a thermostat that knows none of
+them. It is not a comparison with a timer, and the thermostat it is compared
+with is the one of the options, not the one the water heater had before.
 
 ### Notifications
 

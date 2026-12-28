@@ -326,6 +326,44 @@ so the block it fell in is forecast with what was missing.
 litres must cover the larger of the appointment minimum and the P90 of the
 litres used in the whole block, without reheating inside it.
 
+### One calculation for the litres of an appointment (0.33)
+
+Until 0.32 the plan took the block from the forecast (the days of the type
+of the day it falls on) while the suggestion, the required temperature and
+the guardian took the P90 of every day of four weeks together. For an
+appointment that applies every day the two disagreed whenever workdays and
+weekends differ. Now `DemandModel.window_stats` gives one sample for a
+block, the energy drawn in it on each of the days of its type (the same
+days and weights as the forecast), and `appointments.breakdown` turns it
+into the litres: minimum, guests, P50, P90, the usage at the quantile of the
+mode, the margin after shortages, what sets the result and the day that sets
+the P90. `planning.appointment_blocks` builds the blocks of the plan from
+it, and the suggestion (`appointments.suggestion`, always the P90 of the
+next block, per day type), the required temperature and *Insufficient
+capacity* publish the same object.
+
+The guardian, the backup without the probe and the degraded rule are left
+on the old figure on purpose (`appointment_usage`, published as
+`guardian_liters`): they are last-resort checks tuned on it, and moving
+them would change when they fire.
+
+### Margin only at a good price (0.33)
+
+`Block` carries `firm_kwh` and `optional_weight`. The firm part
+(`min(base, max(guardian_liters + reserve, P50))` plus the margin after
+shortages) is the hard requirement: the start shortfall, the block floor
+and the rescue use `Block.hard_kwh`. The rest up to the base is a
+preference: missing it at the start of the block costs
+`optional_weight · mean purchase price of the block` per kWh, with
+`optional_weight` the weighted share of the past days of that type that
+drew more than the firm part (`WindowStats.share_above`). So the dynamic
+programme buys the margin where a kWh costs less than the expected price of
+rescuing it. It is not a shortfall: `Plan.at_risk` does not see it, and
+`BlockResult` reports `optional_left_liters` with the reason (`price` or
+`capacity`). The firm part is never below what the guardian checks, so the
+guardian does not undo the saving at the last moment. With the option off
+`firm_kwh` is None and the optimiser is the one of 0.32.
+
 ### Atypical days and guests (0.26)
 
 A day with guests is real demand but not a usual day. Two separate things
@@ -466,6 +504,10 @@ Dynamic programming over 144 slots of 15 minutes:
   `full_liters` (what a full tank gives inside a block, down to its floor);
   `capacity_short_liters` is the difference, published per block and as
   the *Insufficient capacity* sensor.
+- **Recalibration** (0.33): optionally the tank must be full at the start of
+  one slot (`PlanInput.full_target`), a soft target like the anti-legionella
+  one that does not flag the plan at risk. See *Recalibration* in the
+  controller.
 - **Anti-legionella**: optionally a target temperature at one slot, at the
   end of the sunny hour (expected surplus covering 70 % of the heater in
   each slot) whose surplus is worth least before the weekly deadline; the
@@ -632,6 +674,37 @@ open and a repair issue gives the reason.
 Orders are sent on changes of the desired state and retried if they do not
 take effect; an external order is respected until the next change. Every
 order is written to the logbook with its reason.
+
+### Recalibration (0.33)
+
+`model/recalibration.py` is the state of a heating to the cut-off planned
+by TankWise itself: why it is needed (`need`: uncertain by `data_gap` for 12
+hours, or the calibration days of the options), whether it may be tried
+(one attempt a day, three failures and no more until a cut-off or a new
+reason), what the planner chose and the attempt in progress with its real
+extra energy and cost. It is off unless the option sets a cost limit, and
+then the controller is the one of 0.32.
+
+- The controller updates it every minute (`_update_recalibration`) with what
+  blocks it: a mode that does not act, away, maintenance, no probe, degraded
+  mode, the backup without the probe, a boost, the guardian heating, the
+  safety cut. The probe must be stable for 30 minutes, the criterion of the
+  backup (`ProbeFallback.reliable_for`).
+- The planner chooses the time when it is due, at most once an hour and when
+  the prices change (`_async_plan_recalibration`): an anti-legionella cycle
+  or a full charge already in the plan carry it for nothing; otherwise
+  `legionella.choose_time` (sunny hours first, else the cheapest grid hour)
+  over the slots outside the appointment blocks, and one more run of the
+  optimiser with `full_target`. That plan is kept only if it costs no more
+  than the limit over the plan without it and puts nothing at risk. Between
+  evaluations the target stays in the plan input.
+- At that time, with the plan done heating and the model within 5 °C of
+  full, the existing cut-off calibration (`_calibration`, two hours at most)
+  goes on until the thermostat cuts. The energy taken meanwhile is the extra
+  (the plan would have stopped there), valued as the cost accounting does,
+  and the heating stops when it reaches the limit.
+- The attempt is saved at once when it starts and ends, so a restart
+  neither loses it nor repeats it.
 
 ### Actuator
 
@@ -1278,6 +1351,41 @@ hand, the cold water sensor when it has a value, the regional table.
     restored.
   - Nothing is learned during a maintenance window.
 
+## Savings against a plain thermostat (0.33)
+
+"Real cost minus planned cost" is a deviation from the plan, not a saving,
+and its sensor is now named for what it is. The saving needs a baseline: the
+same heater without TankWise. `model/reference.py` simulates it next to the
+real one.
+
+- **The tank**: 20 equal layers, plug flow (a draw shifts the column up and
+  mains water comes in at the bottom, at most one layer per step so the
+  front does not smear more than the layers do), the element at the bottom
+  with its heat rising (adjacent layers are pooled so none is warmer than
+  the one above), losses per layer with the learned UA, and a thermostat in
+  the lower third with a setpoint and a hysteresis. 20 against 50 layers
+  changes the energy and the cost of a week by under 3 %, and a minute of
+  it costs next to nothing (a test checks both).
+- **The draws** are the detected ones, by `demand_kwh` (delivered energy
+  plus what was missing). They are taken from the reference tank when they
+  are first seen, remembered by their start for three days so a slow draw
+  detected late is neither lost nor taken twice. What the top of the
+  reference tank could not give above the comfort minimum is unserved.
+- **The cost** follows the ledger: purchase price, and the surplus value
+  for the part of the energy the house surplus covers in that interval
+  (export plus the power the real heater takes from surplus). No export
+  sensor: all bought.
+- **Both sides from the same moment.** The real energy and cost are
+  accumulated again inside `Reference`, per day, month and in total, so a
+  period never compares a whole month of real cost with part of a month of
+  reference. Away: nothing runs and nothing is counted on either side.
+  An interval over five minutes is a gap: the real energy is counted (the
+  ledger counts it too), the reference is not stepped, the minutes are
+  reported.
+- It lives in the store next to the ledger (`control.reference`); a store
+  without it starts the comparison at that moment. No backfill from the
+  recorder: the draws and prices of the past are not all there.
+
 ## Testing
 
 - `tests/model`: unit tests of the pure models, with a tank simulator (noise,
@@ -1287,6 +1395,11 @@ hand, the cold water sensor when it has a value, the regional table.
 - `frontend/scripts/smoke.mjs`: the card in a headless Chrome over the demo
   page (the four example states, 50 and 150 L tanks, the dial with drag,
   keyboard, countdown and cancellation, the editor, both languages).
+- `tests/simulation/margin_bench.py`: the appointment margin against a list
+  of draws served minute by minute by a simulated tank, with the plan made
+  again every 15 minutes, the guardian and the rescue, with the margin firm
+  and only at a good price; `test_margin_bench.py` runs it on a made-up
+  household.
 - `tests/simulation`: replay of an exported history (anonymised exports in
   `tests/fixtures/history_*`): the learned profile and a walk-forward bench comparing the
   plan with what really happened, with and without a surplus forecast.

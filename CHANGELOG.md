@@ -7,6 +7,121 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-28
+
+Three things that did not add up. An evening appointment showed one figure
+as "suggested litres" and the plan heated for another, because one looked
+at every day together and the other at the days of that type. A model left
+uncertain by a gap in the data stayed so for days, waiting for a heating to
+the cut-off that the plan had no reason to make. And "estimated savings"
+was the real cost minus the planned one, which says nothing about what
+TankWise saves.
+
+### Added
+
+- **Appointment margin only at a good price** (Options → Parameters, off by
+  default). In Auto and Comfort the litres of an appointment are split: a
+  firm part the plan must have when the block starts
+  (`min(base, max(guardian_liters + reserve, P50))` plus the margin after
+  shortages) and a margin up to what the block asked before, bought only
+  when its price is worth the probability of needing it. A day that does
+  use more is covered by the rescue recharge, as always. Margin left out
+  does not turn *Plan at risk* on, and each block says what was done:
+  `firm_liters`, `optional_liters`, `optional_probability`,
+  `firm_temperature`, `optional_left_liters` and `optional_left_reason`
+  (`price` or `capacity`). With the option on, `capacity_short_liters` and
+  *Insufficient capacity* count the firm part.
+- **Where the litres of an appointment come from**, in every block of
+  *Heating plan* and *Insufficient capacity* and in the attributes of
+  `<appointment> required temperature`: `liters`, `liters_source`
+  (`minimum`, `usage` or `guests`), `minimum_liters`, `guests_liters`,
+  `p50_liters`, `p90_liters`, `usage_liters`, `shortage_margin_liters`,
+  `p90_day` (the day that sets the P90), `days`, `metered_days`,
+  `guardian_liters` and `in_progress`.
+- **Recalibration within a cost limit**: option *Maximum cost of a
+  recalibration* (Options → Parameters, 0 to 2 € in steps of 0.05; 0, the
+  default, never). When the model has been uncertain by a gap in the data
+  for 12 hours, or no thermostat cut-off was seen for the calibration days
+  of the options, and the probe has read without a break for 30 minutes,
+  TankWise plans a heating to the cut-off: with an anti-legionella cycle or
+  a full charge already planned, else at the end of a sunny hour, else of
+  the cheapest grid hour outside the appointments. It is done only if it
+  costs no more than the limit over the plan without it (the surplus at
+  its exported value), and it stops at the cut-off, after two hours, at the
+  limit, or when the home is left, a boost starts, a maintenance window
+  opens or the probe is lost. One attempt a day; after three in a row
+  without a cut-off, no more until a cut-off is seen or the reason changes.
+  Never in Shadow, Off, Holiday, away, maintenance, degraded mode, without
+  the probe or with the backup acting. *Model status* shows it
+  (`recalibration`: `off`, `not_needed`, `waiting`, `planned`, `running`,
+  `too_expensive` or `given_up`; `recalibration_reason`,
+  `recalibration_time`, `recalibration_source`,
+  `recalibration_estimated_cost`, `recalibration_max_cost`,
+  `recalibration_failures`, `recalibration_running`, `last_recalibration`)
+  and the logbook says when it is planned, started and ended, with its kWh
+  and cost.
+- **Savings against a plain thermostat**: the same water heater (volume,
+  learned losses and power, mains and room temperature, the same draws)
+  simulated with a thermostat that heats whenever it asks, valued with the
+  same prices. New sensors *Cost with a plain thermostat* (today, this
+  month) and *Savings against a plain thermostat* (today, this month, in
+  total), positive when TankWise spent less, with `since`, `real_kwh`,
+  `real_cost`, `reference_kwh`, `reference_cost`, `percentage`,
+  `unserved_kwh`, `minutes_without_data`, `reference_temperature` and
+  `reference_hysteresis`. Advanced options *Reference thermostat:
+  temperature* (60 °C) and *hysteresis* (5 °C). Both sides stand still
+  while the home is away, nothing is made up across a restart or a gap in
+  the data, and the README says what the figure is and is not.
+
+### Changed
+
+- **One calculation for the litres of an appointment.** The plan, the
+  suggested litres, the required temperature and *Insufficient capacity*
+  now read the same figures from the same sample: the days of the same
+  type as the day the appointment falls on (the 16 days of the usage
+  profile, with or without a hot water meter). Quantiles and weights are
+  the ones the plan already used, so the plan does not change.
+- **Suggested litres** is the P90 of the block the next time the
+  appointment is due (without the factor of the mode and without the
+  margin after shortages), with `next`, `day_type`, `p50`, `days`,
+  `metered_days`, `p90_day`, `hot_liters_p50`, `hot_liters_p90`, `source`
+  and `by_day_type` (the figures for each type of day it applies to). The
+  attributes `shower_liters_p50` and `shower_liters_p90` are gone: the
+  state and `p50` are those litres.
+- **Required temperature** follows the litres of the plan, with the
+  quantile of the mode (P50 in Eco, P90 × 1.2 in Comfort); before it was
+  always the four-week P90.
+- The guardian, the backup without the tank probe and the degraded rule
+  ask for exactly what they asked in 0.32 (the minimum or the P90 of the
+  last four weeks over every day, raised by the guests), now visible as
+  `guardian_liters`.
+- *Estimated savings this month* is now called **Real minus planned cost
+  this month**, which is what it always was. Same entity, same value.
+
+### Fixed
+
+- The suggested litres and the required temperature of an appointment
+  could disagree with what the plan heated for when workdays and weekends
+  differ.
+
+### When updating
+
+- Nothing to migrate: the config entry and the store keep their versions
+  and everything learned (a test loads the entry and the store of 0.32.1).
+  The four new options take their defaults and, with them, the control is
+  the one of 0.32.1: the margin stays firm and no recalibration is planned.
+- **The value of `<appointment> suggested litres` and of `<appointment>
+  required temperature` can change** on updating, for appointments whose
+  days are not all of one type: they now follow the days of the type of
+  the next block. Automations or cards that read `shower_liters_p50` /
+  `shower_liters_p90` should read the state and `p50` instead.
+- The saving against a plain thermostat starts counting when 0.33 is
+  installed; the first month covers from that moment (`since`). Five new
+  sensors appear, enabled.
+- To let TankWise recalibrate by itself, set *Maximum cost of a
+  recalibration* (for example 0.30 €). To try the margin at a good price,
+  switch the option on and watch `optional_left_liters` in the plan.
+
 ## [0.32.1] - 2026-12-25
 
 A tank probe was offline for 233 minutes. When it came back the model was
