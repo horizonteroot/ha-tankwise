@@ -524,13 +524,41 @@ default) TankWise plans that heating:
 - **When it is done**: with an anti-legionella cycle or a full charge
   already in the plan, right after it. Otherwise the tank must be full at
   the end of an hour with expected surplus, or of the cheapest grid hour of
-  the horizon outside the appointment blocks when no sunny hour comes. The
-  time is worked out again every hour and when the prices change.
-- **What it may cost**: the plan with that target against the plan without
-  it, the surplus valued at what it is worth exported. Above the limit it
-  is not done (`too_expensive`) and it is looked at again later. While it
-  runs, the energy the heater takes from the moment the plan would have
-  stopped is counted the same way, and the heating stops at the limit.
+  the horizon outside the appointment blocks when no sunny hour comes; never
+  at a time the element cannot fill the tank by.
+- **A full charge is waited for a day at most**, counted from the moment
+  the recalibration is needed and may be done. A plan can promise one for
+  tomorrow every day and never make it: after 24 hours only a full charge
+  that ends within 2 hours counts, and otherwise a time of its own is
+  chosen. An anti-legionella cycle with a time in the plan is still waited
+  for.
+- **The chosen time holds.** It is checked every hour and when the prices
+  change, but it only moves if it is no longer allowed, if it would cost
+  more than the limit, or if new prices bring a better one before the
+  heating that fills the tank for it has started. From then until an hour
+  after the chosen time it does not move. If the tank was filled and the
+  heating to the cut-off still did not start (the model was not within 5 °C
+  of full, or something below blocked it), that fill is the attempt of the
+  day (`missed`): it is not paid again the same day.
+- **What it may cost**: the limit is for the whole extra cost of one
+  attempt, which has two parts.
+  - *The fill*: what the plan with the tank full at that time costs more
+    than the plan without that target, both worked out from the same data,
+    the surplus valued at what it is worth exported. It is an estimate, the
+    one of the last plan before the heating that fills the tank starts: the
+    energy of the fill cannot be metered apart from what the plan would
+    have bought anyway. With an anti-legionella cycle or a full charge of
+    the plan it is zero.
+  - *The final stretch*, from full by the model to the thermostat cut-off:
+    metered, all of it extra. Beforehand it is estimated with the energy the
+    last attempts took or, with none known, the energy to heat the whole
+    tank 5 °C, at the dearest purchase price of the hour after the chosen
+    time.
+
+  A time is chosen only if the sum is expected to stay within the limit
+  (otherwise `too_expensive`, looked at again later), and the heating stops
+  when the fill plus the metered stretch reach it. With the limit set to 0
+  while one is running, it stops at the next update.
 - **How it ends**: when the thermostat cuts, after two hours at most, at the
   cost limit, or when anything below stops it. Every safety applies, the
   safety maximum included.
@@ -543,8 +571,12 @@ default) TankWise plans that heating:
   heats. A boost and the appointments come first.
 
 It is written to the logbook when it is planned, when it starts and when it
-ends (with the kWh and the cost over the plan), it survives a restart of
-Home Assistant without a second attempt, and **Model status** shows it.
+ends (with the kWh of the final stretch and the whole cost over the plan),
+it survives a restart of Home Assistant without a second attempt and with
+what was already spent, and **Model status** shows it:
+`recalibration_estimated_cost` is the sum expected, and
+`recalibration_running` and `last_recalibration` carry `cost` (the final
+stretch), `fill_cost` and `total_cost`.
 
 ### Savings against a plain thermostat
 

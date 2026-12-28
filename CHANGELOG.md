@@ -7,6 +7,64 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.33.1] - 2026-12-28
+
+With *Maximum cost of a recalibration* above 0 the recalibration of 0.33.0
+often did not start, and the limit did not cover all that was spent. With
+the option at 0, the default, nothing changes.
+
+### Fixed
+
+- **The grid hour was not found half of the time.** When the plan started
+  at minute 30 or 45 of the hour, no grid hour was found for the
+  recalibration and it stayed in `waiting`, forgetting a time already
+  chosen. Whether the deadline is inside the horizon is now decided by
+  comparing the two instants. The weekly anti-legionella cycle uses the
+  same rule: with its deadline at the end of the horizon or beyond, the
+  grid is still not taken.
+- **The chosen time ran away.** Working the time out again inside the
+  chosen hour could not choose it again and moved it, as far as the next
+  day; and a new plan at the very minute of the time moved it before the
+  controller saw it. A time of its own now holds: it is only moved if it is
+  no longer allowed, costs more than the limit, or new prices bring a better
+  one before the heating that fills the tank has started; from then until an
+  hour after the time it does not move, and neither a short block (the
+  guardian heating) nor a change of the reason drops it. A tank filled for
+  it without the heating to the cut-off starting is now the attempt of the
+  day (`missed` in `last_recalibration`, with its logbook entry), so the
+  fill is not paid again the same day.
+- **A time the tank could not be filled by** was accepted when it looked
+  cheap: the fill was paid and the heating to the cut-off did not start.
+  Such a time is no longer taken.
+- **A full charge promised for tomorrow was waited for ever.** It is waited
+  for 24 hours at most from the moment the recalibration is needed and may
+  be done (kept across restarts); after that only a full charge that ends
+  within 2 hours counts, and otherwise a time of its own is chosen. An
+  anti-legionella cycle with a time in the plan is still waited for.
+- **The limit now covers the whole extra cost.** It was compared with the
+  estimated cost of filling the tank and then again, from zero, with the
+  real cost from full to the cut-off: an attempt could cost about twice the
+  limit. The estimate now includes the final stretch (the energy of the
+  last attempts or, with none known, the whole tank 5 °C, at the dearest
+  price of the hour that follows), with an anti-legionella cycle or a full
+  charge too, and the attempt stops when the fill plus the metered stretch
+  reach the limit. `recalibration_running` and `last_recalibration` gain
+  `fill_cost` and `total_cost`; `recalibration_estimated_cost` is the sum.
+- **The limit set to 0 with an attempt in progress** did not stop it: it
+  went on to the cut-off or the two hours. It now stops at the next update
+  (`interrupted`, not counted as a failure).
+
+### When updating
+
+- Nothing to do and nothing to migrate: the store only gains fields, and
+  with *Maximum cost of a recalibration* at 0 TankWise behaves as 0.33.0.
+- With a limit set, the same amount now buys less: it has to cover the
+  final stretch too (some 0.10 € for a 100 L tank at 0.20 €/kWh until an
+  attempt has measured it). If *Model status* shows `too_expensive` with a
+  `recalibration_estimated_cost` just above your limit, raise the limit to
+  what you accept for the whole attempt.
+- No new SolarSplit version is needed.
+
 ## [0.33.0] - 2026-12-28
 
 Three things that did not add up. An evening appointment showed one figure

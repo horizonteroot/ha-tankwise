@@ -695,9 +695,40 @@ then the controller is the one of 0.32.
   or a full charge already in the plan carry it for nothing; otherwise
   `legionella.choose_time` (sunny hours first, else the cheapest grid hour)
   over the slots outside the appointment blocks, and one more run of the
-  optimiser with `full_target`. That plan is kept only if it costs no more
-  than the limit over the plan without it and puts nothing at risk. Between
-  evaluations the target stays in the plan input.
+  optimiser with `full_target`. That plan is kept only if its whole extra
+  cost fits in the limit and it puts nothing at risk. Between evaluations
+  the target stays in the plan input.
+- **The limit is the sum (0.33.1).** The fill is `cost(plan with the
+  target) - cost(plan without)`, both from the same `PlanInput`; the final
+  stretch is estimated with `Recalibration.stretch_kwh` (what the last
+  attempts took) or `stretch_energy` (the whole tank `START_MARGIN` degrees),
+  at the dearest purchase price of the hour after the target. The fill is
+  frozen when the heating that fills the tank starts (`fill_begins`: the
+  first slot where the plan with the target heats more than the plan
+  without, `first_difference`); in the hour before it the cost is worked out
+  with every plan. `Attempt.fill_cost` carries it into the attempt, and
+  `over_budget` is `fill_cost + cost >= max_cost`, or at once with the limit
+  at zero. A target the plan does not reach within `FILL_MARGIN` of full is
+  not taken (`heating_slots` rules out the hours too soon beforehand).
+- **The time holds (0.33.1).** `choose_time` only offers whole hours from
+  now, so working it out again inside the chosen hour could never find it:
+  a time of its own is kept (`_async_plan_recalibration` evaluates it
+  first) unless it is blocked by an appointment, over the limit, or beaten
+  by a better one with new prices before `fill_begins`. `Recalibration.held`
+  stops any evaluation from `fill_begins` (and, for every source, from the
+  time itself: the planner runs before the controller) until
+  `START_GRACE` after it. A fill that ends in no attempt is closed by
+  `update` as `Result.MISSED`: the attempt of the day, a failure, logged. A
+  block during the fill does not drop the time, and neither does a change
+  of reason.
+- **The wait for a full charge (0.33.1).** `full_charge_slot` looks at the
+  whole horizon, and a plan may promise a full charge for tomorrow every
+  day. `possible_since` (saved) is when the recalibration was first needed
+  and allowed; after `FULL_CHARGE_WAIT` only a full charge ending within
+  `FULL_CHARGE_SOON` is taken. `legionella.choose_time` now decides whether
+  the deadline is inside the horizon by comparing instants: before, a plan
+  starting at minute 30 or 45 found no grid hour for a deadline two slots
+  before the end.
 - At that time, with the plan done heating and the model within 5 °C of
   full, the existing cut-off calibration (`_calibration`, two hours at most)
   goes on until the thermostat cuts. The energy taken meanwhile is the extra
@@ -705,6 +736,10 @@ then the controller is the one of 0.32.
   and the heating stops when it reaches the limit.
 - The attempt is saved at once when it starts and ends, so a restart
   neither loses it nor repeats it.
+- `tests/integration/test_recalibration_loop.py` closes the loop: the real
+  planner and controller against a simulated tank and thermostat for 62
+  hours, minute by minute, with and without sun, a low and a normal demand
+  and a start in each quarter of the hour.
 
 ### Actuator
 
