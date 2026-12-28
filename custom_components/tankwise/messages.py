@@ -158,6 +158,32 @@ MESSAGES: dict[str, dict[str, str]] = {
             "The water heater is already at {temperature} °C, as good as at the "
             "boost target ({target} °C). The boost was not started."
         ),
+        "recalibration_planned": (
+            "Recalibration planned for {time}, {source}: heating to the "
+            "thermostat cut-off for about {cost} € over the plan"
+        ),
+        "recalibration_source_sun": "with the expected surplus",
+        "recalibration_source_grid": "from the grid at its cheapest hour",
+        "recalibration_source_anti_legionella": "with the anti-legionella cycle",
+        "recalibration_source_full_charge": "with a full charge already planned",
+        "recalibration_started": (
+            "Recalibration: heating until the thermostat cuts ({reason})"
+        ),
+        "recalibration_reason_data_gap": (
+            "the model is uncertain after a gap in the data"
+        ),
+        "recalibration_reason_no_cutoff": "no thermostat cut-off for too long",
+        "recalibration_ended": (
+            "Recalibration ended: {result}; {kwh} kWh and {cost} € over the plan"
+        ),
+        "recalibration_result_cutoff": "the thermostat cut, the model is calibrated",
+        "recalibration_result_timeout": "no cut-off in two hours",
+        "recalibration_result_budget": "the cost limit was reached",
+        "recalibration_result_interrupted": "interrupted before the cut-off",
+        "recalibration_given_up": (
+            "Recalibration: {count} attempts in a row without a thermostat "
+            "cut-off; no more until a cut-off is seen or the reason changes"
+        ),
         "guardian_started": (
             "Guardian: heating for {name} ({time}): {available} useful L "
             "available, {needed} L needed"
@@ -471,6 +497,36 @@ MESSAGES: dict[str, dict[str, str]] = {
         "notify_boost_skipped_close": (
             "El termo ya está a {temperature} °C, prácticamente en el objetivo "
             "del boost ({target} °C). No se ha iniciado."
+        ),
+        "recalibration_planned": (
+            "Recalibración prevista para las {time}, {source}: calentar hasta el "
+            "corte del termostato por unos {cost} € más que el plan"
+        ),
+        "recalibration_source_sun": "con el excedente previsto",
+        "recalibration_source_grid": "de la red en su hora más barata",
+        "recalibration_source_anti_legionella": "con el ciclo antilegionela",
+        "recalibration_source_full_charge": "con una carga completa ya prevista",
+        "recalibration_started": (
+            "Recalibración: calentando hasta que corte el termostato ({reason})"
+        ),
+        "recalibration_reason_data_gap": (
+            "el modelo está incierto tras un hueco de datos"
+        ),
+        "recalibration_reason_no_cutoff": (
+            "demasiado tiempo sin un corte del termostato"
+        ),
+        "recalibration_ended": (
+            "Recalibración terminada: {result}; {kwh} kWh y {cost} € más que el plan"
+        ),
+        "recalibration_result_cutoff": (
+            "el termostato ha cortado, el modelo queda calibrado"
+        ),
+        "recalibration_result_timeout": "sin corte en dos horas",
+        "recalibration_result_budget": "se ha alcanzado el tope de coste",
+        "recalibration_result_interrupted": "interrumpida antes del corte",
+        "recalibration_given_up": (
+            "Recalibración: {count} intentos seguidos sin corte del termostato; "
+            "no se intenta más hasta que haya un corte o cambie el motivo"
         ),
         "guardian_started": (
             "Guardián: calentando para {name} ({time}): hay {available} L útiles "

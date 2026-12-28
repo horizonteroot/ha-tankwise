@@ -222,6 +222,11 @@ def _model_status_attributes(coordinator: TankWiseCoordinator) -> dict[str, Any]
         "last_loss_rejection": coordinator.model.last_loss_rejection,
         # Intervals between cut-offs not used for the energy balance.
         "loss_balance_rejections": coordinator.model.balance_rejections,
+        # The heating to the cut-off TankWise plans by itself when the model
+        # needs one (off without a cost limit in the options): what it is
+        # doing, when and how it is planned, its expected extra cost, the
+        # limit, and the result of the last attempt.
+        **coordinator.controller.recalibration.attributes(),
     }
 
 

@@ -48,7 +48,7 @@ from .const import (
     SURPLUS_EXPORT_W,
 )
 from .coordination import MESSAGE_SURPLUS_FORECAST
-from .messages import log
+from .messages import log, message
 from .model.away import AwayChange, AwayTracker
 from .model.compensation import (
     CompensationEstimate,
@@ -59,6 +59,7 @@ from .model.compensation import (
 from .model.forecast_correction import ForecastCorrection
 from .model.ledger import Ledger
 from .model.legionella import (
+    SUNNY_SHARE,
     AwayPolicy,
     LegionellaTracker,
     choose_return_time,
@@ -70,6 +71,13 @@ from .model.legionella import (
 from .model.optimizer import Plan, PlanInput, PlanSlot, optimise
 from .model.planning import HORIZON_SLOTS, Mode, build_plan_input, is_away
 from .model.prices import DayPrices, SlotPrices, parse_hourly_prices, slot_prices
+from .model.recalibration import (
+    SOURCE_ANTI_LEGIONELLA,
+    SOURCE_FULL_CHARGE,
+    SOURCE_GRID,
+    SOURCE_SUN,
+    full_charge_slot,
+)
 from .model.solar import (
     SolarModel,
     extend_forecast,
@@ -569,7 +577,21 @@ class Planner:
                 data,
                 initial_run_slots=math.ceil((dt_util.utcnow() - manual_since) / SLOT),
             )
+        recalibration = coordinator.controller.recalibration
+        evaluate = recalibration.should_evaluate(
+            dt_util.utcnow(), force=reason == "prices"
+        )
+        if (
+            not evaluate
+            and recalibration.own_target
+            and recalibration.planned is not None
+            and 0 < (index := int((recalibration.planned - start) / SLOT)) < data.slots
+        ):
+            # The time already chosen: kept until it is worked out again.
+            data = replace(data, full_target=index)
         plan = await self.hass.async_add_executor_job(optimise, data)
+        if evaluate:
+            plan, data = await self._async_plan_recalibration(start, tank, data, plan)
         self.solar_priority = False
         if plan.at_risk and self.reserved_surplus:
             # SolarSplit gives the water heater priority while the plan is at
@@ -747,6 +769,83 @@ class Planner:
         power = min(tank.heater_power_w, slot.solar_kwh / 0.25 * 1000)
         return round(power), PRIORITY_HIGH if self.solar_needed else PRIORITY_LOW
 
+    async def _async_plan_recalibration(
+        self, start: datetime, tank: TankState, data: PlanInput, plan: Plan
+    ) -> tuple[Plan, PlanInput]:
+        """Choose when to heat to the thermostat cut-off, if it is worth it.
+
+        ``plan`` is the plan without it. With an anti-legionella cycle or a
+        full charge already in the plan, the recalibration goes with them
+        and the plan does not change. Otherwise the tank must be full at the
+        end of an hour with expected surplus, or of the cheapest grid hour
+        outside the appointment blocks when no sunny hour is in the horizon;
+        the plan is made once more with that target, and it is kept only if
+        it costs no more than the limit over the plan without it (the
+        surplus valued at what it is worth exported).
+        """
+        recalibration = self.coordinator.controller.recalibration
+        now = dt_util.utcnow()
+        when: datetime | None = None
+        source = SOURCE_GRID
+        if data.legionella is not None:
+            when = start + SLOT * data.legionella[0]
+            source = SOURCE_ANTI_LEGIONELLA
+        elif (index := full_charge_slot(plan, data.max_temperature)) is not None:
+            when, source = plan.slots[index].start, SOURCE_FULL_CHARGE
+        if when is not None:
+            if recalibration.plan(now, when, 0.0, source):
+                self._log_recalibration(when, source, 0.0)
+            return plan, data
+        blocked = {
+            slot
+            for block in data.blocks
+            for slot in range(max(0, block.first), min(data.slots, block.last))
+        }
+        solar = [
+            0.0 if slot in blocked else value
+            for slot, value in enumerate(data.solar_kwh or [0.0] * data.slots)
+        ]
+        heater_slot_kwh = tank.heater_power_w / 1000 * data.slot_minutes / 60
+        moment = choose_time(
+            start,
+            start + SLOT * (data.slots - 2),
+            slot_minutes=data.slot_minutes,
+            buy=[
+                math.inf if slot in blocked else price
+                for slot, price in enumerate(data.buy)
+            ],
+            surplus_value=data.surplus_value,
+            solar_kwh=solar,
+            heater_slot_kwh=heater_slot_kwh,
+        )
+        index = int((moment - start) / SLOT) if moment is not None else 0
+        if moment is None or not 0 < index < data.slots:
+            recalibration.no_time(now)
+            return plan, data
+        per_hour = 60 // data.slot_minutes
+        sunny = all(
+            solar[slot] >= SUNNY_SHARE * heater_slot_kwh
+            for slot in range(index - per_hour, index)
+        )
+        source = SOURCE_SUN if sunny else SOURCE_GRID
+        with_target = replace(data, full_target=index)
+        candidate = await self.hass.async_add_executor_job(optimise, with_target)
+        extra = max(0.0, candidate.cost - plan.cost)
+        if extra > recalibration.max_cost or (candidate.at_risk and not plan.at_risk):
+            recalibration.too_expensive(now, extra)
+            return plan, data
+        if recalibration.plan(now, moment, extra, source):
+            self._log_recalibration(moment, source, extra)
+        return candidate, with_target
+
+    def _log_recalibration(self, when: datetime, source: str, cost: float) -> None:
+        self.log(
+            "recalibration_planned",
+            time=dt_util.as_local(when).strftime("%H:%M"),
+            source=message(self.hass, f"recalibration_source_{source}"),
+            cost=f"{cost:.2f}",
+        )
+
     def _legionella_target(
         self, start: datetime, tank: TankState, data: PlanInput
     ) -> tuple[int, float] | None:
@@ -833,7 +932,11 @@ class Planner:
     def _account_real(
         self, now: datetime, readings: TankReadings
     ) -> tuple[float, bool]:
-        """Value the energy the water heater took since the last update."""
+        """Value the energy the water heater took since the last update.
+
+        An attempt of the recalibration in progress gets it too: it runs
+        from where the plan would have stopped, so all of it is extra.
+        """
         energy = 0.0
         if readings.energy is not None:
             if self._last_energy is not None and readings.energy > self._last_energy:
@@ -865,6 +968,12 @@ class Planner:
             if readings.price is not None
             else (prices.buy[0] if prices else None),
             surplus_value=prices.surplus[0] if prices else 0.0,
+        )
+        buy = readings.price
+        if buy is None:
+            buy = prices.buy[0] if prices else 0.0
+        self.coordinator.controller.recalibration.account(
+            energy, (prices.surplus[0] if prices else 0.0) if from_surplus else buy
         )
         return energy, from_surplus
 

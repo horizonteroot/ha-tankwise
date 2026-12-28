@@ -62,6 +62,7 @@ from .const import (
     CONF_GRID_TARGET_ENTITY,
     CONF_GUARDIAN_MINUTES,
     CONF_RATED_POWER,
+    CONF_RECALIBRATION_MAX_COST,
     CONF_REGULATOR_MARGIN,
     CONF_REGULATOR_OUTPUT_SWITCH,
     CONF_SAFETY_AUTOMATIONS,
@@ -111,6 +112,15 @@ from .model.control import (
 from .model.demand import ShortageMark
 from .model.guardian import EVENT_STARTED, Guarded, Guardian, Intervention
 from .model.planning import Mode, is_away
+from .model.recalibration import (
+    PROBE_STABLE,
+    START_MARGIN,
+    Recalibration,
+    Result as RecalibrationResult,
+    Status as RecalibrationStatus,
+    need as recalibration_need,
+)
+from .model.tank import ModelStatus
 
 if TYPE_CHECKING:
     from .coordinator import TankReadings, TankWiseCoordinator
@@ -211,6 +221,11 @@ class TankWiseController:
         self._excused = False
         # A full charge let run until the thermostat cuts (cut-off calibration).
         self.calibrating_since: datetime | None = None
+        # A heating to the cut-off planned by TankWise itself, within a cost
+        # limit (off unless the option sets one).
+        self.recalibration = Recalibration()
+        self._recalibration_blocked = False
+        self._recalibration_changed = False
         # Why the heater switch stays open after a cut of TankWise.
         self.heater_open: CutHold | None = None
         # The next start of each active appointment, as the guardian saw them.
@@ -318,6 +333,11 @@ class TankWiseController:
                 self.last_boost = BoostRecord.from_dict(last_boost)
             except ValueError as err:
                 _LOGGER.warning("Discarding stored boost record: %s", err)
+        if recalibration := data.get("recalibration"):
+            try:
+                self.recalibration = Recalibration.from_dict(recalibration)
+            except ValueError as err:
+                _LOGGER.warning("Discarding stored recalibration state: %s", err)
         self.guardian_enabled = bool(data.get("guardian_enabled", True))
         if guardian := data.get("guardian"):
             try:
@@ -337,6 +357,7 @@ class TankWiseController:
             "calibrating_since": self.calibrating_since.isoformat()
             if self.calibrating_since
             else None,
+            "recalibration": self.recalibration.as_dict(),
         }
 
     # ------------------------------------------------------------------
@@ -487,6 +508,7 @@ class TankWiseController:
         temperature = self._fresh_temperature(now, readings)
         max_temperature = coordinator.settings[SETTING_MAX_TEMPERATURE]
         plan_heat = self._plan_heat(now, tank)
+        self._update_recalibration(now, readings, tank, temperature, maintenance)
         plan_heat = self._calibration(
             now, tank, plan_heat, readings.temperature, maintenance
         )
@@ -631,8 +653,10 @@ class TankWiseController:
 
         self._update_issues(now, active and decision.heater_switch_off)
         self._update_heater_open(decision.heater_open)
+        changed, self._recalibration_changed = self._recalibration_changed, False
         if (
-            self.state.cut_state != cut_state
+            changed
+            or self.state.cut_state != cut_state
             or self.state.grid_target_original != target_original
         ):
             # Saved at once: a restart must know what to give back.
@@ -772,6 +796,7 @@ class TankWiseController:
         model learns the cut-off), for :data:`CALIBRATION_MAX` at most.
         """
         state = self.state
+        recalibration = self.recalibration
         usable = (
             self.active
             and not maintenance
@@ -782,20 +807,42 @@ class TankWiseController:
         if self.calibrating_since is not None:
             since = self.calibrating_since
             cut = tank.last_cutoff is not None and tank.last_cutoff >= since
+            # An attempt of the recalibration also stops at its cost limit
+            # and when nothing may be started any more (away, the backup...).
+            attempt = recalibration.running is not None
+            over = attempt and recalibration.over_budget
+            blocked = attempt and self._recalibration_blocked
             if (
                 usable
                 and not cut
                 and state.full_latch is None
                 and now - since < CALIBRATION_MAX
+                and not over
+                and not blocked
             ):
                 return True
             self.calibrating_since = None
+            done = cut or state.full_latch is not None
             _LOGGER.info(
                 "Cut-off calibration ended: %s",
-                "thermostat cut-off" if cut or state.full_latch else "stopped",
+                "thermostat cut-off" if done else "stopped",
             )
+            if attempt:
+                self._end_recalibration(
+                    now,
+                    RecalibrationResult.CUTOFF
+                    if done
+                    else RecalibrationResult.BUDGET
+                    if over
+                    else RecalibrationResult.TIMEOUT
+                    if now - since >= CALIBRATION_MAX
+                    else RecalibrationResult.INTERRUPTED,
+                )
             return plan_heat
         equivalent = tank.equivalent_temperature
+        # With a cost limit the recalibration decides when to try: once a
+        # day, and no more after giving up.
+        limited = recalibration.max_cost > 0
         if (
             usable
             and plan_heat is False
@@ -804,6 +851,7 @@ class TankWiseController:
             and equivalent is not None
             and equivalent >= tank.full - CALIBRATION_FULL_MARGIN
             and self.calibration_due(now, tank)
+            and (not limited or recalibration.may_start)
         ):
             self.calibrating_since = now
             _LOGGER.info(
@@ -811,8 +859,116 @@ class TankWiseController:
                 "until the thermostat cuts",
                 tank.last_cutoff,
             )
+            if limited:
+                self._start_recalibration(now)
+            return True
+        if (
+            usable
+            and plan_heat is False
+            and state.degraded is None
+            and recalibration.due(now)
+            and equivalent is not None
+            and equivalent >= tank.full - START_MARGIN
+        ):
+            # The time the planner chose: the plan has filled the tank (or
+            # holds it full), and the heating goes on to the cut-off.
+            self.calibrating_since = now
+            self._start_recalibration(now)
             return True
         return plan_heat
+
+    def _update_recalibration(
+        self,
+        now: datetime,
+        readings: TankReadings,
+        tank: TankState,
+        temperature: float | None,
+        maintenance: bool,
+    ) -> None:
+        """Follow whether the model needs a heating to the cut-off, and if it may.
+
+        Never while away or in holiday, in a mode that does not act, in a
+        maintenance window, in degraded mode, without the probe, with the
+        backup without the probe on, during a boost or while the guardian
+        heats; and only with the probe reading without a break for a while.
+        """
+        coordinator = self.coordinator
+        recalibration = self.recalibration
+        max_cost = float(coordinator.parameters[CONF_RECALIBRATION_MAX_COST])
+        if (
+            max_cost <= 0
+            and recalibration.status is RecalibrationStatus.OFF
+            and recalibration.running is None
+        ):
+            return
+        if recalibration.running is not None and self.calibrating_since is None:
+            # An attempt with no heating behind it (an old store): closed.
+            self._end_recalibration(now, RecalibrationResult.INTERRUPTED)
+        mode = coordinator.planner.mode
+        fallback = coordinator.backup.fallback
+        self._recalibration_blocked = (
+            not self.active
+            or is_away(mode, readings.occupancy)
+            or maintenance
+            or temperature is None
+            or self.degraded_reason is not None
+            or fallback.blind is not None
+            or self.boost is not None
+            or self.guardian.heating
+            or self.safety_cut() is not False
+        )
+        reliable = fallback.reliable_for()
+        uncertain = tank.status is ModelStatus.UNCERTAIN
+        gave_up = recalibration.update(
+            now,
+            dt_util.as_local(now).date(),
+            max_cost=max_cost,
+            need=recalibration_need(
+                now,
+                uncertain_reason=tank.status_reason if uncertain else None,
+                uncertain_since=tank.uncertain_since,
+                calibration_due=self.calibration_due(now, tank),
+                last_cutoff=tank.last_cutoff,
+            ),
+            blocked=self._recalibration_blocked,
+            stable=reliable is not None and reliable >= PROBE_STABLE,
+            last_cutoff=tank.last_cutoff,
+        )
+        if gave_up:
+            log(
+                self.hass,
+                coordinator.config_entry.title,
+                "recalibration_given_up",
+                count=recalibration.failures,
+            )
+            self._recalibration_changed = True
+
+    def _start_recalibration(self, now: datetime) -> None:
+        """Start the attempt of today: logged, and saved at once."""
+        attempt = self.recalibration.start(now, dt_util.as_local(now).date())
+        log(
+            self.hass,
+            self.coordinator.config_entry.title,
+            "recalibration_started",
+            reason=message(self.hass, f"recalibration_reason_{attempt.reason}"),
+        )
+        # A restart must find the attempt, not make another one.
+        self._recalibration_changed = True
+
+    def _end_recalibration(self, now: datetime, result: RecalibrationResult) -> None:
+        """End the attempt in progress: logged, with its real extra cost."""
+        attempt = self.recalibration.finish(now, result)
+        if attempt is None:
+            return
+        log(
+            self.hass,
+            self.coordinator.config_entry.title,
+            "recalibration_ended",
+            result=message(self.hass, f"recalibration_result_{result.value}"),
+            kwh=f"{attempt.energy_kwh:.2f}",
+            cost=f"{attempt.cost:.2f}",
+        )
+        self._recalibration_changed = True
 
     def _fresh_temperature(self, now: datetime, readings: TankReadings) -> float | None:
         """Return the probe temperature, or None if missing or not updated."""

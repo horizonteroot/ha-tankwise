@@ -48,6 +48,9 @@ night heating costs when the injection price is high.
   always produced; any shortfall flags the plan at risk.
 * Anti-legionella: optionally the tank must be at a target temperature at
   the start of one slot (a soft target that does not flag the plan at risk).
+* Recalibration: optionally the tank must be full at the start of one slot
+  (the same kind of soft target), so a heating can go on from there to the
+  thermostat cut-off.
 
 This module is pure Python and must not import Home Assistant.
 """
@@ -154,6 +157,8 @@ class PlanInput:
     no_grid_slots: frozenset[int] = frozenset()
     # Anti-legionella: (slot, temperature) the tank must reach at that slot.
     legionella: tuple[int, float] | None = None
+    # Recalibration: the slot at whose start the tank must be full.
+    full_target: int | None = None
     # Slots already heated from the grid in a row before ``start``: the
     # two-hour limit counts them.
     initial_run_slots: int = 0
@@ -798,6 +803,8 @@ class _Model:
                 self.capacity * (legionella[1] - data.mains_temperature),
             )
             cost += TARGET_PENALTY * max(0.0, target - energy)
+        if data.full_target is not None and slot == data.full_target:
+            cost += TARGET_PENALTY * max(0.0, self.e_max - energy)
         if block is not None:
             # Inside a block the draws come out of the stored energy (cold
             # water enters at the bottom): after the draws of this slot the
