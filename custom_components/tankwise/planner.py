@@ -23,6 +23,7 @@ from homeassistant.core import HomeAssistant, State
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_AMBIENT_TEMPERATURE,
     CONF_ANTI_LEGIONELLA_AWAY,
     CONF_ANTI_LEGIONELLA_RETURN,
     CONF_APPOINTMENT_MARGIN_AT_GOOD_PRICE,
@@ -33,6 +34,8 @@ from .const import (
     CONF_INJECTION_PRICE_SENSOR,
     CONF_OCCUPANCY_ENTITY,
     CONF_PRICE_SENSOR,
+    CONF_REFERENCE_THERMOSTAT_HYSTERESIS,
+    CONF_REFERENCE_THERMOSTAT_TEMPERATURE,
     CONF_RESCUE,
     CONF_RESCUE_MARGIN_LITERS,
     CONF_RESERVED_SURPLUS_ENTITY,
@@ -40,8 +43,10 @@ from .const import (
     CONF_SOLAR_DEVIATION_THRESHOLD,
     CONF_SOLAR_FORECAST_ENTRIES,
     CONF_SOLAR_PRODUCTION_SENSOR,
+    CONF_VOLUME,
     DEFAULT_MODE,
     REPLAN_DEVIATION,
+    SETTING_COMFORT_MIN_TEMPERATURE,
     SETTING_MAX_TEMPERATURE,
     SETTING_RESERVE_LITERS,
     SETTING_SURPLUS_VALUE,
@@ -78,6 +83,7 @@ from .model.recalibration import (
     SOURCE_SUN,
     full_charge_slot,
 )
+from .model.reference import Reference
 from .model.solar import (
     SolarModel,
     extend_forecast,
@@ -139,6 +145,9 @@ class Planner:
         self.plan_reason: str | None = None
         self.prices: SlotPrices | None = None
         self.ledger = Ledger(dt_util.get_default_time_zone())
+        # The same heater with a plain thermostat, simulated next to the
+        # real one: what the saving is measured against.
+        self.reference = Reference(dt_util.get_default_time_zone())
         self.solar = SolarModel(dt_util.get_default_time_zone())
         # Summed solar production forecast, kWh per local hour start.
         self.solar_forecast: dict[datetime, float] | None = None
@@ -195,6 +204,11 @@ class Planner:
                 self.ledger = Ledger.from_dict(ledger, self.ledger.tz)
             except ValueError as err:
                 _LOGGER.warning("Discarding stored cost accounting: %s", err)
+        if reference := data.get("reference"):
+            try:
+                self.reference = Reference.from_dict(reference, self.ledger.tz)
+            except ValueError as err:
+                _LOGGER.warning("Discarding stored reference thermostat: %s", err)
         self.anti_legionella = bool(data.get("anti_legionella", True))
         if legionella := data.get("legionella"):
             try:
@@ -219,6 +233,7 @@ class Planner:
             "compensation_cap": self.compensation_cap,
             "compensation": self.compensation.as_dict(),
             "ledger": self.ledger.as_dict(),
+            "reference": self.reference.as_dict(),
             "solar": self.solar.as_dict(),
             "anti_legionella": self.anti_legionella,
             "legionella": self.legionella.as_dict(),
@@ -307,6 +322,7 @@ class Planner:
         self.prices = self._slot_prices(start)
         self._update_compensation(now, readings)
         energy, from_surplus = self._account_real(now, readings)
+        self._update_reference(now, readings, tank, energy, from_surplus)
         await self._async_update_solar(now, readings, energy if from_surplus else 0.0)
         self.update_reserved_surplus()
         if self.legionella.update(now, readings.temperature):
@@ -928,6 +944,56 @@ class Planner:
             moment = start + timedelta(hours=1)
         index = int((moment - start) / SLOT)
         return (index, target) if 0 <= index < data.slots else None
+
+    def _update_reference(
+        self,
+        now: datetime,
+        readings: TankReadings,
+        tank: TankState,
+        energy: float,
+        from_surplus: bool,
+    ) -> None:
+        """Advance the reference thermostat next to the real heater.
+
+        Same tank, same draws and the same prices; the surplus it could
+        have taken is what the house exports now plus what the real heater
+        takes from the sun. Without an export sensor all of it is bought.
+        """
+        coordinator = self.coordinator
+        parameters = coordinator.parameters
+        prices = self.prices
+        buy = readings.price
+        if buy is None:
+            buy = prices.buy[0] if prices else None
+        surplus_value = prices.surplus[0] if prices else 0.0
+        surplus_w: float | None = None
+        if readings.export_power is not None:
+            surplus_w = max(0.0, readings.export_power)
+            if from_surplus:
+                surplus_w += max(0.0, readings.power or 0.0)
+        ambient = readings.ambient_temperature
+        if ambient is None:
+            ambient = float(parameters[CONF_AMBIENT_TEMPERATURE])
+        self.reference.update(
+            now,
+            volume_l=float(parameters[CONF_VOLUME]),
+            power_w=tank.heater_power_w,
+            ua_w_per_k=tank.ua_w_per_k,
+            mains=tank.mains_temperature,
+            ambient=ambient,
+            setpoint=float(parameters[CONF_REFERENCE_THERMOSTAT_TEMPERATURE]),
+            hysteresis=float(parameters[CONF_REFERENCE_THERMOSTAT_HYSTERESIS]),
+            minimum=coordinator.settings[SETTING_COMFORT_MIN_TEMPERATURE],
+            real_kwh=energy,
+            real_cost=energy * (surplus_value if from_surplus else (buy or 0.0)),
+            draws=[
+                (draw.start, draw.demand_kwh) for draw in coordinator.model.consumptions
+            ],
+            buy_price=buy,
+            surplus_value=surplus_value,
+            surplus_w=surplus_w,
+            away=is_away(self.mode, readings.occupancy),
+        )
 
     def _account_real(
         self, now: datetime, readings: TankReadings

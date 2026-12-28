@@ -98,6 +98,21 @@
       "estimated_savings_month": {
         "default": "mdi:piggy-bank-outline"
       },
+      "reference_cost_today": {
+        "default": "mdi:thermostat"
+      },
+      "reference_cost_month": {
+        "default": "mdi:thermostat"
+      },
+      "reference_savings_today": {
+        "default": "mdi:piggy-bank"
+      },
+      "reference_savings_month": {
+        "default": "mdi:piggy-bank"
+      },
+      "reference_savings_total": {
+        "default": "mdi:piggy-bank"
+      },
       "rescue_cost_month": {
         "default": "mdi:lifebuoy"
       },

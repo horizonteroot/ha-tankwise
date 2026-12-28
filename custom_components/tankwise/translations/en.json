@@ -231,7 +231,9 @@
               "model_error_min_liters": "With an immersion outlet probe: draws of fewer litres are left out of the *Model temperature error* sensor (they are still kept, so changing this value recalculates the sensor at once). The 1-2 litres of a tap barely take the water past the pipe; raise it to some 8 litres to count showers only.",
               "solar_deviation_threshold": "With a solar production sensor: a new plan is made when the real production stays this far from what the plan counted on for the time below (at most one every 30 minutes for this reason). 0 switches it off.",
               "solar_deviation_minutes": "How long the production must stay beyond the deviation above, without a break, before a new plan is made.",
-              "guests_liters_per_person": "With the *Guests* switch on, each extra person adds these litres at the shower temperature to the demand forecast of a day, spread over the day as the usual day of that type. The appointments rise in the same proportion, up to what a full tank gives."
+              "guests_liters_per_person": "With the *Guests* switch on, each extra person adds these litres at the shower temperature to the demand forecast of a day, spread over the day as the usual day of that type. The appointments rise in the same proportion, up to what a full tank gives.",
+              "reference_thermostat_temperature": "The *Saving against a plain thermostat* sensors compare the real cost with a simulation of the same water heater on a plain thermostat set to this temperature, which heats at any hour as soon as the water falls below it by the hysteresis.",
+              "reference_thermostat_hysteresis": "How far below its temperature the simulated plain thermostat lets the water fall before heating again."
             }
           }
         }
@@ -1082,7 +1084,22 @@
         "name": "Planned cost this month"
       },
       "estimated_savings_month": {
-        "name": "Estimated savings this month"
+        "name": "Real minus planned cost this month"
+      },
+      "reference_cost_today": {
+        "name": "Cost with a plain thermostat today"
+      },
+      "reference_cost_month": {
+        "name": "Cost with a plain thermostat this month"
+      },
+      "reference_savings_today": {
+        "name": "Savings against a plain thermostat today"
+      },
+      "reference_savings_month": {
+        "name": "Savings against a plain thermostat this month"
+      },
+      "reference_savings_total": {
+        "name": "Savings against a plain thermostat in total"
       },
       "rescue_cost_month": {
         "name": "Rescue recharges cost this month"

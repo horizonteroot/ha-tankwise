@@ -592,6 +592,37 @@ def _money(
     )
 
 
+def _reference_attributes(
+    coordinator: TankWiseCoordinator, period: str
+) -> dict[str, Any]:
+    """Both sides of the comparison with a plain thermostat over a period.
+
+    The same heater simulated with a thermostat that heats whenever it
+    asks: since when both sides are counted, the energy and cost of each,
+    the saving as a share of the reference cost, the hot water the
+    reference could not have served, the minutes without data (nothing is
+    simulated for them) and the thermostat it is compared with.
+    """
+    data = coordinator.data
+    if data is None:
+        return {}
+    comparison = getattr(data, period)
+    reference = coordinator.planner.reference
+    percentage = comparison.percentage
+    return {
+        "since": None if comparison.since is None else comparison.since.isoformat(),
+        "real_kwh": round(comparison.real_kwh, 2),
+        "real_cost": round(comparison.real_cost, 2),
+        "reference_kwh": round(comparison.reference_kwh, 2),
+        "reference_cost": round(comparison.reference_cost, 2),
+        "percentage": None if percentage is None else round(percentage, 1),
+        "unserved_kwh": round(comparison.unserved_kwh, 2),
+        "minutes_without_data": round(comparison.gap_minutes),
+        "reference_temperature": reference.setpoint,
+        "reference_hysteresis": reference.hysteresis,
+    }
+
+
 def _compensation(data: TankWiseData, key: str) -> float | None:
     """Compensation, energy term or projected margin of the billing period."""
     estimate = data.compensation
@@ -826,6 +857,31 @@ SENSORS: tuple[TankWiseSensorDescription, ...] = (
         lambda data: data.totals_month.real_cost - data.totals_month.planned_cost,
     ),
     _money("rescue_cost_month", lambda data: data.totals_month.rescue_cost),
+    _money(
+        "reference_cost_today",
+        lambda data: data.reference_today.reference_cost,
+        lambda coordinator: _reference_attributes(coordinator, "reference_today"),
+    ),
+    _money(
+        "reference_cost_month",
+        lambda data: data.reference_month.reference_cost,
+        lambda coordinator: _reference_attributes(coordinator, "reference_month"),
+    ),
+    _money(
+        "reference_savings_today",
+        lambda data: data.reference_today.savings,
+        lambda coordinator: _reference_attributes(coordinator, "reference_today"),
+    ),
+    _money(
+        "reference_savings_month",
+        lambda data: data.reference_month.savings,
+        lambda coordinator: _reference_attributes(coordinator, "reference_month"),
+    ),
+    _money(
+        "reference_savings_total",
+        lambda data: data.reference_total.savings,
+        lambda coordinator: _reference_attributes(coordinator, "reference_total"),
+    ),
     _money(
         "compensation_period",
         lambda data: _compensation(data, "compensation"),

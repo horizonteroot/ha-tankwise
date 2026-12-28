@@ -1,0 +1,246 @@
+{
+ "data": {
+  "bootstrap": {
+   "calibrations": 0,
+   "days": 0,
+   "draws": 0,
+   "end": null,
+   "error": null,
+   "finished": "2026-12-14T09:00:00+00:00",
+   "metered": false,
+   "samples": 0,
+   "start": null,
+   "status": "no_recorder",
+   "version": 10
+  },
+  "control": {
+   "anti_legionella": true,
+   "away": {
+    "away": false,
+    "return_since": null,
+    "since": "2026-12-14T09:00:00+00:00"
+   },
+   "compensation": {
+    "hours": {},
+    "last": null
+   },
+   "compensation_cap": false,
+   "ledger": {
+    "day": "2026-12-14",
+    "format": 1,
+    "last_committed_slot": "2026-12-14T10:30:00+01:00",
+    "month": [
+     2026,
+     12
+    ],
+    "this_month": {
+     "deviations": 0,
+     "planned_cost": 0.0,
+     "planned_grid_kwh": 0.0,
+     "real_cost": 0.0,
+     "real_grid_kwh": 0.0,
+     "real_solar_kwh": 0.75,
+     "rescue_cost": 0.0,
+     "rescue_kwh": 0.0
+    },
+    "today": {
+     "deviations": 0,
+     "planned_cost": 0.0,
+     "planned_grid_kwh": 0.0,
+     "real_cost": 0.0,
+     "real_grid_kwh": 0.0,
+     "real_solar_kwh": 0.75,
+     "rescue_cost": 0.0,
+     "rescue_kwh": 0.0
+    }
+   },
+   "legionella": {
+    "current": null,
+    "first_seen": "2026-12-14T09:00:00+00:00",
+    "last_cycle": null,
+    "last_period": null
+   },
+   "mode": "auto",
+   "solar": {
+    "format": 1,
+    "shortfalls": {}
+   }
+  },
+  "controller": {
+   "announced_risks": [],
+   "boost": null,
+   "calibrating_since": null,
+   "cut_context": null,
+   "cut_released": null,
+   "cuts": [],
+   "grid_target_original": null,
+   "guardian": {
+    "active": null,
+    "last": null
+   },
+   "guardian_enabled": true,
+   "heater_cut": false,
+   "last_boost": null,
+   "output_off_away": false,
+   "owns_manual": false,
+   "owns_output_off": false
+  },
+  "demand": {
+   "coverage": {
+    "2026-12-14": {
+     "covered": 1800.0,
+     "metered": 0.0,
+     "occupied": 1800.0,
+     "workday": null
+    }
+   },
+   "format": 1,
+   "last_draw_start": null,
+   "last_update": "2026-12-14T10:30:00+01:00",
+   "marks": [],
+   "observations": []
+  },
+  "guests": {
+   "enabled": false,
+   "until": null,
+   "unusual_day": null
+  },
+  "mains_sensor": {
+   "last": null,
+   "placement": "cistern",
+   "slow": null,
+   "value": null
+  },
+  "probe_backup": {
+   "drawn_kwh": 0.0,
+   "drawn_liters": 0.0,
+   "fallback": {
+    "blind": null,
+    "last_reading": [
+     "2026-12-14T09:30:00+00:00",
+     58.0
+    ],
+    "last_report": null,
+    "recent": null,
+    "reliable_since": "2026-12-14T09:00:00+00:00"
+   },
+   "heat_kwh": 0.0,
+   "last_step": null,
+   "last_volume": null,
+   "metered": true,
+   "outlet_used": false,
+   "overlay": null
+  },
+  "probe_health": {
+   "last_reading": "2026-12-14T09:30:00+00:00",
+   "not_learned": [],
+   "outage_notified": false,
+   "outage_since": null,
+   "outages": [],
+   "restarts": [],
+   "restarts_notified": null
+  },
+  "reclose": {
+   "last_rejection": null,
+   "samples": []
+  },
+  "settings": {
+   "boost_duration": 90.0,
+   "boost_target": 60.0,
+   "comfort_min_temperature": 38.0,
+   "guests_extra_people": 2.0,
+   "mains_water_temperature": 0.0,
+   "max_temperature": 72.0,
+   "reserve_liters": 10.0,
+   "shower_temperature": 40.0,
+   "surplus_value": 0.0
+  },
+  "tank": {
+   "accuracy": [],
+   "accuracy_basis": 2,
+   "balance_rejections": {},
+   "balance_samples": [],
+   "calibration_count": 0,
+   "capacity_samples": [],
+   "cold_liters": null,
+   "consumptions": [],
+   "cutoff_samples": [],
+   "cutoff_times": [],
+   "discarded_cutoffs": [],
+   "discarded_shortages": [],
+   "equivalent_temperature": 57.65463195633087,
+   "format": 2,
+   "heater_power_samples": 0,
+   "heater_power_w": null,
+   "heating_peak": 57.8,
+   "heating_peak_time": "2026-12-14T09:30:00+00:00",
+   "hot_anchored": null,
+   "hot_source": null,
+   "hot_temperature": 57.65463195633087,
+   "last_balance_rejection": null,
+   "last_calibration": null,
+   "last_draw_reconciliation": null,
+   "last_energy": 100.75,
+   "last_loss_rejection": null,
+   "last_valid_time": "2026-12-14T09:30:00+00:00",
+   "loss_rejections": {},
+   "loss_times": [],
+   "loss_windows": 0,
+   "margin": {
+    "clean_uses": 0,
+    "last_raise": null,
+    "level": 0
+   },
+   "meter_check": {
+    "checks": [],
+    "full": null,
+    "full_checked": false,
+    "liters_since_full": 0.0,
+    "suspect_since": null,
+    "volume": null
+   },
+   "meter_invalid": [],
+   "meter_time": null,
+   "meter_volume": null,
+   "mixing": {
+    "last_rejection": null,
+    "samples": []
+   },
+   "outlet_calibration": {
+    "immersion": false,
+    "last_rejection": null,
+    "reset_at": null,
+    "samples": []
+   },
+   "outlet_stratification": [],
+   "outlet_stratification_times": [],
+   "outlet_usable_basis": 2,
+   "outlet_usable_format": 3,
+   "outlet_usable_samples": [],
+   "outlet_usable_times": [],
+   "outlet_usable_tops": [],
+   "purge_samples": [],
+   "stratification": [],
+   "stratification_offset": 0.0,
+   "stratification_times": [],
+   "tank_since": null,
+   "ua": 1.0,
+   "ua_covariance": 0.002,
+   "uncertain": true,
+   "uncertain_reason": "never_calibrated",
+   "uncertain_since": "2026-12-14T09:00:00+00:00",
+   "uniform": true,
+   "usable_bounds": [],
+   "usable_samples": [],
+   "usable_times": []
+  },
+  "temperature_error": {
+   "history_imported": false,
+   "last_seen": null,
+   "samples": []
+  }
+ },
+ "key": "tankwise.01KCOMPAT0321TANKWISE000000",
+ "minor_version": 1,
+ "version": 1
+}

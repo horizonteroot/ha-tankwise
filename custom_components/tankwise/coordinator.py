@@ -209,6 +209,7 @@ from .model.optimizer import Plan
 from .model.planning import Mode, is_away, mode_factor, mode_quantile
 from .model.probe_health import DAY, NOTICE_OUTAGE, WEEK, ProbeHealth, ProbeNotice
 from .model.reclose import RecloseLearner
+from .model.reference import Comparison
 from .model.replay import (
     ROLE_AMBIENT,
     ROLE_ENERGY,
@@ -362,6 +363,11 @@ class TankWiseData:
     plan: Plan | None = None
     totals_today: Totals = field(default_factory=Totals)
     totals_month: Totals = field(default_factory=Totals)
+    # Against the same heater with a plain thermostat: today, this month
+    # and since the comparison started.
+    reference_today: Comparison = field(default_factory=Comparison)
+    reference_month: Comparison = field(default_factory=Comparison)
+    reference_total: Comparison = field(default_factory=Comparison)
     # Maintenance window: devices updated or restarting, readings not learned.
     maintenance: MaintenanceStatus = field(default_factory=MaintenanceStatus)
     # The model's hot layer against the outlet over the last draws (None: no
@@ -2088,10 +2094,14 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         except Exception:  # never let the messages stop the control loop
             _LOGGER.exception("Could not publish the coordination data")
         totals_today, totals_month = self.planner.ledger.current(now)
+        reference = self.planner.reference.current(now)
         return TankWiseData(
             plan=self.planner.plan,
             totals_today=replace(totals_today),
             totals_month=replace(totals_month),
+            reference_today=replace(reference[0]),
+            reference_month=replace(reference[1]),
+            reference_total=replace(reference[2]),
             readings=readings,
             tank=tank,
             shortages_7d=self._count_shortages(now),

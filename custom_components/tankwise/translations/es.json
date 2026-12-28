@@ -231,7 +231,9 @@
               "model_error_min_liters": "Con sonda de salida de inmersión: las extracciones de menos litros no entran en el sensor *Error de temperatura del modelo* (se guardan igualmente, así que al cambiar este valor el sensor se recalcula al momento). Los 1-2 litros de un grifo apenas llevan el agua más allá de la tubería; súbelo a unos 8 litros para contar solo las duchas.",
               "solar_deviation_threshold": "Con un sensor de producción solar: se hace un plan nuevo cuando la producción real se mantiene así de lejos de lo que el plan contaba durante el tiempo de abajo (como mucho uno cada 30 minutos por este motivo). Con 0 se desactiva.",
               "solar_deviation_minutes": "Cuánto tiempo seguido debe mantenerse la producción más allá de la desviación de arriba antes de hacer un plan nuevo.",
-              "guests_liters_per_person": "Con el interruptor *Visitas* encendido, cada persona de más añade estos litros a la temperatura de ducha a la demanda prevista de un día, repartidos por el día como el día habitual de ese tipo. Las citas suben en la misma proporción, hasta lo que da un termo lleno."
+              "guests_liters_per_person": "Con el interruptor *Visitas* encendido, cada persona de más añade estos litros a la temperatura de ducha a la demanda prevista de un día, repartidos por el día como el día habitual de ese tipo. Las citas suben en la misma proporción, hasta lo que da un termo lleno.",
+              "reference_thermostat_temperature": "Los sensores de *Ahorro frente a un termostato normal* comparan el coste real con una simulación del mismo termo con un termostato corriente a esta temperatura, que calienta a cualquier hora en cuanto el agua baja de ella la histéresis.",
+              "reference_thermostat_hysteresis": "Cuánto deja bajar el agua el termostato corriente simulado por debajo de su temperatura antes de volver a calentar."
             }
           }
         }
@@ -1082,7 +1084,22 @@
         "name": "Coste planificado este mes"
       },
       "estimated_savings_month": {
-        "name": "Ahorro estimado este mes"
+        "name": "Coste real menos planificado este mes"
+      },
+      "reference_cost_today": {
+        "name": "Coste con un termostato normal hoy"
+      },
+      "reference_cost_month": {
+        "name": "Coste con un termostato normal este mes"
+      },
+      "reference_savings_today": {
+        "name": "Ahorro frente a un termostato normal hoy"
+      },
+      "reference_savings_month": {
+        "name": "Ahorro frente a un termostato normal este mes"
+      },
+      "reference_savings_total": {
+        "name": "Ahorro frente a un termostato normal en total"
       },
       "rescue_cost_month": {
         "name": "Coste de las recargas de rescate este mes"

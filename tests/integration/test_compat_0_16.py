@@ -83,6 +83,14 @@ NEW_IN_0_26 = (
 NEW_IN_0_28 = ("anti_legionella_status",)
 # 0.31.0: the health of the tank probe (no data, repeated restarts).
 NEW_IN_0_31 = ("probe_problem",)
+# 0.33.0: the cost with a plain thermostat and the saving against it.
+NEW_IN_0_33 = (
+    "reference_cost_today",
+    "reference_cost_month",
+    "reference_savings_today",
+    "reference_savings_month",
+    "reference_savings_total",
+)
 NEW_ENTITIES = (
     "insufficient_capacity",
     "coordination",
@@ -93,6 +101,7 @@ NEW_ENTITIES = (
     *NEW_IN_0_26,
     *NEW_IN_0_28,
     *NEW_IN_0_31,
+    *NEW_IN_0_33,
 )
 NEW_ENTITIES_OF = {
     "compat_0_20_2": (
@@ -103,6 +112,7 @@ NEW_ENTITIES_OF = {
         *NEW_IN_0_26,
         *NEW_IN_0_28,
         *NEW_IN_0_31,
+        *NEW_IN_0_33,
     ),
     **dict.fromkeys(
         RELEASES_0_22,
@@ -113,6 +123,7 @@ NEW_ENTITIES_OF = {
             *NEW_IN_0_26,
             *NEW_IN_0_28,
             *NEW_IN_0_31,
+            *NEW_IN_0_33,
         ),
     ),
 }
