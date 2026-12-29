@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.33.2] - 2026-12-29
+
+Home Assistant 2026.11 replaces HACS with the built-in Marketplace, which
+takes over the update entity of TankWise. TankWise works the same with
+either.
+
+### Fixed
+
+- **The first import of the *Model temperature error* history did not wait
+  for the Marketplace.** After a start it waited up to 5 minutes for the
+  update entity of the repository only when HACS was loaded. With the
+  Marketplace that entity can also come late, or be unavailable for a while,
+  and the import then went on without it: it took the draws since the first
+  start of the last 7 days, which, updating straight from a version before
+  0.25.1, could be draws measured by the older model. It now waits the same
+  way when HACS or the Marketplace is loaded. Only the first import is
+  concerned: where the history was already imported nothing changes.
+
+### Changed
+
+- **The README explains the installation from the Marketplace**, and how to
+  install with HACS on a Home Assistant before 2026.11.
+
+### When updating
+
+Nothing to do and nothing to configure: no option, entity or stored data
+changes, and nothing learned is lost. TankWise still runs on Home Assistant
+2026.3.0 or later, with HACS or with the Marketplace.
+
 ## [0.33.1] - 2026-12-28
 
 With *Maximum cost of a recalibration* above 0 the recalibration of 0.33.0

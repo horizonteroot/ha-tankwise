@@ -270,9 +270,12 @@ LIVE_REGULATOR_STEP = 1.0
 REQUEST_SURPLUS = "surplus"
 REQUEST_NONE = "none"
 # Model temperature error: a draw is compared once, when the model closes
-# it (minutes after its last litre); and how long HACS is waited for after
-# the start before the history is read without its update entity.
+# it (minutes after its last litre); and how long the update entity of the
+# repository is waited for after the start before the history is read
+# without it. It belongs to HACS or, since Home Assistant 2026.11, to the
+# Marketplace that replaces it and takes over its entities.
 TEMPERATURE_ERROR_FRESH = timedelta(minutes=15)
+UPDATE_ENTITY_DOMAINS = frozenset({"hacs", "marketplace"})
 UPDATE_ENTITY_WAIT = timedelta(minutes=5)
 UPDATE_ENTITY_POLL = timedelta(seconds=10)
 
@@ -700,10 +703,13 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
         )
 
     async def _async_wait_for_update_entity(self) -> None:
-        """Wait for Home Assistant to start and for HACS to add its entities.
+        """Wait for Home Assistant to start and for the update entity.
 
         The update entity of the repository says when the current model was
-        installed; HACS creates it some time after the start.
+        installed. HACS or the Marketplace may add it some time after the
+        start, and while it is unavailable it does not show its repository.
+        Without either of them there is no such entity and nothing to wait
+        for.
         """
         if not self.hass.is_running:
             started = self.hass.loop.create_future()
@@ -718,7 +724,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
                 await started
             finally:
                 cancel_started()
-        if "hacs" not in self.hass.config.components:
+        if UPDATE_ENTITY_DOMAINS.isdisjoint(self.hass.config.components):
             return
         deadline = self.hass.loop.time() + UPDATE_ENTITY_WAIT.total_seconds()
         while update_entity(self.hass) is None and self.hass.loop.time() < deadline:

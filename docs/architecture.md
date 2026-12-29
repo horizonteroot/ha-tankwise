@@ -1083,9 +1083,10 @@ each metered draw (`_MeterDraw`) on its own path when
   start reads the samples back from the recorded *Last draw* sensor
   (`temperature_error_history.py`): the last 7 days at most, and only from
   the start of the integration that followed the installation of 0.25.1
-  (the update entity of HACS says when; without it, the first start after
-  0.25.1 was published). A start shows in that history as the same draw
-  written again with a new time of change.
+  (the update entity of HACS or of the Marketplace says when, and it is
+  waited for up to 5 minutes after the start if either is loaded; without
+  it, the first start after 0.25.1 was published). A start shows in that
+  history as the same draw written again with a new time of change.
 - *Why the litres sensor still leaves out the draws while heating*: its
   sample is the litres served plus those the model holds after the draw.
   While the element heats the mean is moved by the energy counted, by the

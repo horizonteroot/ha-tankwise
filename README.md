@@ -33,10 +33,18 @@ purchase price plus the value of the solar surplus).
 
 ## Installation
 
-1. In HACS, open the menu and choose **Custom repositories**.
-2. Add `https://github.com/horizonteroot/ha-tankwise` with category **Integration**.
-3. Install **TankWise** and restart Home Assistant.
+1. Go to **Settings → Marketplace** and select **Add from link** (top right).
+2. Enter `https://github.com/horizonteroot/ha-tankwise` and select **Add**. The
+   Marketplace asks you to connect a GitHub account if you have not done it yet.
+3. Open **TankWise** in the list, select **Install** and restart Home Assistant
+   if it asks you to.
 4. Go to **Settings → Devices & services → Add integration → TankWise**.
+
+The [Marketplace](https://www.home-assistant.io/integrations/marketplace/)
+is built into Home Assistant since 2026.11 and replaces HACS. On an earlier
+version, add the same address in HACS as a custom repository of type
+**Integration**. If you already installed TankWise with HACS, Home Assistant
+moves it to the Marketplace when you update.
 
 The [Lovelace card](#lovelace-card) comes with the integration: there is
 nothing else to install and no resource to add.

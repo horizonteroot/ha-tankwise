@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -15,6 +17,10 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
 )
 
 from custom_components.tankwise.const import CONF_MODEL_ERROR_MIN_LITERS, DOMAIN
+from custom_components.tankwise.coordinator import (
+    UPDATE_ENTITY_POLL,
+    UPDATE_ENTITY_WAIT,
+)
 from custom_components.tankwise.model.tank import ConsumptionEvent
 from custom_components.tankwise.model.temperature_error import (
     TemperatureErrorSample,
@@ -28,6 +34,17 @@ LAST_DRAW = "sensor.tankwise_last_draw"
 UPDATE = "update.tankwise"
 NOW = "2026-12-19T17:30:00+00:00"
 RELEASES = "https://github.com/horizonteroot/ha-tankwise/releases/tag/"
+INSTALLED = "2026-12-18T06:32:13+00:00"
+# An installation between the second and the third start of that day: the
+# update entity and the way without it then give different draws.
+INSTALLED_LATER = "2026-12-18T14:58:00+00:00"
+SINCE_INSTALLED_LATER = "draws since 2026-12-18T14:59:54+00:00"
+SINCE_PUBLISHED = "draws since 2026-12-18T06:33:47+00:00"
+UPDATE_ATTRIBUTES = {
+    "installed_version": "v0.25.1",
+    "latest_version": "v0.25.1",
+    "release_url": RELEASES + "v0.25.1",
+}
 
 
 @pytest.fixture(autouse=True)
@@ -64,12 +81,17 @@ def _attributes(row: tuple[str, float, float, float | None, bool]) -> dict[str, 
 
 
 async def _record_history(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory, *, update: bool = True
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    *,
+    update: bool = True,
+    installed: str = INSTALLED,
 ) -> None:
     """Record the *Last draw* sensor of 18 and 19/12 and the update entity.
 
-    0.25.1 was installed at 06:32 UTC on 18/12 and the integration started
-    with it at 06:33; a shower measured by 0.25.0 came before.
+    0.25.1 was installed at 06:32 UTC on 18/12 (``installed``) and the
+    integration started with it at 06:33; a shower measured by 0.25.0 came
+    before.
     """
     before = ("2026-12-18T06:13:45+00:00", 18, 60.6, 56.9, False)
     tap = ("2026-12-18T16:31:02+00:00", 1, 58.0, None, True)
@@ -84,18 +106,18 @@ async def _record_history(
             (_time(restart), LAST_DRAW, SHOWERS[1][0], _attributes(SHOWERS[1]))
         )
     if update:
-        for moment, installed, latest in (
-            ("2026-12-18T05:43:19+00:00", "v0.25.0", "v0.25.0"),
-            ("2026-12-18T06:32:08+00:00", "v0.25.0", "v0.25.1"),
-            ("2026-12-18T06:32:13+00:00", "v0.25.1", "v0.25.1"),
+        for moment, version, latest in (
+            (_time("2026-12-18T05:43:19+00:00"), "v0.25.0", "v0.25.0"),
+            (_time(installed) - timedelta(seconds=5), "v0.25.0", "v0.25.1"),
+            (_time(installed), "v0.25.1", "v0.25.1"),
         ):
             writes.append(
                 (
-                    _time(moment),
+                    moment,
                     UPDATE,
-                    "off" if installed == latest else "on",
+                    "off" if version == latest else "on",
                     {
-                        "installed_version": installed,
+                        "installed_version": version,
                         "latest_version": latest,
                         "release_url": RELEASES + latest,
                     },
@@ -375,3 +397,112 @@ async def test_unreadable_history_is_tried_again(
     assert await hass.config_entries.async_reload(mock_entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
     assert len(mock_entry.runtime_data.temperature_error.samples) == 16
+
+
+@pytest.fixture
+def advance(
+    hass: HomeAssistant, monkeypatch: pytest.MonkeyPatch
+) -> Callable[[timedelta], Awaitable[None]]:
+    """Move the clock of the event loop forward, so no wait is a real one."""
+    real = hass.loop.time
+    offset = 0.0
+    monkeypatch.setattr(hass.loop, "time", lambda: real() + offset)
+
+    async def _advance(delta: timedelta) -> None:
+        nonlocal offset
+        offset += delta.total_seconds()
+        # The timers that are now due run, and then what they woke up.
+        await asyncio.sleep(0)
+        await hass.async_block_till_done()
+
+    return _advance
+
+
+async def _start_waiting(
+    hass: HomeAssistant,
+    freezer: FrozenDateTimeFactory,
+    entry: MockConfigEntry,
+    component: str,
+) -> Any:
+    """Start with the store loaded and its update entity not there yet."""
+    await _record_history(hass, freezer, installed=INSTALLED_LATER)
+    hass.states.async_remove(UPDATE)
+    hass.config.components.add(component)
+    set_input_states(hass)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry.runtime_data
+
+
+@pytest.mark.parametrize("component", ["marketplace", "hacs"])
+async def test_history_waits_for_the_update_entity(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
+    advance: Callable[[timedelta], Awaitable[None]],
+    component: str,
+) -> None:
+    """The Marketplace, like HACS, may add its update entity after the start."""
+    coordinator = await _start_waiting(hass, freezer, mock_entry, component)
+    tracker = coordinator.temperature_error
+    await advance(UPDATE_ENTITY_POLL)
+    assert not tracker.history_imported
+
+    # Unavailable, it does not say which repository it is: still waited for.
+    hass.states.async_set(UPDATE, "unavailable")
+    await advance(UPDATE_ENTITY_POLL)
+    assert not tracker.history_imported
+
+    hass.states.async_set(UPDATE, "off", UPDATE_ATTRIBUTES)
+    await advance(UPDATE_ENTITY_POLL)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert tracker.history_imported
+    # Only the draws since the start that followed the installation.
+    assert SINCE_INSTALLED_LATER in caplog.text
+    assert [item.start for item in tracker.samples] == sorted(
+        _time(row[0])
+        for row in SHOWERS + SMALL
+        if _time(row[0]) >= _time(INSTALLED_LATER)
+    )
+
+
+async def test_history_stops_waiting_for_the_update_entity(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
+    advance: Callable[[timedelta], Awaitable[None]],
+) -> None:
+    """Marketplace loaded, TankWise installed by hand: read after the limit."""
+    coordinator = await _start_waiting(hass, freezer, mock_entry, "marketplace")
+    tracker = coordinator.temperature_error
+    polls = UPDATE_ENTITY_WAIT // UPDATE_ENTITY_POLL
+    for _ in range(polls - 1):
+        await advance(UPDATE_ENTITY_POLL)
+    assert not tracker.history_imported
+
+    await advance(UPDATE_ENTITY_POLL)
+    await advance(UPDATE_ENTITY_POLL)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert tracker.history_imported
+    assert SINCE_PUBLISHED in caplog.text
+    assert len(tracker.samples) == 16
+
+
+async def test_history_does_not_wait_without_hacs_or_the_marketplace(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
+    advance: Callable[[timedelta], Awaitable[None]],
+) -> None:
+    """Neither is loaded: no update entity will come and the clock stays."""
+    await _record_history(hass, freezer, installed=INSTALLED_LATER)
+    hass.states.async_remove(UPDATE)
+    assert {"hacs", "marketplace"}.isdisjoint(hass.config.components)
+    coordinator = await _setup(hass, mock_entry)
+    assert coordinator.temperature_error.history_imported
+    assert SINCE_PUBLISHED in caplog.text
+    assert len(coordinator.temperature_error.samples) == 16

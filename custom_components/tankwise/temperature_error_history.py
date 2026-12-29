@@ -9,10 +9,10 @@ outlet) and the steady temperature the outlet reached.
 
 Only the draws measured by the model of 0.25.1 or later are used, and never
 more than the last :data:`HISTORY_DAYS` days. When that model started is
-taken from the update entity of the repository (HACS records the installed
-version): the first start of the integration after 0.25.1 or a later version
-was installed. Without that entity, the first start of the integration after
-0.25.1 was published.
+taken from the update entity of the repository (HACS or the Marketplace
+records the installed version): the first start of the integration after
+0.25.1 or a later version was installed. Without that entity, the first start
+of the integration after 0.25.1 was published.
 """
 
 from __future__ import annotations
@@ -69,7 +69,12 @@ def _fetch(
 
 
 def update_entity(hass: HomeAssistant) -> str | None:
-    """Return the update entity of this repository, if there is one."""
+    """Return the update entity of this repository, if there is one.
+
+    HACS and the Marketplace both give it the GitHub address of the
+    repository as ``release_url``. An unavailable entity does not show it and
+    is not found.
+    """
     for state in hass.states.async_all("update"):
         url = str(state.attributes.get("release_url") or "")
         if _REPOSITORY in url + "/":
