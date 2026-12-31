@@ -7,6 +7,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.33.3] - 2026-12-31
+
+A short draw made the model colder than the tank, and the label of the
+comfort line of the card looked like the temperature of the water. This
+version concerns installations with an immersion outlet probe and a hot
+water meter; the label changes for everyone.
+
+### Fixed
+
+- **A short draw cooled the model.** With an immersion outlet probe, the
+  end of a draw limits the stored energy to what its hottest outlet reading
+  allows: the water at the top of the tank cannot have been hotter. In a
+  short draw that reading is not the top of the tank: the pipe and the
+  fitting of the probe are still warming up. Right after a thermostat
+  cut-off, with the tank in one layer at 62 °C, a tap ran for 80 seconds and
+  the meter counted 2 L; the outlet had reached 58.7 °C and was still rising
+  1.7 °C every 30 seconds, and the purge of the pipe was taken as finished
+  because two readings 5 seconds apart were within 0.5 °C. The mean went
+  from 61.1 to 57.8 °C, the hot layer stayed at 62 °C, and the difference
+  became cold water: a cold layer of 9 L instead of 2 L, and 11 L less of
+  available water. An outlet reading now lowers the model, the mean at the
+  end of the draw and the hot layer during it, only once the outlet has
+  settled: readings of flowing water for at least 30 seconds, and at most
+  0.5 °C of rise over the last 30. The same draw now leaves 61.2 °C and 2 L.
+  What does not change: the litres and their energy are always taken out; a
+  reading above the model counts at once; a falling outlet counts as
+  settled (the hot water is running out); a long, steady draw still corrects
+  a model that was too hot; and the hot layer still needs a draw of 3 L.
+  Those 3 L alone were not enough: at rest, a 3 L draw read 53.5 °C and a
+  2 L one, 8 minutes later, 54.9 °C. A reading within 1 °C of the hot layer
+  can still set it without waiting for the outlet to settle.
+
+### Changed
+
+- **The label of the comfort line says what it is.** In the drawing of the
+  tank the dashed line carried only "38 °C", which read as the temperature
+  of the water. It now says *Comfort 38 °C* (*Confort 38 °C* in Spanish).
+  Its width follows the text; it stays inside the tank, clear of the outlet
+  tube and of the round corners, and where the tank is too narrow for one
+  line it takes two (a 100 L tank and larger).
+- **`last_draw_reconciliation` says whether the outlet settled.** The
+  diagnostics field gains `outlet_settled` and, when the mean was left
+  alone because it had not, `skipped_reason: outlet_not_settled`. A record
+  saved by an earlier version is read as it is.
+
+### When updating
+
+Nothing to do and nothing to configure: no new option or entity, and
+nothing learned is lost. The store and the config entry keep their
+versions. A cold layer already exaggerated by a short draw is not
+recalculated at once: it is corrected at the next thermostat cut-off, which
+leaves the tank in one layer again. Reload the dashboard once (or clear the
+cache of the app) if the card still shows the old label.
+
 ## [0.33.2] - 2026-12-29
 
 Home Assistant 2026.11 replaces HACS with the built-in Marketplace, which

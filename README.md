@@ -1105,8 +1105,10 @@ entity. Tapping a layer of the tank shows its temperature and litres.
 
 **The tank.** The layers are the profile of the *Modelled temperature*
 sensor, coloured from blue (10 °C) through teal (38 °C) and amber to red
-(66 °C and above). The dashed line is the comfort temperature: the water
-under it, hatched, is too cold to use. Both connections are under the tank,
+(66 °C and above). The dashed line is the comfort temperature, and its
+label says so (*Comfort 38 °C*, in two lines where the tank is too narrow for one): it is a
+threshold, not the temperature of the water. The water under the line,
+hatched, is too cold to use. Both connections are under the tank,
 as in a vertical electric water heater seen from the front: the hot water
 outlet on the left, which takes the water from the top through its dip tube,
 and the cold water inlet on the right. The pill under the outlet is the
@@ -1648,9 +1650,16 @@ itself within the days set).
   - the *hot layer* is set by the outlet: the last steady reading of each
     draw long enough to purge the pipe. A reading above the model always
     counts (the probe never reads more than the water); one below it only
-    once the draw has run 3 L, because before that the fitting is still
-    warming up however steady it looks (a 2 L draw read 51.6 °C nine minutes
-    before 19 L came out at 57.2 °C);
+    once the draw has run 3 L and the outlet has settled: readings of
+    flowing water for at least 30 seconds, and no more than 0.5 °C of rise
+    over the last 30. Before that the pipe and the fitting are still warming
+    up, however steady two readings in a row look (a 2 L draw read 51.6 °C
+    nine minutes before 19 L came out at 57.2 °C; another read 58.7 °C, still
+    rising, from a tank just heated to 62 °C). A reading within 1 °C of the
+    hot layer needs only the 3 L. The same goes for the stored energy: a
+    draw corrects it down to what its hottest reading allows only if the
+    outlet settled, so a short draw takes out its own litres and nothing
+    else. A falling reading is settled (the hot water is running out);
   - *heating goes into the lower layer first.* The element is at the bottom
     and the water it heats rises only as far as water as warm as itself: the
     energy warms the layer below the thermocline, and the hot layer above it

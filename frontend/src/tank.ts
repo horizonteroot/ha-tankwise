@@ -70,6 +70,27 @@ function pill(
   </g>`;
 }
 
+/** Height of a line of the comfort label and room around its text. */
+const LABEL_LINE = 11;
+const LABEL_PAD = 6;
+/** Gap between the label and the wall of the window, and the dip tube. */
+const LABEL_GAP = 4;
+
+/** Width of the label of the comfort line for its longest line of text. */
+function labelWidth(lines: string[]): number {
+  return Math.max(...lines.map((line) => line.length)) * 5.6 + 2 * LABEL_PAD;
+}
+
+/**
+ * Lines of the label of the comfort line: one when it fits in ``room``,
+ * else the word above its figure.
+ */
+export function comfortLabel(text: string, room: number): string[] {
+  const space = text.indexOf(" ");
+  if (space < 0 || labelWidth([text]) <= room) return [text];
+  return [text.slice(0, space), text.slice(space + 1)];
+}
+
 /** Tap area of a connection: its pipe under the tank and its pill. */
 function port(
   name: string,
@@ -174,8 +195,25 @@ export function renderTank(view: TankView): TemplateResult {
       })
     : "";
   const tipWidth = Math.max(84, tip.length * 6.2 + 18);
-  // The label of the comfort line goes above it, or below when there is no room.
-  const labelY = boundaryY - 19 < wy + 4 ? boundaryY + 4 : boundaryY - 19;
+  // The label of the comfort line says what the line is, so that its figure
+  // is not taken for the temperature of the water. It sits against the right
+  // wall, clear of the dip tube of the outlet: in one line when it fits
+  // there, else in two.
+  const labelRight = wx + ww - LABEL_GAP;
+  const labelLines = comfortLabel(
+    t(view.lang, "comfort_line", { temperature: num(view.lang, view.comfort, 0) }),
+    labelRight - (outletX + TUBE / 2 + LABEL_GAP),
+  );
+  const labelW = labelWidth(labelLines);
+  const labelH = labelLines.length * LABEL_LINE + 4;
+  // It goes above the line, or below when there is no room, and never into
+  // the round corners of the window, which would cut it.
+  const corner = Math.max(LABEL_GAP, wr - Math.sqrt(Math.max(0, wr * wr - (wr - LABEL_GAP + 1) ** 2)));
+  const labelY = clamp(
+    boundaryY - LABEL_GAP - labelH < wy + corner ? boundaryY + LABEL_GAP : boundaryY - LABEL_GAP - labelH,
+    wy + corner,
+    bottom - corner - labelH,
+  );
   const tipY = selected
     ? clamp(bottom - wh * ((selected.start + selected.end) / 2) - 11, wy + 4, bottom - 26)
     : 0;
@@ -369,9 +407,12 @@ export function renderTank(view: TankView): TemplateResult {
 
       ${boundary !== null
         ? svg`<line class="comfort" x1=${wx} x2=${wx + ww} y1=${boundaryY} y2=${boundaryY}></line>
-            <g class="comfort-label">
-              <rect x=${wx + ww - 41} y=${labelY} width="37" height="15" rx="7.5"></rect>
-              <text x=${wx + ww - 22.5} y=${labelY + 11} text-anchor="middle">${num(view.lang, view.comfort, 0)} °C</text>
+            <g class="comfort-label" data-lines=${labelLines.length}>
+              <rect x=${labelRight - labelW} y=${labelY} width=${labelW} height=${labelH} rx="7.5"></rect>
+              ${labelLines.map(
+                (line, index) =>
+                  svg`<text x=${labelRight - labelW / 2} y=${labelY + 11 + index * LABEL_LINE} text-anchor="middle">${line}</text>`,
+              )}
             </g>`
         : nothing}
     </g>

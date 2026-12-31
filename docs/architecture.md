@@ -1137,7 +1137,25 @@ published and planned with.
   was set there; nine minutes later 19 L came out at 57.2 °C. An outlet
   reading now lowers the hot layer only once the draw has run
   `OUTLET_LOWER_MIN_L` (`_anchor_hot`, and the same at the end of the draw);
-  a reading above the model always counts. (2) A heating left the tank
+  a reading above the model always counts. **0.33.3:** the litres are not
+  enough (at rest, 3 L read 53.5 °C and 2 L more, 8 minutes later, 54.9 °C),
+  and the mean had no such guard at all: `_close_immersion_draw` bounded it
+  by the hottest reading of any purged draw, and the purge ends with two
+  readings 5 s apart within 0.5 °C. A 2 L draw in 80 s read 58.7 °C, rising
+  1.7 °C every 30 s, from a tank just cut off at 62 °C: the mean went from
+  61.1 to 57.8 °C while the hot layer stayed at 62 °C, and `cold_layer`
+  turned the missing energy into 9 L of cold water. A reading now lowers
+  the model only once the outlet has settled (`_track_outlet_settling`): a
+  reading of flowing water at least `OUTLET_SETTLED_WINDOW` (30 s) old, no
+  older than `OUTLET_SETTLED_MAX_AGE` (60 s), and at most
+  `OUTLET_SETTLED_RISE` (0.5 °C) of rise since the newest such reading. A
+  falling outlet is settled. The hot layer needs the litres and a settled
+  reading, or the litres and a reading within `METERED_PROBE_DEADBAND` of
+  it (`_outlet_lowers_hot`); the mean needs a settled reading at any moment
+  of the draw since its purge. The litres and their energy are taken out
+  always. `last_draw_reconciliation` carries `outlet_settled` and, when the
+  bound was not applied for this, `skipped_reason: outlet_not_settled`.
+  (2) A heating left the tank
   uniform at 54 °C; 9 L drawn afterwards took the probe in the sheath from
   57.8 to 49.4 °C (mains water comes in next to it) and at rest
   `_sheath_layers` brought the hot layer and the mean down to it, 4 °C in an

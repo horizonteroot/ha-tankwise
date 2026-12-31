@@ -200,7 +200,8 @@ const empty = params.get("profile") === "none" || probeLost;
 const uniform = params.get("uniform") === "1";
 const bottom = uniform ? data.mean : data.bottom;
 const top = uniform ? data.mean : data.top;
-const boundary = frontier(bottom, top);
+// boundary=0.97: the comfort frontier at that height, whatever the profile.
+const boundary = params.get("boundary") ? Number(params.get("boundary")) : frontier(bottom, top);
 
 const states = {};
 function put(key, state, attributes = {}) {

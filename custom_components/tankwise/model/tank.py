@@ -333,6 +333,22 @@ SHEATH_UNIFORM_MAX_DRAW_L = 3.0
 # steady it looks (20/12 16:38: a 2 L draw "steady" at 51.6 °C left the hot
 # layer at 50.1 °C; nine minutes later 19 L came out at 57.2 °C).
 OUTLET_LOWER_MIN_L = 3.0
+# 0.33.3. The litres are not enough to tell: a reading lowers the model (the
+# hot layer, and the mean when the draw ends) only once the outlet has
+# settled, that is, with readings of flowing water from at least this long
+# ago and a rise of at most OUTLET_SETTLED_RISE since then. A reading still
+# rising is the pipe and the fitting warming up, not the top of the tank: a
+# 2 L draw in 80 s read 58.7 °C from a tank just heated to 62 °C, still
+# rising 1.7 °C every 30 s; at rest, 3 L read 53.5 °C and 2 L more, 8 minutes
+# later, 54.9 °C. A falling reading is settled: that is the hot water running
+# out. The reading compared with is the newest one at least that old, and no
+# older than OUTLET_SETTLED_MAX_AGE (the tap closed and opened again inside
+# one draw starts over).
+OUTLET_SETTLED_WINDOW = timedelta(seconds=30)
+OUTLET_SETTLED_RISE = 0.5  # °C
+OUTLET_SETTLED_MAX_AGE = timedelta(seconds=60)
+# Why the last draw did not correct the mean (``last_draw_reconciliation``).
+SKIPPED_OUTLET_NOT_SETTLED = "outlet_not_settled"
 # The hot layer counts as measured (outlet, or the probe inside it) for this
 # long after the reading; later it is the model's again.
 HOT_ANCHOR_FRESH = timedelta(hours=3)
@@ -1246,6 +1262,11 @@ class _MeterDraw:
     start_liters: float | None = None
     start_top: float | None = None
     discard_reason: str | None = None
+    # 0.33.3: the last readings while flowing (time, °C), whether the last
+    # one found the outlet settled, and whether any did since the purge.
+    outlet_trail: list[tuple[datetime, float]] = field(default_factory=list)
+    outlet_steady: bool = False
+    outlet_settled: bool = False
 
 
 @dataclass(slots=True)
@@ -4473,6 +4494,7 @@ class TankModel:
     ) -> None:
         """One reading of the immersion probe while the water flows."""
         last, draw.last_outlet = draw.last_outlet, (moment, value)
+        self._track_outlet_settling(draw, moment, value)
         if (
             draw.purged
             and draw.purge_temperature is not None
@@ -4482,6 +4504,7 @@ class TankModel:
         ):
             # Still warming up: what looked steady was the pipe.
             draw.purged = False
+            draw.outlet_settled = draw.outlet_steady
             draw.served_liters = 0.0
             draw.outlet_peak = None
             draw.comfort_fell = False
@@ -4519,6 +4542,51 @@ class TankModel:
             draw.outlet_margin = value - self._equivalent
         self._anchor_hot(draw, value, moment, params)
 
+    @staticmethod
+    def _track_outlet_settling(
+        draw: _MeterDraw, moment: datetime, value: float
+    ) -> None:
+        """Follow whether the outlet of a draw has settled.
+
+        Settled: there is a reading of flowing water at least
+        :data:`OUTLET_SETTLED_WINDOW` old (and no older than
+        :data:`OUTLET_SETTLED_MAX_AGE`), and this one is at most
+        :data:`OUTLET_SETTLED_RISE` above the lowest since the newest such
+        reading. Until then the pipe and the fitting are still warming up.
+        """
+        trail = draw.outlet_trail
+        if trail and moment <= trail[-1][0]:
+            return
+        trail.append((moment, value))
+        while trail[0][0] < moment - OUTLET_SETTLED_MAX_AGE:
+            del trail[0]
+        old = [
+            index
+            for index, (when, _) in enumerate(trail)
+            if when <= moment - OUTLET_SETTLED_WINDOW
+        ]
+        if not old:
+            draw.outlet_steady = False
+            return
+        lowest = min(reading for _, reading in trail[old[-1] :])
+        draw.outlet_steady = value - lowest <= OUTLET_SETTLED_RISE
+        if draw.outlet_steady:
+            draw.outlet_settled = True
+
+    def _outlet_lowers_hot(self, draw: _MeterDraw, value: float) -> bool:
+        """Whether a reading below the hot layer may bring it down.
+
+        Only once the draw has run :data:`OUTLET_LOWER_MIN_L` and the outlet
+        has settled (:meth:`_track_outlet_settling`); a reading within
+        :data:`METERED_PROBE_DEADBAND` of the hot layer needs only the
+        litres.
+        """
+        if self._hot is None or value >= self._hot:
+            return True
+        if draw.liters < OUTLET_LOWER_MIN_L:
+            return False
+        return draw.outlet_steady or value >= self._hot - METERED_PROBE_DEADBAND
+
     def _anchor_hot(
         self, draw: _MeterDraw, value: float, moment: datetime, params: TankParams
     ) -> None:
@@ -4526,13 +4594,9 @@ class TankModel:
 
         The water leaving is the hot layer: measured. A reading above the
         model always counts (the probe never reads more than the water); one
-        below it only once the draw has run :data:`OUTLET_LOWER_MIN_L`.
+        below it only when :meth:`_outlet_lowers_hot` allows it.
         """
-        if (
-            draw.liters < OUTLET_LOWER_MIN_L
-            and self._hot is not None
-            and value < self._hot
-        ):
+        if not self._outlet_lowers_hot(draw, value):
             return
         self._hot = self._clamp_temperature(value, params)
         self._hot_source, self._hot_anchored = SOURCE_OUTLET, moment
@@ -4944,7 +5008,10 @@ class TankModel:
         (else the learned mains temperature). And the stored energy is
         corrected: the hottest water of the draw was the top of the tank, so
         the mean before it was at most that, and the mean now at most that
-        less what the draw took out.
+        less what the draw took out. Only if the outlet settled
+        (:meth:`_track_outlet_settling`): in a short draw the hottest reading
+        is the fitting still warming up, and bounding the mean by it would
+        turn the heat that was never missing into litres of cold water.
         """
         if not draw.purged or draw.purge_temperature is None:
             return {}
@@ -4975,7 +5042,8 @@ class TankModel:
         if before is not None and not draw.heating and not draw.estimated:
             capacity = params.heat_capacity
             bound = stable - self.capacity_factor(params) * draw.energy_kwh / capacity
-            if before > bound:
+            skipped = before > bound and not draw.outlet_settled
+            if before > bound and draw.outlet_settled:
                 self._equivalent = self._clamp_temperature(bound, params)
                 self._apply_probe_floor(params)
             assert self._equivalent is not None
@@ -4987,15 +5055,16 @@ class TankModel:
                 "mean_after": round(self._equivalent, 2),
                 "correction_kwh": round((self._equivalent - before) * capacity, 3),
                 "reconcile_source": SOURCE_OUTLET,
+                "outlet_settled": draw.outlet_settled,
             }
+            if skipped:
+                self.last_draw_reconciliation["skipped_reason"] = (
+                    SKIPPED_OUTLET_NOT_SETTLED
+                )
         if (
             draw.settled_outlet is not None
             and self._equivalent is not None
-            and (
-                draw.liters >= OUTLET_LOWER_MIN_L
-                or self._hot is None
-                or draw.settled_outlet >= self._hot
-            )
+            and self._outlet_lowers_hot(draw, draw.settled_outlet)
         ):
             self._hot = self._clamp_temperature(
                 max(draw.settled_outlet, self._equivalent), params

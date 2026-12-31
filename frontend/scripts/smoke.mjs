@@ -49,6 +49,40 @@ const PRELUDE = `(function () {
       var box = node.getBoundingClientRect();
       return { x: box.left, y: box.top, width: box.width, height: box.height };
     },
+    // The label of the comfort line: its text, and whether it is inside the
+    // window of the tank (also inside its round corners), right of the dip
+    // tube of the outlet, with every line of text inside its box.
+    comfortLabel: function () {
+      var rect = root().querySelector(".tank .comfort-label rect");
+      var texts = root().querySelectorAll(".tank .comfort-label text");
+      var win = root().querySelector(".tank .window");
+      var dip = root().querySelector(".tank .inner .dip");
+      if (!rect || !texts.length || !win || !dip) return { ok: false, missing: true };
+      var l = rect.getBoundingClientRect(), w = win.getBoundingClientRect(), d = dip.getBoundingClientRect();
+      var scale = (w.right - w.left) / Number(win.getAttribute("width"));
+      var r = Number(win.getAttribute("rx")) * scale;
+      // Width of the window at a height, round corners included.
+      var inset = function (y) {
+        var edge = Math.min(y - w.top, w.bottom - y);
+        if (edge >= r) return 0;
+        if (edge < 0) return Infinity;
+        return r - Math.sqrt(r * r - (r - edge) * (r - edge));
+      };
+      var inside = l.top >= w.top && l.bottom <= w.bottom && l.left > d.right &&
+        l.right <= w.right - inset(l.top) + 0.5 && l.right <= w.right - inset(l.bottom) + 0.5;
+      var fits = true, parts = [];
+      Array.prototype.forEach.call(texts, function (node) {
+        var b = node.getBoundingClientRect();
+        parts.push(node.textContent.replace(/\\s+/g, " ").trim());
+        if (b.left < l.left + 2 || b.right > l.right - 2 || b.top < l.top - 0.5 || b.bottom > l.bottom + 0.5) fits = false;
+      });
+      return {
+        ok: inside && fits, inside: inside, fits: fits, text: parts.join(" "), lines: texts.length,
+        fontSize: parseFloat(getComputedStyle(texts[0]).fontSize),
+        box: [l.left, l.top, l.right, l.bottom], window: [w.left, w.top, w.right, w.bottom], dip: d.right,
+        textWidth: texts[0].getBoundingClientRect().width
+      };
+    },
     // Boxes of the connections of the tank, and whether they are where a
     // vertical water heater has them: both under the tank, the outlet on the
     // left, the inlet on the right, nothing overlapping.
@@ -233,10 +267,10 @@ async function main() {
   });
 
   await run("Tepid and stratified, on/off switch", "case=tepid", async (tab) => {
-    check("comfort line with its label", (await tab.evaluate("T.count('.tank .comfort')")) === 1 && (await tab.evaluate("T.text('.tank .comfort-label')")) === "38 °C" && (await tab.evaluate("T.count('.tank .hatch')")) === 1);
+    check("comfort line with its label", (await tab.evaluate("T.count('.tank .comfort')")) === 1 && (await tab.evaluate("T.texts('.tank .comfort-label text').join(' ')")) === "Comfort 38 °C" && (await tab.evaluate("T.count('.tank .hatch')")) === 1);
     await tab.checkPorts("tepid");
-    const label = await tab.evaluate("(function () { var l = T.one('.tank .comfort-label rect').getBoundingClientRect(), w = T.one('.tank .window').getBoundingClientRect(), d = T.one('.tank .inner .dip').getBoundingClientRect(); return l.top >= w.top && l.bottom <= w.bottom && l.right <= w.right && l.left > d.right; })()");
-    check("the label of the comfort line is inside the tank, clear of the dip tube", label === true);
+    const label = await tab.evaluate("T.comfortLabel()");
+    check("the label of the comfort line is inside the tank, clear of the dip tube", label.ok === true, label);
     const line = Number(await tab.evaluate("T.attr('.tank .comfort', 'y1')"));
     const water = await tab.evaluate("[Number(T.attr('.tank .water', 'y')), Number(T.attr('.tank .water', 'height'))]");
     const height = 1 - (line - water[0]) / water[1];
@@ -248,6 +282,24 @@ async function main() {
     check("switch row: off", (await tab.evaluate("T.text('.row.actuator.switch .first')")) === "Water heater switch" && (await tab.evaluate("T.text('.row.actuator.switch .pill')")) === "Off" && (await tab.evaluate("T.count('.row.actuator.regulator')")) === 0);
     check("one shortage, highlighted", (await tab.evaluate("T.text('.footer .shortages.some')")) === "1 water shortage · 7 days");
   });
+
+  // The label says what the line is, in both languages, in squat and slender
+  // tanks and with the line next to either cap.
+  for (const lang of ["en", "es"]) {
+    const word = lang === "es" ? "Confort" : "Comfort";
+    for (const volume of [50, 100, 200]) {
+      for (const boundary of [null, 0.97, 0.03]) {
+        const where = boundary === null ? "" : `&boundary=${boundary}`;
+        await run(`Comfort label: ${lang}, ${volume} L${boundary === null ? "" : `, line at ${boundary}`}`, `case=tepid&lang=${lang}&volume=${volume}${where}`, async (tab) => {
+          const label = await tab.evaluate("T.comfortLabel()");
+          check("it names the line", label.text === `${word} 38 °C`, label.text);
+          check("inside the tank, clear of the dip tube and of the corners, the text inside it", label.ok === true, label);
+          check("legible", label.fontSize >= 9.5, label.fontSize);
+          check(volume === 50 ? "one line in a squat tank" : "one or two lines", volume === 50 ? label.lines === 1 : label.lines <= 2, label.lines);
+        });
+      }
+    }
+  }
 
   await run("Uniform profiles and no actuator", "case=tepid&uniform=1&actuator=none&risk=1", async (tab) => {
     check("everything below comfort: no line", (await tab.evaluate("T.count('.tank .comfort')")) === 0 && (await tab.evaluate("T.count('.tank .layer')")) === 10);
