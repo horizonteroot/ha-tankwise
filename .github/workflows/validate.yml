@@ -19,8 +19,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: home-assistant/actions/hassfest@master
 
-  hacs:
-    name: HACS
+  marketplace:
+    name: Marketplace
     runs-on: ubuntu-latest
     steps:
       - uses: hacs/action@main

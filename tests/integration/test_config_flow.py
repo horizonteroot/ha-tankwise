@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import ast
 from collections.abc import Generator
+import importlib.util
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
@@ -10,9 +13,10 @@ from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, InvalidData
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 import voluptuous as vol
 
+from custom_components.tankwise import config_flow
 from custom_components.tankwise.const import (
     CONF_AMBIENT_SENSOR,
     CONF_AMBIENT_TEMPERATURE,
@@ -50,6 +54,8 @@ from custom_components.tankwise.const import (
     CONF_VOLUME,
     CONF_WATER_REGION,
     CONF_WORKDAY_ENTITY,
+    CONFIG_ENTRY_MINOR_VERSION,
+    CONFIG_ENTRY_VERSION,
     DEFAULT_PARAMETERS,
     DOMAIN,
 )
@@ -172,6 +178,57 @@ async def test_full_flow(hass: HomeAssistant, mock_setup_entry: AsyncMock) -> No
     assert result["result"].unique_id == TEMPERATURE
     assert result["result"].version == 2
     assert len(mock_setup_entry.mock_calls) == 1
+
+
+async def test_flow_uses_no_deprecated_constant(
+    hass: HomeAssistant,
+    mock_setup_entry: AsyncMock,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Neither importing the flow nor running it logs a deprecation for TankWise.
+
+    Home Assistant warns about a deprecated constant once, when the module
+    that uses it reads it. The flow module is already imported by now, so it
+    is loaded again from its file, under another name, to see that warning.
+    """
+    source = Path(config_flow.__file__)
+    spec = importlib.util.spec_from_file_location(
+        f"{config_flow.__package__}.config_flow_reloaded", source
+    )
+    assert spec is not None and spec.loader is not None
+    handler = config_entries.HANDLERS[DOMAIN]
+    try:
+        spec.loader.exec_module(importlib.util.module_from_spec(spec))
+    finally:
+        # Loading the copy registered its flow class: put the real one back.
+        config_entries.HANDLERS[DOMAIN] = handler
+
+    set_input_states(hass)
+    set_optional_states(hass)
+    flow_id = await _start_flow(hass)
+    await _submit_required(hass, flow_id)
+    result = await hass.config_entries.flow.async_configure(flow_id, ALL_OPTIONAL)
+    await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+
+    deprecations = [
+        record.getMessage()
+        for record in caplog.records
+        if "deprecated" in record.getMessage() and DOMAIN in record.getMessage()
+    ]
+    assert deprecations == []
+    assert "ATTR_STATE_CLASS" not in _sensor_imports(source)
+
+
+def _sensor_imports(source: Path) -> set[str]:
+    """Return the names a module imports from the sensor platform."""
+    return {
+        alias.name
+        for node in ast.walk(ast.parse(source.read_text(encoding="utf-8")))
+        if isinstance(node, ast.ImportFrom)
+        and node.module == "homeassistant.components.sensor"
+        for alias in node.names
+    }
 
 
 async def test_flow_without_optional_inputs(
@@ -845,7 +902,8 @@ async def test_reconfigure_completes_missing_inputs(
         domain=DOMAIN,
         title="Water heater",
         unique_id=TEMPERATURE,
-        version=2,
+        version=CONFIG_ENTRY_VERSION,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
         data={
             "name": "Water heater",
             CONF_TEMPERATURE_SENSOR: TEMPERATURE,

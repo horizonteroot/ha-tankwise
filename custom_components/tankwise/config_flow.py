@@ -14,7 +14,6 @@ from homeassistant.components.input_select import DOMAIN as INPUT_SELECT_DOMAIN
 from homeassistant.components.number import DOMAIN as NUMBER_DOMAIN
 from homeassistant.components.select import DOMAIN as SELECT_DOMAIN
 from homeassistant.components.sensor import (
-    ATTR_STATE_CLASS,
     DOMAIN as SENSOR_DOMAIN,
     SensorDeviceClass,
     SensorStateClass,
@@ -210,6 +209,11 @@ STATE_DOMAINS = [INPUT_BOOLEAN_DOMAIN, SWITCH_DOMAIN, BINARY_SENSOR_DOMAIN]
 # ones that act on those entities.
 NOTIFY_DOMAIN = "notify"
 NOTIFY_ENTITY_ACTIONS = ("send_message",)
+
+# State attribute with the state class of a sensor. Kept as a plain string:
+# the constant of the sensor platform is deprecated, and the enum that
+# replaces it does not exist in the oldest Home Assistant supported.
+ATTR_STATE_CLASS = "state_class"
 
 ERROR_ENTITY_NOT_FOUND = "entity_not_found"
 ERROR_INVALID_UNIT = "invalid_unit"

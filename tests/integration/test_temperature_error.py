@@ -11,8 +11,8 @@ from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
-from pytest_homeassistant_custom_component.components.recorder.common import (
+from pytest_homeassistant.common import MockConfigEntry
+from pytest_homeassistant.components.recorder.common import (
     async_wait_recording_done,
 )
 
@@ -410,7 +410,11 @@ def advance(
 
     async def _advance(delta: timedelta) -> None:
         nonlocal offset
-        offset += delta.total_seconds()
+        # One millisecond more than asked. With the frozen clock the loop time
+        # is around 1.8e9 s, where a float cannot tell a timer due right now
+        # from one due within the clock resolution of the loop (1e-9 s): that
+        # timer would never run and the loop would spin for ever.
+        offset += delta.total_seconds() + 0.001
         # The timers that are now due run, and then what they woke up.
         await asyncio.sleep(0)
         await hass.async_block_till_done()

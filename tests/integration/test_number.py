@@ -6,14 +6,14 @@ from datetime import date
 from typing import Any
 
 from homeassistant.components.number import (
-    ATTR_VALUE,
     DOMAIN as NUMBER_DOMAIN,
-    SERVICE_SET_VALUE,
+    NumberService,
+    NumberServiceArgument,
 )
 from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import HomeAssistant
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.tankwise.const import DOMAIN
 from custom_components.tankwise.model.water import mains_water_temperature
@@ -32,8 +32,8 @@ NOW = "2026-11-15 12:00:00+00:00"
 async def _set(hass: HomeAssistant, entity_id: str, value: float) -> None:
     await hass.services.async_call(
         NUMBER_DOMAIN,
-        SERVICE_SET_VALUE,
-        {ATTR_ENTITY_ID: entity_id, ATTR_VALUE: value},
+        NumberService.SET_VALUE,
+        {ATTR_ENTITY_ID: entity_id, NumberServiceArgument.VALUE: value},
         blocking=True,
     )
     await hass.async_block_till_done()

@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "0 5 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -13,6 +15,7 @@ jobs:
   pytest:
     name: Pytest
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -26,5 +29,27 @@ jobs:
           pip install -r requirements_test.txt
       - name: Lint
         run: ruff check .
+      - name: Run tests
+        run: pytest -v
+
+  # The next Home Assistant, while it is in beta: it warns without blocking.
+  pytest-beta:
+    name: Pytest (Home Assistant beta)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements_test.txt
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements_test.txt
+          pip install --upgrade --pre pytest-homeassistant
       - name: Run tests
         run: pytest -v

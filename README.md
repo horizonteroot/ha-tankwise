@@ -15,36 +15,38 @@ purchase price plus the value of the solar surplus).
 
 ## Project status
 
-> **0.10.0: all seven phases done.** TankWise learns the tank and the
-> household's usage, computes the heating plan and, in the auto, eco, comfort
-> and holiday modes, **controls the regulator** with its safeties. It starts
-> in shadow mode (publishes the plan without acting): follow the
-> [migration guide](docs/migration.md) to move from your automations.
-
-| Phase | Content | Status |
-|-------|---------|--------|
-| 1 | Thermal model, draw detection, history import, sensors (no control) | ✅ Done |
-| 2 | Demand profile and forecast, hot water appointments | ✅ Done |
-| 3 | Prices, surplus value and optimiser; shadow mode with the plan | ✅ Done |
-| 4 | Controller, safeties and degraded mode; automatic mode | ✅ Done |
-| 5 | Boost with a blueprint for external push buttons | ✅ Done |
-| 6 | Solar forecast, SolarSplit coordination and anti-legionella cycle | ✅ Done |
-| 7 | Migration from automations and full documentation | ✅ Done |
+TankWise is in daily use. It learns the tank and the household's usage,
+computes the heating plan and, in the auto, eco, comfort and holiday modes,
+controls the water heater with its safeties. It starts in **shadow mode**: it
+publishes the plan without acting. The [migration guide](docs/migration.md)
+explains how to move from your automations to auto.
 
 ## Installation
+
+<!-- ha-marketplace:exclude-start -->
+
+[![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=horizonteroot&repository=ha-tankwise&category=integration)
+
+The button opens TankWise in the
+[Marketplace](https://www.home-assistant.io/integrations/marketplace/), which
+is built into Home Assistant since 2026.11. TankWise is not in the Marketplace
+catalog yet: until it is, it is added from its link, and that needs a GitHub
+account connected to the Marketplace. By hand:
 
 1. Go to **Settings → Marketplace** and select **Add from link** (top right).
 2. Enter `https://github.com/horizonteroot/ha-tankwise` and select **Add**. The
    Marketplace asks you to connect a GitHub account if you have not done it yet.
 3. Open **TankWise** in the list, select **Install** and restart Home Assistant
    if it asks you to.
-4. Go to **Settings → Devices & services → Add integration → TankWise**.
+4. Go to **Settings → Devices & services → Add integration → TankWise**, or
+   use this button:
 
-The [Marketplace](https://www.home-assistant.io/integrations/marketplace/)
-is built into Home Assistant since 2026.11 and replaces HACS. On an earlier
-version, add the same address in HACS as a custom repository of type
-**Integration**. If you already installed TankWise with HACS, Home Assistant
-moves it to the Marketplace when you update.
+[![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=tankwise)
+
+On Home Assistant earlier than 2026.11, add the same address in HACS as a
+custom repository of type **Integration**.
+
+<!-- ha-marketplace:exclude-end -->
 
 The [Lovelace card](#lovelace-card) comes with the integration: there is
 nothing else to install and no resource to add.

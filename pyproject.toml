@@ -1,6 +1,6 @@
 [project]
 name = "ha-tankwise"
-version = "0.33.3"
+version = "0.33.4"
 description = "Home Assistant integration that plans the energy needs of an electric hot water tank."
 license = "MIT"
 requires-python = ">=3.14"
@@ -10,6 +10,8 @@ testpaths = ["tests"]
 pythonpath = ["."]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+# Home Assistant installs its httpx alias before respx is imported.
+addopts = "-p no:respx"
 
 [tool.ruff]
 target-version = "py314"

@@ -10,7 +10,7 @@ from unittest.mock import PropertyMock, patch
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.core import HomeAssistant
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.tankwise.const import CONF_RECALIBRATION_MAX_COST
 from custom_components.tankwise.model.optimizer import PlanInput, optimise

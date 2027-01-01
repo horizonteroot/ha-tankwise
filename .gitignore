@@ -22,6 +22,8 @@ htmlcov/
 coverage.xml
 .tox/
 .nox/
+# Configuration folder that the Home Assistant test plugin writes
+tests/testing_config/
 
 # Type checkers and linters
 .mypy_cache/

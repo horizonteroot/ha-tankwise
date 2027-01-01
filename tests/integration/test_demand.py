@@ -7,15 +7,15 @@ from typing import Any
 from unittest.mock import AsyncMock, patch
 
 from freezegun.api import FrozenDateTimeFactory
-from homeassistant.components.number import ATTR_VALUE, SERVICE_SET_VALUE
-from homeassistant.components.time import ATTR_TIME
+from homeassistant.components.number import NumberService, NumberServiceArgument
+from homeassistant.components.time import TimeServiceArgument
 from homeassistant.const import ATTR_ENTITY_ID, SERVICE_TURN_OFF
 from homeassistant.core import HomeAssistant, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 import pytest
-from pytest_homeassistant_custom_component.common import (
+from pytest_homeassistant.common import (
     MockConfigEntry,
     async_fire_time_changed,
 )
@@ -191,13 +191,19 @@ async def test_appointment_entities_update_the_options(
     await hass.services.async_call(
         "time",
         "set_value",
-        {ATTR_ENTITY_ID: "time.tankwise_morning_shower_time", ATTR_TIME: time(7, 15)},
+        {
+            ATTR_ENTITY_ID: "time.tankwise_morning_shower_time",
+            TimeServiceArgument.TIME: time(7, 15),
+        },
         blocking=True,
     )
     await hass.services.async_call(
         "number",
-        SERVICE_SET_VALUE,
-        {ATTR_ENTITY_ID: "number.tankwise_morning_shower_liters", ATTR_VALUE: 80},
+        NumberService.SET_VALUE,
+        {
+            ATTR_ENTITY_ID: "number.tankwise_morning_shower_liters",
+            NumberServiceArgument.VALUE: 80,
+        },
         blocking=True,
     )
     await hass.services.async_call(

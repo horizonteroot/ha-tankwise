@@ -7,6 +7,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.33.4] - 2027-01-01
+
+TankWise gets ready for Home Assistant 2027.1 and for the catalog of the
+Marketplace. Nothing changes in what the integration does.
+
+### Changed
+
+- **Categories for the Marketplace.** The manifest declares the categories
+  `climate.water_heaters` and `energy`, which is where the Marketplace lists
+  TankWise. No connectivity is declared: TankWise computes from the entities
+  of other integrations and talks to no device.
+- **`hacs.json` without `render_readme`.** The key is not used any more; the
+  file keeps its name, which is the one the Marketplace reads, with the name
+  and the minimum Home Assistant version (2026.3.0, as before).
+- **README.** The installation section opens with the button that opens
+  TankWise in the Marketplace and has a button to start the configuration.
+  Until TankWise is in the catalog it is added from its link, with a GitHub
+  account connected. The installation steps are marked so that the
+  Marketplace does not show them below its own install button, and the
+  project status no longer names an old version.
+- **Tests with the official package.** The tests use `pytest-homeassistant`
+  instead of `pytest-homeassistant-custom-component`, which stopped at Home
+  Assistant 2026.10: the tests were not running against 2026.11 or 2026.12.
+  The pin of `habluetooth` is gone with it. The Tests workflow also runs
+  every week, has a time limit, and on the weekly and manual runs a second
+  job tests against the latest Home Assistant beta without blocking.
+- The job of the Validate workflow that runs the Marketplace action is
+  called Marketplace.
+
+### Fixed
+
+- **A deprecation warning with Home Assistant 2027.1.** The config flow
+  imported `ATTR_STATE_CLASS` from the sensor platform. Home Assistant 2027.1
+  logs a warning that names TankWise for it, and the constant is removed in
+  2028.2. The flow reads the `state_class` attribute by its name, which works
+  in every version supported.
+- **Two tests.** The reconfigure test created an entry that was not migrated,
+  and Home Assistant 2027.1 refuses to reconfigure those; in a real
+  installation the entry is migrated at start. The tests that wait for the
+  update entity could hang: with the clock frozen, a timer due exactly at
+  the new time of the loop was never run. The tests of the number and time
+  entities no longer use deprecated constants.
+
+### When updating
+
+Nothing to do and nothing to configure. There are no new options or
+entities, no migration, and nothing learned is lost: the config entry, the
+store and the unique IDs are the same as in 0.33.3.
+
 ## [0.33.3] - 2026-12-31
 
 A short draw made the model colder than the tank, and the label of the

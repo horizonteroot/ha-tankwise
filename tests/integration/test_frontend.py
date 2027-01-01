@@ -8,8 +8,8 @@ from pathlib import Path
 
 from homeassistant.core import HomeAssistant
 from homeassistant.setup import async_setup_component
-from pytest_homeassistant_custom_component.common import MockConfigEntry
-from pytest_homeassistant_custom_component.typing import (
+from pytest_homeassistant.common import MockConfigEntry
+from pytest_homeassistant.typing import (
     ClientSessionGenerator,
     WebSocketGenerator,
 )
