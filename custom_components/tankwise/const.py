@@ -482,6 +482,10 @@ MAINS_SOURCE_SENSOR: Final = "sensor"
 # ---------------------------------------------------------------------------
 STORAGE_VERSION: Final = 1
 STORAGE_SAVE_DELAY: Final = 300  # s
+# Transfer copy written when an entry is deleted (see transfer.py).
+TRANSFER_STORAGE_KEY: Final = f"{DOMAIN}.transfer"
+TRANSFER_STORAGE_VERSION: Final = 1
+TRANSFER_FORMAT: Final = 1
 
 BOOTSTRAP_DAYS: Final = 10
 # Raised when the models change enough for the history to be imported again
@@ -496,6 +500,11 @@ BOOTSTRAP_INPUT_WAIT: Final = timedelta(minutes=30)
 SHORTAGE_WINDOW: Final = timedelta(days=7)
 
 ISSUE_MISSING_INPUTS: Final = "missing_required_inputs"
+# The next version has another domain and is not installed as an update.
+ISSUE_DOMAIN_CHANGE: Final = "domain_change"
+DOMAIN_CHANGE_URL: Final = (
+    "https://github.com/horizonteroot/ha-tankwise/blob/main/docs/domain-change.md"
+)
 ISSUE_HEATER_SWITCH_OFF: Final = "heater_switch_off"
 ISSUE_REGULATOR_LOST: Final = "regulator_lost"
 # The heater switch stays open after a cut of TankWise that it does not close.

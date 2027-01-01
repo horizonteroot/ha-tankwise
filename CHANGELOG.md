@@ -7,6 +7,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.33.5] - 2027-01-01
+
+The next version, 0.34.0, changes the domain of TankWise from `tankwise` to
+`tankwise_heater`, because another integration of the Marketplace already
+uses `tankwise`. Home Assistant cannot install that as a normal update:
+TankWise has to be deleted, uninstalled and installed again. This version is
+the bridge: deleting TankWise now keeps a copy of everything, which 0.34.0
+recovers. The steps are in [Moving to TankWise 0.34.0](docs/domain-change.md).
+The domain is still `tankwise` here, and the control of the water heater does
+not change.
+
+### Added
+
+- **A copy of everything when TankWise is deleted.** Deleting the entry used
+  to delete its stored data, and with it the settings and everything learned.
+  Before that, TankWise now writes a transfer copy to
+  `.storage/tankwise.transfer`: the config entry (inputs, options,
+  appointments), the whole learned state, and what you changed in its
+  entities and its device (entity IDs, names, icons, areas, labels, aliases,
+  disabled and hidden entities). There is one record per water heater;
+  deleting the same one again replaces its record. If the copy cannot be
+  written, the stored data is **not** deleted and an error goes to the log.
+  The format is in [the architecture](docs/architecture.md#transfer-copy-0335).
+- **A notice in Repairs**: the next version changes the internal identifier,
+  is not installed as a normal update and has a guide. It only informs: it
+  can be ignored, and it goes away when TankWise is deleted.
+- **The guide** [Moving to TankWise 0.34.0](docs/domain-change.md): the
+  steps in order, what is kept and what has to be changed by hand.
+
+### Changed
+
+- **`tankwise.reset_learning` is for administrators only.** Any signed-in
+  user could call it: it forgets what was learned and, with `part: tank`,
+  writes the volume, the power and the cut-off temperature of the options. A
+  user who is not an administrator now gets an authorisation error and
+  nothing changes. Automations and scripts, which call it with no user, work
+  as before, and so do the other services.
+
+### When updating
+
+Nothing to do and nothing to configure: no option or entity changes, there
+is no migration and nothing learned is lost. A notice appears in
+**Settings → Repairs**; you can ignore it until 0.34.0 is published.
+
+**Do not delete TankWise to prepare for 0.34.0 before you are on 0.33.5**:
+deleting it from 0.33.4 or earlier loses the settings and everything learned.
+If you call `tankwise.reset_learning` from a dashboard button as a user who
+is not an administrator, it stops working for that user.
+
 ## [0.33.4] - 2027-01-01
 
 TankWise gets ready for Home Assistant 2027.1 and for the catalog of the

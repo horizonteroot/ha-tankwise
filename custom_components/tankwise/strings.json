@@ -1662,6 +1662,10 @@
     }
   },
   "issues": {
+    "domain_change": {
+      "title": "The next TankWise version is not installed as a normal update",
+      "description": "The next version of TankWise changes its internal identifier (its domain), from `tankwise` to `tankwise_heater`. Home Assistant cannot install it as a normal update: TankWise has to be deleted, uninstalled and installed again.\n\nNothing has to be done yet. From this version on, deleting TankWise keeps a copy of its settings, its appointments and everything it has learned, and the next version recovers it. Follow the guide (**Learn more**) when that version is published.\n\nYou can ignore this notice."
+    },
     "missing_required_inputs": {
       "title": "TankWise needs more information",
       "description": "The new version of TankWise needs some entities that are not configured yet for {name}: {inputs}.\n\nOpen **Settings → Devices & services → TankWise**, choose **Reconfigure** on {name} and select them."
@@ -1698,7 +1702,7 @@
   "services": {
     "reset_learning": {
       "name": "Reset learning",
-      "description": "Forgets what TankWise has learned: the heat losses, the usage profile, the water heater (after replacing it) or everything.",
+      "description": "Forgets what TankWise has learned: the heat losses, the usage profile, the water heater (after replacing it) or everything. Administrators only.",
       "fields": {
         "config_entry_id": {
           "name": "Water heater",

@@ -21,6 +21,13 @@ controls the water heater with its safeties. It starts in **shadow mode**: it
 publishes the plan without acting. The [migration guide](docs/migration.md)
 explains how to move from your automations to auto.
 
+> **The next version, 0.34.0, is not installed as a normal update.** It
+> changes the internal identifier of TankWise from `tankwise` to
+> `tankwise_heater`: TankWise has to be deleted, uninstalled and installed
+> again. Update to 0.33.5 first and follow [the guide](docs/domain-change.md):
+> deleting TankWise from 0.33.4 or earlier loses the settings and everything
+> learned.
+
 ## Installation
 
 <!-- ha-marketplace:exclude-start -->
@@ -1450,7 +1457,7 @@ Days away are still not learned from, as before.
 | `tankwise.get_plan` | Returns the whole heating plan, slot by slot (response only). Optional `config_entry_id`. |
 | `tankwise.boost` / `tankwise.cancel_boost` | Starts or cancels a boost (see Boost). |
 | `tankwise.reimport_history` | Imports the recorder history of the last days again and merges it with what was learned (also the "Import history again" button). Optional `config_entry_id`. |
-| `tankwise.reset_learning` | Forgets the heat losses (`part: losses`), the usage profile (`part: demand`), the water heater (`part: tank`) or everything (`part: all`, default). Optional `config_entry_id`. See *Replacing the water heater*. |
+| `tankwise.reset_learning` | Forgets the heat losses (`part: losses`), the usage profile (`part: demand`), the water heater (`part: tank`) or everything (`part: all`, default). Optional `config_entry_id`. **Administrators only**: another user gets an authorisation error and nothing changes. Automations and scripts can call it. See *Replacing the water heater*. |
 | `tankwise.discard_last_cutoff_sample` | Forgets the last learned thermostat cut-off temperature and computes the cut-off again. Optional `config_entry_id`; returns the sample removed and those left. |
 | `tankwise.discard_cutoff_sample` | Same for one sample, given by `value` (°C, the closest within 0.5 °C) or `index` (0 = oldest, −1 = newest). The samples are the `samples` attribute of the cut-off temperature sensor. |
 | `tankwise.reset_usable_factor` | Forgets the learned useful litres factor (`k_use`). Until it is learned again: the *Default useful litres factor* parameter (0.85) with the probe in the thermostat's sheath, 1.0 with the probe at the top. Returns the samples removed and the factor in use. |
@@ -1465,7 +1472,8 @@ TankWise checks the meter against the probes. With the probe in the thermostat's
 
 ### Replacing the water heater
 
-Call `tankwise.reset_learning` with `part: tank` right after installing the
+Call `tankwise.reset_learning` (as an administrator) with `part: tank` right
+after installing the
 new one, with its `volume` (L), `rated_power` (W) and initial
 `cutoff_temperature` (°C) if they change (they replace the ones in the
 options; power and cut-off are then learned). It forgets everything that
@@ -1736,6 +1744,8 @@ itself within the days set).
 
 - [Migration from automations](docs/migration.md): shadow mode, comparison,
   switching to auto and cleaning up.
+- [Moving to 0.34.0](docs/domain-change.md): the next version changes its
+  domain and is not installed as a normal update; the steps, and what is kept.
 - [Architecture](docs/architecture.md): how the tank model, the demand
   forecast, the optimiser and the controller work.
 - [Coordination protocol](docs/coordination-protocol.md): the contract with

@@ -1662,6 +1662,10 @@
     }
   },
   "issues": {
+    "domain_change": {
+      "title": "La próxima versión de TankWise no se instala como una actualización normal",
+      "description": "La próxima versión de TankWise cambia su identificador interno (su dominio), de `tankwise` a `tankwise_heater`. Home Assistant no puede instalarla como una actualización normal: hay que borrar TankWise, desinstalarla e instalarla de nuevo.\n\nTodavía no hay que hacer nada. Desde esta versión, al borrar TankWise se guarda una copia de sus ajustes, sus citas y todo lo aprendido, y la próxima versión la recupera. Sigue la guía (**Más información**) cuando esa versión se publique.\n\nPuedes ignorar este aviso."
+    },
     "missing_required_inputs": {
       "title": "TankWise necesita más información",
       "description": "La nueva versión de TankWise necesita algunas entidades que todavía no están configuradas en {name}: {inputs}.\n\nAbre **Ajustes → Dispositivos y servicios → TankWise**, elige **Reconfigurar** en {name} y selecciónalas."
@@ -1698,7 +1702,7 @@
   "services": {
     "reset_learning": {
       "name": "Reiniciar el aprendizaje",
-      "description": "Olvida lo aprendido por TankWise: las pérdidas de calor, el perfil de uso, el termo (tras cambiarlo) o todo.",
+      "description": "Olvida lo aprendido por TankWise: las pérdidas de calor, el perfil de uso, el termo (tras cambiarlo) o todo. Solo para administradores.",
       "fields": {
         "config_entry_id": {
           "name": "Termo",

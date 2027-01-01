@@ -14,6 +14,7 @@ from homeassistant.core import (
 )
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.util import dt as dt_util
 import voluptuous as vol
 
@@ -159,8 +160,11 @@ def async_setup_services(hass: HomeAssistant) -> None:
                 cutoff_temperature=call.data.get(ATTR_CUTOFF_TEMPERATURE),
             )
 
-    hass.services.async_register(
-        DOMAIN, SERVICE_RESET_LEARNING, _reset_learning, RESET_LEARNING_SCHEMA
+    # Administrators only: it forgets what was learned and, for the tank,
+    # writes the volume, the power and the cut-off temperature of the options.
+    # A call with no user (an automation, a script) is let through.
+    async_register_admin_service(
+        hass, DOMAIN, SERVICE_RESET_LEARNING, _reset_learning, RESET_LEARNING_SCHEMA
     )
 
     async def _replan(call: ServiceCall) -> None:

@@ -1271,6 +1271,104 @@ to the history. Every replay role needs a conversion in
 made every import fail); `sensor.tankwise_history_import` publishes the
 `BootstrapInfo` and whether an import is waiting for its inputs or running.
 
+## Transfer copy (0.33.5)
+
+The version after 0.33.5 has another domain (`tankwise_heater`; another
+integration of the Marketplace already uses `tankwise`). Home Assistant does
+not update an integration to another domain: the user deletes the entry,
+uninstalls and installs again ([the guide](domain-change.md)). Deleting the
+entry used to delete its store, and Home Assistant then clears the entities
+and the device of the entry from their registries. So `async_remove_entry`
+first writes a **transfer copy** (`transfer.py`), and the new domain reads
+it when the user adds TankWise again.
+
+- *When*: inside `async_remove_entry`, which Home Assistant calls after the
+  unload (the store has just been saved) and **before** it clears the
+  registries: the entities and the device are still there. An entry that is
+  not loaded (a setup error) is copied too, with the store of its last good
+  start; one that never started has no store, no device and no entities.
+- *Where*: `.storage/tankwise.transfer`, a `Store` with key
+  `tankwise.transfer` and version 1. The key does not collide with the
+  stores of the entries (`tankwise.<entry ID>`).
+- *One record per water heater*: deleting an entry with the same `unique_id`
+  as a record replaces that record (with no unique ID, the same
+  `source_entry_id`); the records of other entries are kept. Nothing ever
+  deletes the file: the new domain decides what to do with a record it has
+  recovered.
+- *The store is deleted only after the copy is on disk.* The `Store` of
+  Home Assistant logs a failed write without raising, so the file is read
+  back and the record looked for. If it is not there, or anything raises,
+  an error is logged and `.storage/tankwise.<entry ID>` stays where it is.
+
+The data of the store (`hass_storage["tankwise.transfer"]["data"]`):
+
+```json
+{
+  "records": [
+    {
+      "format": 1,
+      "created": "2027-01-02T10:15:00+00:00",
+      "tankwise_version": "0.33.5",
+      "source_domain": "tankwise",
+      "source_entry_id": "01J...TW",
+      "entry": {
+        "title": "Water heater",
+        "unique_id": "sensor.tank_temperature",
+        "version": 2,
+        "minor_version": 5,
+        "data": {},
+        "options": {}
+      },
+      "store": {"version": 1, "data": {}},
+      "device": {"name_by_user": null, "area_id": null, "labels": []},
+      "entities": [
+        {
+          "key": "stored_energy",
+          "platform": "sensor",
+          "entity_id": "sensor.tankwise_stored_energy",
+          "name": null,
+          "icon": null,
+          "area_id": null,
+          "labels": [],
+          "aliases": [],
+          "disabled_by": null,
+          "hidden_by": null,
+          "categories": {},
+          "device_class": null,
+          "options": {}
+        }
+      ]
+    }
+  ]
+}
+```
+
+| Field | Content |
+|-------|---------|
+| `format` | Version of the record format: 1. |
+| `created` | When the copy was written, UTC, ISO 8601. |
+| `tankwise_version` | Version of the integration that wrote it (the manifest's). |
+| `source_domain`, `source_entry_id` | Domain and ID of the entry that was deleted. |
+| `entry` | `title`, `unique_id`, `version`, `minor_version`, `data` and `options` of the config entry, as they were: the new domain creates its entry from them and runs its own migrations from `version`.`minor_version`. |
+| `store` | `null` if the entry never saved one. Otherwise `version` (`STORAGE_VERSION`) and `data`: the whole content of `.storage/tankwise.<entry ID>` (`tank`, `demand`, `settings`, `control`, `controller`, `bootstrap`… as `coordinator._stored_data` writes them). `controller.owns_manual` says whether TankWise had the regulator in manual mode when it was deleted. |
+| `device` | `null` if the entry had no device. Otherwise what the user set: `name_by_user`, `area_id` and `labels` (label IDs, sorted). |
+| `entities` | One item per entity of the entry in the entity registry, also the disabled ones, sorted by `platform` and `key`. |
+| `entities[].key` | The unique ID without the `<entry ID>_` prefix: `stored_energy`, `appointment_<appointment ID>_time`… The unique ID in the new entry is `<new entry ID>_<key>`. |
+| `entities[].platform` | Entity domain: `sensor`, `binary_sensor`, `number`, `select`, `switch`, `time`, `button`, `datetime`. |
+| `entities[].entity_id` | The entity ID it had, renamed by the user or not. Registering the new entity with it keeps the history and the statistics, which the recorder stores by entity ID. |
+| `entities[].name`, `icon`, `area_id`, `device_class` | What the user set; `null` when the user set nothing. |
+| `entities[].labels`, `aliases`, `categories` | Label IDs (sorted); aliases, where `null` stands for the entity's own name as the registry stores it; category ID per scope. |
+| `entities[].disabled_by`, `hidden_by` | `null`, or `user`, `integration`, `config_entry`, `device`… as the registry stores them. |
+| `entities[].options` | The entity options per domain (for a sensor: the display precision and the unit chosen by the user). |
+
+Areas, labels and categories are stored by ID: their registries are not
+touched by the removal. What is **not** in the copy, because it cannot be
+carried over: the IDs of the device and of the entities in the registries
+(automations that use the device instead of its entities must select it
+again), and whether the user ignored a repair issue. The history, the
+statistics and the logbook are not copied either and do not need to be:
+they stay in the recorder under the entity IDs.
+
 ## Coordination with SolarSplit
 
 `coordination.py` implements phases 2 and 3 of the
