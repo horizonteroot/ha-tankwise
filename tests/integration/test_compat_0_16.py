@@ -38,12 +38,22 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.tankwise import const
-from custom_components.tankwise.const import DOMAIN, STORAGE_VERSION
-from custom_components.tankwise.model.demand import DemandModel
-from custom_components.tankwise.model.tank import TankModel
+from custom_components.tankwise_heater import const
+from custom_components.tankwise_heater.const import (
+    DOMAIN,
+    FORMER_DOMAIN,
+    STORAGE_VERSION,
+)
+from custom_components.tankwise_heater.model.demand import DemandModel
+from custom_components.tankwise_heater.model.tank import TankModel
 
-from .conftest import set_input_states, set_optional_states
+from .conftest import (
+    entry_in_new_domain,
+    names_in_new_domain,
+    set_input_states,
+    set_optional_states,
+    store_in_new_domain,
+)
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
 RELEASES = (
@@ -178,7 +188,7 @@ def _read(name: str, release: str = RELEASES[-1]) -> Any:
 
 
 def _options() -> dict[str, Any]:
-    from custom_components.tankwise.const import DEFAULT_PARAMETERS
+    from custom_components.tankwise_heater.const import DEFAULT_PARAMETERS
 
     return {
         **DEFAULT_PARAMETERS,
@@ -251,9 +261,9 @@ async def test_write_the_fixture(
     entity_registry_enabled_by_default: None,
 ) -> None:
     """Run once with the released version to write ``compat_0_16_2``."""
-    from custom_components.tankwise.model.replay import replay
-    from custom_components.tankwise.model.tank import TankParams
-    from custom_components.tankwise.model.water import mains_water_temperature
+    from custom_components.tankwise_heater.model.replay import replay
+    from custom_components.tankwise_heater.model.tank import TankParams
+    from custom_components.tankwise_heater.model.water import mains_water_temperature
 
     from ..simulation.history import find_export, load
 
@@ -354,7 +364,7 @@ async def test_write_the_fixture(
 
 
 def _version() -> tuple[int, int]:
-    from custom_components.tankwise.const import (
+    from custom_components.tankwise_heater.const import (
         CONFIG_ENTRY_MINOR_VERSION,
         CONFIG_ENTRY_VERSION,
     )
@@ -378,10 +388,12 @@ async def test_entry_and_store_of_0_16_load_unchanged(
 ) -> None:
     # The store, in place before Home Assistant starts.
     saved = _read("store.json", release)
-    hass_storage[saved["key"]] = json.loads(json.dumps(saved))
     config = _read("config_entry.json", release)
+    store_key = store_in_new_domain(
+        hass_storage, json.loads(json.dumps(saved)), config["entry_id"]
+    )
     freezer.move_to(NOW_OF.get(release, NOW))
-    entry = MockConfigEntry(**config)
+    entry = entry_in_new_domain(config)
     await _start(hass, entry)
     assert entry.state is ConfigEntryState.LOADED
 
@@ -411,7 +423,7 @@ async def test_entry_and_store_of_0_16_load_unchanged(
     assert set(config["options"]) - known == set()
 
     # The same store key and version, and every section read.
-    assert saved["key"] == f"{DOMAIN}.{config['entry_id']}"
+    assert saved["key"] == f"{FORMER_DOMAIN}.{config['entry_id']}"
     assert saved["version"] == STORAGE_VERSION
     coordinator = entry.runtime_data
     assert coordinator._unreadable == {}
@@ -453,7 +465,7 @@ async def test_entry_and_store_of_0_16_load_unchanged(
 
     # Saved again at once: the same sections, and only the live ones differ.
     await coordinator.async_save_now()
-    again = hass_storage[saved["key"]]
+    again = hass_storage[store_key]
     assert again["version"] == saved["version"]
     assert again.get("minor_version") == saved.get("minor_version")
     # 0.20.2 adds the reclose margin of the thermostat: nothing learned yet.
@@ -504,7 +516,8 @@ async def test_entry_and_store_of_0_16_load_unchanged(
 
     # The same entities, unique IDs, device and services; only the entities
     # added since are new.
-    names, before = _names(hass, entry), _read("names.json", release)
+    names = _names(hass, entry)
+    before = names_in_new_domain(_read("names.json", release))
     added = [item for item in names["entities"] if item not in before["entities"]]
     prefix = f"{config['entry_id']}_"
     keys = sorted(unique_id.removeprefix(prefix) for _, unique_id, _ in added)

@@ -1,8 +1,8 @@
 """Websocket commands for the TankWise card.
 
-- ``tankwise/entries``: the loaded entries, for the entry selector of the
+- ``tankwise_heater/entries``: the loaded entries, for the entry selector of the
   card editor;
-- ``tankwise/config``: what the card needs to draw one water heater: its
+- ``tankwise_heater/config``: what the card needs to draw one water heater: its
   entities by key (found by their unique ID, so a renamed entity is still
   found), the volume of the tank and the kind of actuator. The card asks for
   nothing else: choosing the entry is all its configuration.
@@ -20,6 +20,7 @@ import voluptuous as vol
 
 from .const import CONF_VOLUME, DOMAIN
 from .coordinator import TankWiseConfigEntry
+from .transfer import answers_to
 
 
 def _loaded_entries(hass: HomeAssistant) -> list[TankWiseConfigEntry]:
@@ -37,7 +38,7 @@ def async_register_commands(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_config)
 
 
-@websocket_api.websocket_command({vol.Required("type"): "tankwise/entries"})
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/entries"})
 @callback
 def ws_entries(
     hass: HomeAssistant,
@@ -75,7 +76,7 @@ def entry_config(hass: HomeAssistant, entry: TankWiseConfigEntry) -> dict[str, A
 
 
 @websocket_api.websocket_command(
-    {vol.Required("type"): "tankwise/config", vol.Optional("entry_id"): str}
+    {vol.Required("type"): f"{DOMAIN}/config", vol.Optional("entry_id"): str}
 )
 @callback
 def ws_config(
@@ -87,7 +88,7 @@ def ws_config(
     entries = _loaded_entries(hass)
     entry_id = msg.get("entry_id")
     entry = next(
-        (item for item in entries if entry_id in (None, item.entry_id)),
+        (item for item in entries if entry_id is None or answers_to(item, entry_id)),
         None,
     )
     if entry is None:

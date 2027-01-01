@@ -318,7 +318,7 @@ def _plan_attributes(coordinator: TankWiseCoordinator) -> dict[str, Any]:
         "at_risk": plan.at_risk,
         "risks": risk_report(coordinator, plan),
         # Compact summary; the slot by slot plan is in the diagnostics and
-        # the tankwise.get_plan service (too big for a state attribute).
+        # the tankwise_heater.get_plan service (too big for a state attribute).
         "end": plan.slots[-1].start.isoformat() if plan.slots else None,
         # The factor the forecast of the rest of today was multiplied by
         # (the real production against the forecast; 1 without the sensor)

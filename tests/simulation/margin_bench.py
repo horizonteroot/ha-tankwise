@@ -32,19 +32,19 @@ from datetime import date, datetime, time, timedelta, tzinfo
 import math
 from pathlib import Path
 
-from custom_components.tankwise.model.appointments import (
+from custom_components.tankwise_heater.model.appointments import (
     Appointment,
     appointment_usage,
 )
-from custom_components.tankwise.model.demand import (
+from custom_components.tankwise_heater.model.demand import (
     SLOTS_PER_DAY,
     DayObservation,
     DemandModel,
     DemandParams,
 )
-from custom_components.tankwise.model.optimizer import Plan, optimise
-from custom_components.tankwise.model.planning import Mode, build_plan_input
-from custom_components.tankwise.model.prices import SlotPrices, slot_prices
+from custom_components.tankwise_heater.model.optimizer import Plan, optimise
+from custom_components.tankwise_heater.model.planning import Mode, build_plan_input
+from custom_components.tankwise_heater.model.prices import SlotPrices, slot_prices
 
 from .bench import PriceTimeline
 

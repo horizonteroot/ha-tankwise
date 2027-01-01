@@ -25,20 +25,20 @@ from datetime import date, datetime, time, timedelta
 import json
 from pathlib import Path
 
-from custom_components.tankwise.model.appointments import Appointment
-from custom_components.tankwise.model.demand import (
+from custom_components.tankwise_heater.model.appointments import Appointment
+from custom_components.tankwise_heater.model.demand import (
     DayTypeMode,
     DemandModel,
     DemandParams,
 )
-from custom_components.tankwise.model.optimizer import Plan, optimise
-from custom_components.tankwise.model.planning import Mode, build_plan_input
-from custom_components.tankwise.model.prices import (
+from custom_components.tankwise_heater.model.optimizer import Plan, optimise
+from custom_components.tankwise_heater.model.planning import Mode, build_plan_input
+from custom_components.tankwise_heater.model.prices import (
     DayPrices,
     parse_hourly_prices,
     slot_prices,
 )
-from custom_components.tankwise.model.replay import (
+from custom_components.tankwise_heater.model.replay import (
     ROLE_MANUAL_MODE,
     ROLE_OCCUPANCY,
     ROLE_POWER,
@@ -46,7 +46,7 @@ from custom_components.tankwise.model.replay import (
     StateChange,
     replay,
 )
-from custom_components.tankwise.model.tank import (
+from custom_components.tankwise_heater.model.tank import (
     ConsumptionEvent,
     TankModel,
     TankParams,

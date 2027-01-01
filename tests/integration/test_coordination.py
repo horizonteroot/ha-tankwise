@@ -24,14 +24,17 @@ from pytest_homeassistant.common import (
     async_fire_time_changed,
 )
 
-from custom_components.tankwise import planner as planner_module
-from custom_components.tankwise.const import (
+from custom_components.tankwise_heater import planner as planner_module
+from custom_components.tankwise_heater.const import (
     CONF_COOPERATIVE_MODE,
     CONF_REGULATOR_MODE_ENTITY,
     CONF_WATER_REGION,
     DOMAIN,
 )
-from custom_components.tankwise.coordination import EVENT_COORDINATION
+from custom_components.tankwise_heater.coordination import (
+    DATA_MESSAGES,
+    EVENT_COORDINATION,
+)
 
 from .conftest import set_input_states
 from .test_plan import _setup as _setup_with_plan
@@ -261,6 +264,33 @@ async def test_both_enabled_hello_and_cooperative(
     assert attributes["last_message"]["type"] == "heartbeat"
     assert attributes["last_message"]["sender"] == "solarsplit"
     assert attributes["peer"] == {"domain": "solarsplit", "entry_id": PEER_ID}
+
+
+async def test_every_message_carries_the_new_domain(
+    hass: HomeAssistant,
+    cooperative_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """0.34.0: TankWise is ``tankwise_heater`` on the bus (SolarSplit 0.16.5).
+
+    SolarSplit tells TankWise by the ``sender`` of its messages, and the data
+    messages TankWise may send are listed under its own domain.
+    """
+    peer = FakeSolarSplit(hass, capabilities=ALL_DATA)
+    await _start(hass, cooperative_entry)
+    peer.heartbeat()
+    await _tick(hass, freezer)
+    assert _state(hass) == "cooperative"
+    kinds = {message["type"] for message in peer.received}
+    assert {"hello", "heartbeat"} <= kinds
+    # Data messages too, not only the session: they are filtered by domain.
+    assert kinds & set(DATA_MESSAGES[DOMAIN])
+    assert {message["sender"] for message in peer.received} == {"tankwise_heater"}
+    assert set(DATA_MESSAGES) == {"tankwise_heater", "solarsplit"}
+    assert "tankwise" not in DATA_MESSAGES
+    assert await hass.config_entries.async_unload(cooperative_entry.entry_id)
+    await hass.async_block_till_done()
+    assert peer.sent("bye")[-1]["sender"] == "tankwise_heater"
 
 
 async def test_option_switched_on_later_in_solarsplit(
@@ -627,7 +657,7 @@ async def test_reserve_comes_through_the_protocol(
     freezer: FrozenDateTimeFactory,
 ) -> None:
     """Cooperative: the reserve is SolarSplit's message; degraded: the sensor again."""
-    from custom_components.tankwise.const import CONF_RESERVED_SURPLUS_ENTITY
+    from custom_components.tankwise_heater.const import CONF_RESERVED_SURPLUS_ENTITY
 
     freezer.move_to(NOW)
     hass.states.async_set(

@@ -22,7 +22,7 @@ from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.tankwise.const import (
+from custom_components.tankwise_heater.const import (
     BOOTSTRAP_VERSION,
     CONF_APPOINTMENTS,
     CONF_ENERGY_SENSOR,
@@ -41,9 +41,11 @@ from custom_components.tankwise.const import (
     NOTICE_PROBE_APPOINTMENT,
     NOTICE_PROBE_PROBLEM,
 )
-from custom_components.tankwise.diagnostics import async_get_config_entry_diagnostics
-from custom_components.tankwise.model.planning import Mode
-from custom_components.tankwise.model.probe_fallback import (
+from custom_components.tankwise_heater.diagnostics import (
+    async_get_config_entry_diagnostics,
+)
+from custom_components.tankwise_heater.model.planning import Mode
+from custom_components.tankwise_heater.model.probe_fallback import (
     UNCERTAINTY_UNANCHORED_L,
     uncertainty_liters,
 )
@@ -94,7 +96,7 @@ EVENING = "2026-12-22 20:00:00+01:00"
 @pytest.fixture(autouse=True)
 def info_log(caplog: pytest.LogCaptureFixture) -> None:
     """The logbook entries are INFO lines of the log too."""
-    caplog.set_level(logging.INFO, logger="custom_components.tankwise")
+    caplog.set_level(logging.INFO, logger="custom_components.tankwise_heater")
 
 
 @pytest.fixture

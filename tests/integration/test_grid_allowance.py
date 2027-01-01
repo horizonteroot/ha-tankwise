@@ -11,7 +11,7 @@ from homeassistant.core import HomeAssistant, ServiceCall
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.tankwise.const import (
+from custom_components.tankwise_heater.const import (
     CONF_APPOINTMENTS,
     CONF_ENERGY_SENSOR,
     CONF_EXPORT_POWER_SENSOR,
@@ -24,9 +24,9 @@ from custom_components.tankwise.const import (
     DEFAULT_PARAMETERS,
     DOMAIN,
 )
-from custom_components.tankwise.coordination import STATE_COOPERATIVE
-from custom_components.tankwise.messages import MESSAGES
-from custom_components.tankwise.model.planning import Mode
+from custom_components.tankwise_heater.coordination import STATE_COOPERATIVE
+from custom_components.tankwise_heater.messages import MESSAGES
+from custom_components.tankwise_heater.model.planning import Mode
 
 from .conftest import (
     ENERGY,

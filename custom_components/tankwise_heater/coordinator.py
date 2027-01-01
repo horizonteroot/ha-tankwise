@@ -1334,7 +1334,7 @@ class TankWiseCoordinator(DataUpdateCoordinator[TankWiseData]):
     def _async_requests_changed(self) -> None:
         """SolarSplit answered a request, or ended one: decide again now."""
         self.config_entry.async_create_task(
-            self.hass, self.async_refresh(), "tankwise_request_result"
+            self.hass, self.async_refresh(), f"{DOMAIN}_request_result"
         )
 
     @callback

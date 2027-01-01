@@ -8,11 +8,13 @@ from pathlib import Path
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.tankwise.diagnostics import async_get_config_entry_diagnostics
+from custom_components.tankwise_heater.diagnostics import (
+    async_get_config_entry_diagnostics,
+)
 
 from .conftest import set_input_states
 
-COMPONENT = Path(__file__).parents[2] / "custom_components" / "tankwise"
+COMPONENT = Path(__file__).parents[2] / "custom_components" / "tankwise_heater"
 
 
 async def test_diagnostics(hass: HomeAssistant, mock_entry: MockConfigEntry) -> None:
@@ -76,8 +78,8 @@ def test_translations_have_the_same_keys() -> None:
 def test_every_entity_has_a_translation_and_an_icon() -> None:
     english = json.loads((COMPONENT / "translations" / "en.json").read_text())
     icons = json.loads((COMPONENT / "icons.json").read_text())
-    from custom_components.tankwise.number import NUMBERS
-    from custom_components.tankwise.sensor import SENSORS
+    from custom_components.tankwise_heater.number import NUMBERS
+    from custom_components.tankwise_heater.sensor import SENSORS
 
     for platform, descriptions in (("sensor", SENSORS), ("number", NUMBERS)):
         for description in descriptions:

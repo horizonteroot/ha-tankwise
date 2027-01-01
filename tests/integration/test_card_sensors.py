@@ -17,7 +17,7 @@ from pytest_homeassistant.common import (
     async_capture_events,
 )
 
-from custom_components.tankwise.const import (
+from custom_components.tankwise_heater.const import (
     ACTUATOR_NONE,
     ACTUATOR_SWITCH,
     CONF_ACTUATOR_SWITCH,
@@ -33,10 +33,10 @@ from custom_components.tankwise.const import (
     ISSUE_HEATER_SWITCH_OFF,
     ISSUE_MISSING_INPUTS,
 )
-from custom_components.tankwise.model.optimizer import Plan, PlanSlot
-from custom_components.tankwise.model.planning import Mode
-from custom_components.tankwise.model.tank import WATER_HEAT_CAPACITY_KWH_PER_L_K
-from custom_components.tankwise.sensor import TankTemperatureSensor
+from custom_components.tankwise_heater.model.optimizer import Plan, PlanSlot
+from custom_components.tankwise_heater.model.planning import Mode
+from custom_components.tankwise_heater.model.tank import WATER_HEAT_CAPACITY_KWH_PER_L_K
+from custom_components.tankwise_heater.sensor import TankTemperatureSensor
 
 from .conftest import (
     HEATER_SWITCH,

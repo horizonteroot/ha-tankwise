@@ -108,6 +108,47 @@
           "manual_mode_switch": "Switch that makes the regulator heat at full power (e.g. FreeDS manual mode). Required with a regulator; leave it empty otherwise.",
           "price_sensor": "Purchase price sensor, e.g. PVPC with the hourly prices of today and tomorrow as attributes."
         }
+      },
+      "recover": {
+        "title": "Data of a previous TankWise",
+        "description": "TankWise 0.33.5 left a copy of what it had when it was deleted, so that this version carries on where it stopped:\n\n{copies}\n\nRecovering it brings back the settings, the appointments, the mode, everything learned and the entities with the entity IDs they had, so their history, the dashboards and the automations keep working. Starting from scratch leaves the copy where it is: it is offered again the next time you add TankWise.",
+        "menu_options": {
+          "recover_copy": "Recover the data of the copy",
+          "scratch": "Start from scratch"
+        }
+      },
+      "recover_copy": {
+        "title": "Which water heater",
+        "description": "There are several copies, one per water heater that was deleted. Choose the one to recover now; add TankWise again for the others.",
+        "data": {
+          "copy": "Copy"
+        }
+      },
+      "recover_inputs": {
+        "title": "Entities of the copy",
+        "description": "An entity the copy used no longer exists, or cannot be used as it is now. Choose the main entities again; everything else is recovered from the copy.",
+        "data": {
+          "temperature_sensor": "Tank temperature",
+          "power_sensor": "Water heater power",
+          "heater_switch": "Water heater power switch",
+          "manual_mode_switch": "Regulator manual mode",
+          "price_sensor": "Electricity purchase price"
+        },
+        "data_description": {
+          "temperature_sensor": "Temperature probe in the upper part of the tank.",
+          "power_sensor": "Power currently drawn by the water heater.",
+          "heater_switch": "Switch that feeds the water heater (it must always stay on). Required with a regulator; with an on/off plug, leave it empty unless a separate switch feeds the plug.",
+          "manual_mode_switch": "Switch that makes the regulator heat at full power (e.g. FreeDS manual mode). Required with a regulator; leave it empty otherwise.",
+          "price_sensor": "Purchase price sensor, e.g. PVPC with the hourly prices of today and tomorrow as attributes."
+        }
+      },
+      "recover_confirm": {
+        "title": "Recover {name}",
+        "description": "The copy **{copy}** will be recovered: settings, appointments, everything learned and the entities with their entity IDs.\n\nTankWise will start in the mode it was in: **{mode}**. In this mode **TankWise controls the water heater** from the moment you submit: it follows its plan, and a regulator it had left in manual mode is kept that way only if the plan asks for heat now; otherwise it is given back in automatic.\n\nThe actions and the events have new names (`tankwise_heater.*` and `tankwise_heater_*`): update your own automations afterwards."
+      },
+      "recover_confirm_passive": {
+        "title": "Recover {name}",
+        "description": "The copy **{copy}** will be recovered: settings, appointments, everything learned and the entities with their entity IDs.\n\nTankWise will start in the mode it was in: **{mode}**. In this mode **TankWise does not control the water heater**: it only plans and shows. If you set it before deleting the old TankWise, choose your usual mode again in **Mode** (`select.tankwise_mode`) when this is done. A regulator that TankWise had left in manual mode is given back in automatic.\n\nThe actions and the events have new names (`tankwise_heater.*` and `tankwise_heater_*`): update your own automations afterwards."
       }
     },
     "error": {
@@ -121,7 +162,8 @@
     },
     "abort": {
       "already_configured": "This water heater is already configured.",
-      "reconfigure_successful": "The main entities have been updated."
+      "reconfigure_successful": "The main entities have been updated.",
+      "former_entry": "The TankWise of versions up to 0.33.5 is still configured, and two TankWise cannot control the same water heater. Delete it first in Settings → Devices & services (from 0.33.5, which keeps a copy of everything), uninstall it and add TankWise again. [The steps]({url})."
     }
   },
   "options": {
@@ -1662,10 +1704,6 @@
     }
   },
   "issues": {
-    "domain_change": {
-      "title": "The next TankWise version is not installed as a normal update",
-      "description": "The next version of TankWise changes its internal identifier (its domain), from `tankwise` to `tankwise_heater`. Home Assistant cannot install it as a normal update: TankWise has to be deleted, uninstalled and installed again.\n\nNothing has to be done yet. From this version on, deleting TankWise keeps a copy of its settings, its appointments and everything it has learned, and the next version recovers it. Follow the guide (**Learn more**) when that version is published.\n\nYou can ignore this notice."
-    },
     "missing_required_inputs": {
       "title": "TankWise needs more information",
       "description": "The new version of TankWise needs some entities that are not configured yet for {name}: {inputs}.\n\nOpen **Settings → Devices & services → TankWise**, choose **Reconfigure** on {name} and select them."
@@ -1688,7 +1726,7 @@
     },
     "flow_meter_suspect": {
       "title": "The hot water meter of {name} may be failing",
-      "description": "Since {since} the hot water meter counts much less than the probes show (last check: {counted} L counted where at least {expected} L were drawn). It may have lost pulses, e.g. a loose wire of its pulse module.\n\nMeanwhile TankWise estimates the draws from the probe. Check the meter; this warning goes away by itself when it counts well again. If its data of an interval are wrong, call **tankwise.invalidate_flow_data** with that interval."
+      "description": "Since {since} the hot water meter counts much less than the probes show (last check: {counted} L counted where at least {expected} L were drawn). It may have lost pulses, e.g. a loose wire of its pulse module.\n\nMeanwhile TankWise estimates the draws from the probe. Check the meter; this warning goes away by itself when it counts well again. If its data of an interval are wrong, call **tankwise_heater.invalidate_flow_data** with that interval."
     },
     "cooperative_available": {
       "title": "Cooperative mode with {peer} is available",

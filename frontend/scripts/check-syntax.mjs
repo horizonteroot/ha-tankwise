@@ -9,7 +9,7 @@ import { parse } from "acorn";
 const ECMA_VERSION = 2019;
 const root = new URL("..", import.meta.url);
 const defaults = [
-  "../custom_components/tankwise/frontend/tankwise-card.js",
+  "../custom_components/tankwise_heater/frontend/tankwise-card.js",
   "demo/mock.js",
 ];
 const files = process.argv.slice(2).length

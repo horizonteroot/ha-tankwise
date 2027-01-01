@@ -21,7 +21,7 @@ from pytest_homeassistant.common import (
     async_mock_service,
 )
 
-from custom_components.tankwise.const import (
+from custom_components.tankwise_heater.const import (
     CONF_APPOINTMENTS,
     CONF_ENERGY_SENSOR,
     CONF_GUESTS_LITERS_PER_PERSON,
@@ -34,8 +34,8 @@ from custom_components.tankwise.const import (
     NOTICES,
     UPDATE_INTERVAL,
 )
-from custom_components.tankwise.model.guests import extra_energy
-from custom_components.tankwise.model.tank import ConsumptionEvent
+from custom_components.tankwise_heater.model.guests import extra_energy
+from custom_components.tankwise_heater.model.tank import ConsumptionEvent
 
 from .conftest import ENERGY, OCCUPANCY
 from .test_demand import DEMAND_FORECAST, DEMAND_TODAY, EVENING, MORNING, NOW, _setup

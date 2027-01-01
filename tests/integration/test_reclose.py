@@ -9,8 +9,8 @@ from homeassistant.core import HomeAssistant
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.tankwise import coordination_data
-from custom_components.tankwise.const import (
+from custom_components.tankwise_heater import coordination_data
+from custom_components.tankwise_heater.const import (
     CONF_CUTOFF_TEMPERATURE,
     CONF_ENERGY_SENSOR,
     CONF_REGULATOR_SENSOR,

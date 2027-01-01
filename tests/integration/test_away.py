@@ -14,7 +14,7 @@ from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.tankwise.const import (
+from custom_components.tankwise_heater.const import (
     CONF_ANTI_LEGIONELLA_AWAY,
     CONF_ANTI_LEGIONELLA_RETURN,
     CONF_APPOINTMENTS,
@@ -30,9 +30,9 @@ from custom_components.tankwise.const import (
     NOTICE_RETURN_FLUSH,
     NOTICES,
 )
-from custom_components.tankwise.coordination import STATE_COOPERATIVE
-from custom_components.tankwise.messages import MESSAGES
-from custom_components.tankwise.model.planning import Mode
+from custom_components.tankwise_heater.coordination import STATE_COOPERATIVE
+from custom_components.tankwise_heater.messages import MESSAGES
+from custom_components.tankwise_heater.model.planning import Mode
 
 from .conftest import (
     ENERGY,

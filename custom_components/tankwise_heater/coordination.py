@@ -51,7 +51,7 @@ MESSAGE_GRID_ALLOWANCE = "grid_allowance"
 MESSAGE_SOLAR_OPT_OUT = "solar_opt_out"
 MESSAGE_REQUEST_RESULT = "request_result"
 DATA_MESSAGES: dict[str, tuple[str, ...]] = {
-    "tankwise": (
+    "tankwise_heater": (
         MESSAGE_HEATER_NEED,
         MESSAGE_CAPACITY_NOW,
         MESSAGE_URGENCY,
@@ -617,4 +617,4 @@ class Coordination:
         return bool(self._maintenance())
 
 
-_TITLES = {"tankwise": "TankWise", "solarsplit": "SolarSplit"}
+_TITLES = {"tankwise_heater": "TankWise", "solarsplit": "SolarSplit"}

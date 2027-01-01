@@ -2,7 +2,7 @@
 
 The bundle lives in ``frontend/tankwise-card.js`` next to this file (built
 from the sources in the ``frontend`` folder of the repository). It is served
-at ``/tankwise/tankwise-card.js`` and added to the Lovelace resources when
+at ``/tankwise_heater/tankwise-card.js`` and added to the Lovelace resources when
 the first entry is set up; the resource is removed with the last entry.
 Nothing has to be installed or added by hand.
 

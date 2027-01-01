@@ -36,8 +36,6 @@ from .const import (
     DEFAULT_CUTOFF_TEMPERATURE,
     DEFAULT_RATED_POWER,
     DOMAIN,
-    DOMAIN_CHANGE_URL,
-    ISSUE_DOMAIN_CHANGE,
     ISSUE_MISSING_INPUTS,
     SETTING_MAINS_WATER_TEMPERATURE,
     required_input_keys,
@@ -49,7 +47,7 @@ from .model.appointments import load_appointments
 from .model.water import REGION_BALEARIC_ISLANDS
 from .services import async_setup_services
 from .storage import TankWiseStore
-from .transfer import async_save_transfer
+from .transfer import async_finish_transfer, async_restore_transfer
 from .websocket_api import async_register_commands
 
 _LOGGER = logging.getLogger(__name__)
@@ -99,7 +97,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: TankWiseConfigEntry) -> bool:
     """Set up TankWise from a config entry."""
     _async_update_missing_inputs_issue(hass, entry)
-    _async_create_domain_change_issue(hass)
+    # An entry created from the copy of the former domain: its learned state
+    # and its entities are put in place before anything reads them.
+    recovering = await async_restore_transfer(hass, entry)
     _async_remove_stale_appointment_entities(hass, entry)
     _async_normalise_entity_ids(hass, entry)
 
@@ -123,6 +123,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: TankWiseConfigEntry) -> 
     coordinator.async_start_compensation_import()
     coordinator.async_start_temperature_error_import()
     await coordinator.coordination.async_start()
+    if recovering:
+        # Loaded with the data of the copy: the copy is not needed any more.
+        await async_finish_transfer(hass, entry)
     return True
 
 
@@ -139,18 +142,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: TankWiseConfigEntry) ->
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: TankWiseConfigEntry) -> None:
-    """Delete the persisted state and repair issues when the entry is removed.
-
-    The transfer copy is written first, while the entities and the device of
-    the entry are still in their registries (Home Assistant clears them after
-    this call). The store is deleted only once that copy is on disk: if it
-    could not be written, the learned state stays where it is.
-    """
-    if await async_save_transfer(hass, entry):
-        await TankWiseStore(hass, entry.entry_id).async_remove()
+    """Delete the persisted state and repair issues when the entry is removed."""
+    await TankWiseStore(hass, entry.entry_id).async_remove()
     ir.async_delete_issue(hass, DOMAIN, _missing_inputs_issue_id(entry.entry_id))
     if not hass.config_entries.async_entries(DOMAIN):
-        ir.async_delete_issue(hass, DOMAIN, ISSUE_DOMAIN_CHANGE)
         await async_unregister_frontend(hass)
 
 
@@ -319,24 +314,6 @@ def _async_normalise_entity_ids(
             continue
         registry.async_update_entity(current, new_entity_id=desired)
         _LOGGER.info("Renamed %s to %s", current, desired)
-
-
-def _async_create_domain_change_issue(hass: HomeAssistant) -> None:
-    """Tell the user that the next version is not a normal update.
-
-    One notice for all the entries, for as long as there is one. It only
-    informs: the user can ignore it, and it goes when the last entry does.
-    """
-    ir.async_create_issue(
-        hass,
-        DOMAIN,
-        ISSUE_DOMAIN_CHANGE,
-        is_fixable=False,
-        is_persistent=False,
-        severity=ir.IssueSeverity.WARNING,
-        translation_key=ISSUE_DOMAIN_CHANGE,
-        learn_more_url=DOMAIN_CHANGE_URL,
-    )
 
 
 def _missing_inputs_issue_id(entry_id: str) -> str:

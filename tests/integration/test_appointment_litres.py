@@ -11,14 +11,14 @@ from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.tankwise.const import (
+from custom_components.tankwise_heater.const import (
     CONF_APPOINTMENT_MARGIN_AT_GOOD_PRICE,
     CONF_APPOINTMENTS,
     CONF_ENERGY_SENSOR,
     CONF_OCCUPANCY_ENTITY,
     DEFAULT_PARAMETERS,
 )
-from custom_components.tankwise.model.demand import SLOTS_PER_DAY, DayObservation
+from custom_components.tankwise_heater.model.demand import SLOTS_PER_DAY, DayObservation
 
 from .conftest import ENERGY, OCCUPANCY, set_input_states
 

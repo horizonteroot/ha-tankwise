@@ -19,10 +19,10 @@ from pytest_homeassistant.components.recorder.common import (
     async_wait_recording_done,
 )
 
-from custom_components.tankwise.compensation_history import (
+from custom_components.tankwise_heater.compensation_history import (
     async_import_compensation,
 )
-from custom_components.tankwise.model.compensation import CompensationTracker
+from custom_components.tankwise_heater.model.compensation import CompensationTracker
 
 IMPORT = "sensor.grid_import_energy"
 EXPORT = "sensor.grid_export_energy"

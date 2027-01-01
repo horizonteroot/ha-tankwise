@@ -1,0 +1,1903 @@
+{
+  "data": {
+    "records": [
+      {
+        "created": "2026-11-18T13:31:00+00:00",
+        "device": {
+          "area_id": null,
+          "labels": [],
+          "name_by_user": null
+        },
+        "entities": [
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "binary_sensor.tankwise_boost_active",
+            "hidden_by": null,
+            "icon": null,
+            "key": "boost_active",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "binary_sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "binary_sensor.tankwise_degraded_mode",
+            "hidden_by": null,
+            "icon": null,
+            "key": "degraded_mode",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "binary_sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "binary_sensor.tankwise_guardian_active",
+            "hidden_by": null,
+            "icon": null,
+            "key": "guardian_active",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "binary_sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "binary_sensor.tankwise_maintenance",
+            "hidden_by": null,
+            "icon": null,
+            "key": "maintenance",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "binary_sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "binary_sensor.tankwise_plan_at_risk",
+            "hidden_by": null,
+            "icon": null,
+            "key": "plan_at_risk",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "binary_sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "binary_sensor.tankwise_planned_grid_heating",
+            "hidden_by": null,
+            "icon": null,
+            "key": "planned_grid_heating",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "binary_sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "binary_sensor.tankwise_probe_problem",
+            "hidden_by": null,
+            "icon": null,
+            "key": "probe_problem",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "binary_sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "button.tankwise_boost",
+            "hidden_by": null,
+            "icon": null,
+            "key": "boost",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "button"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "button.tankwise_cancel_boost",
+            "hidden_by": null,
+            "icon": null,
+            "key": "cancel_boost",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "button"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "button.tankwise_mark_today_atypical",
+            "hidden_by": null,
+            "icon": null,
+            "key": "mark_today_atypical",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "button"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "button.tankwise_reimport_history",
+            "hidden_by": null,
+            "icon": null,
+            "key": "reimport_history",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "button"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "button.tankwise_replan",
+            "hidden_by": null,
+            "icon": null,
+            "key": "replan",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "button"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "button.tankwise_reset_cutoff_calibration",
+            "hidden_by": null,
+            "icon": null,
+            "key": "reset_cutoff_calibration",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "button"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "button.tankwise_reset_outlet_calibration",
+            "hidden_by": null,
+            "icon": null,
+            "key": "reset_outlet_calibration",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "button"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "datetime.tankwise_guests_until",
+            "hidden_by": null,
+            "icon": null,
+            "key": "guests_until",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "datetime"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "number.tankwise_afternoon_liters",
+            "hidden_by": null,
+            "icon": null,
+            "key": "appointment_e5f6a7b8_liters",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "number"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "number.tankwise_boost_duration",
+            "hidden_by": null,
+            "icon": null,
+            "key": "boost_duration",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "number"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "number.tankwise_boost_target",
+            "hidden_by": null,
+            "icon": null,
+            "key": "boost_target",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "number"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "number.tankwise_comfort_min_temperature",
+            "hidden_by": null,
+            "icon": null,
+            "key": "comfort_min_temperature",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "number"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "number.tankwise_guests_extra_people",
+            "hidden_by": null,
+            "icon": null,
+            "key": "guests_extra_people",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "number"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "number.tankwise_mains_water_temperature",
+            "hidden_by": null,
+            "icon": null,
+            "key": "mains_water_temperature",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "number"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "number.tankwise_max_temperature",
+            "hidden_by": null,
+            "icon": null,
+            "key": "max_temperature",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "number"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "number.tankwise_reserve_liters",
+            "hidden_by": null,
+            "icon": null,
+            "key": "reserve_liters",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "number"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "number.tankwise_shower_temperature",
+            "hidden_by": null,
+            "icon": null,
+            "key": "shower_temperature",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "number"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "number.tankwise_surplus_value",
+            "hidden_by": null,
+            "icon": null,
+            "key": "surplus_value",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "number"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "select.tankwise_mode",
+            "hidden_by": null,
+            "icon": null,
+            "key": "mode",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "select"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_actuator",
+            "hidden_by": null,
+            "icon": null,
+            "key": "actuator",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_anti_legionella_status",
+            "hidden_by": null,
+            "icon": null,
+            "key": "anti_legionella_status",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_afternoon_predicted_temperature",
+            "hidden_by": null,
+            "icon": null,
+            "key": "appointment_e5f6a7b8_predicted_temperature",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 1
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_afternoon_required_temperature",
+            "hidden_by": null,
+            "icon": null,
+            "key": "appointment_e5f6a7b8_required_temperature",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 1
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_afternoon_suggested_liters",
+            "hidden_by": null,
+            "icon": null,
+            "key": "appointment_e5f6a7b8_suggested_liters",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 0
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_available_liters",
+            "hidden_by": null,
+            "icon": null,
+            "key": "available_liters",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 0
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": "integration",
+            "entity_id": "sensor.tankwise_capacity_factor",
+            "hidden_by": null,
+            "icon": null,
+            "key": "capacity_factor",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_charge",
+            "hidden_by": null,
+            "icon": null,
+            "key": "charge",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 0
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_compensation_margin",
+            "hidden_by": null,
+            "icon": null,
+            "key": "compensation_margin",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 2
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_compensation_period",
+            "hidden_by": null,
+            "icon": null,
+            "key": "compensation_period",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 2
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_coordination",
+            "hidden_by": null,
+            "icon": null,
+            "key": "coordination",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_cost_month",
+            "hidden_by": null,
+            "icon": null,
+            "key": "cost_month",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 2
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_cost_today",
+            "hidden_by": null,
+            "icon": null,
+            "key": "cost_today",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 2
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": "integration",
+            "entity_id": "sensor.tankwise_cutoff_temperature",
+            "hidden_by": null,
+            "icon": null,
+            "key": "cutoff_temperature",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_demand_forecast",
+            "hidden_by": null,
+            "icon": null,
+            "key": "demand_forecast",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 2
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_demand_today",
+            "hidden_by": null,
+            "icon": null,
+            "key": "demand_today",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 2
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_energy_term_period",
+            "hidden_by": null,
+            "icon": null,
+            "key": "energy_term_period",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 2
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_estimated_savings_month",
+            "hidden_by": null,
+            "icon": null,
+            "key": "estimated_savings_month",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 2
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": "integration",
+            "entity_id": "sensor.tankwise_heat_loss_coefficient",
+            "hidden_by": null,
+            "icon": null,
+            "key": "heat_loss_coefficient",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": "integration",
+            "entity_id": "sensor.tankwise_heater_power",
+            "hidden_by": null,
+            "icon": null,
+            "key": "heater_power",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_history_import",
+            "hidden_by": null,
+            "icon": null,
+            "key": "history_import",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_insufficient_capacity",
+            "hidden_by": null,
+            "icon": null,
+            "key": "insufficient_capacity",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 0
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_last_anti_legionella",
+            "hidden_by": null,
+            "icon": null,
+            "key": "last_anti_legionella",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_last_draw",
+            "hidden_by": null,
+            "icon": null,
+            "key": "last_draw",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_mains_water_temperature",
+            "hidden_by": null,
+            "icon": null,
+            "key": "mains_water_temperature",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 1
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_model_accuracy",
+            "hidden_by": null,
+            "icon": null,
+            "key": "model_accuracy",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 1
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_model_status",
+            "hidden_by": null,
+            "icon": null,
+            "key": "model_status",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_model_temperature_error",
+            "hidden_by": null,
+            "icon": null,
+            "key": "model_temperature_error",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 1
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_next_heating",
+            "hidden_by": null,
+            "icon": null,
+            "key": "next_heating",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_outlet_temperature",
+            "hidden_by": null,
+            "icon": null,
+            "key": "outlet_temperature",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 1
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_plan",
+            "hidden_by": null,
+            "icon": null,
+            "key": "plan",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 2
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_planned_cost_month",
+            "hidden_by": null,
+            "icon": null,
+            "key": "planned_cost_month",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 2
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_planned_cost_today",
+            "hidden_by": null,
+            "icon": null,
+            "key": "planned_cost_today",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 2
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_power_request",
+            "hidden_by": null,
+            "icon": null,
+            "key": "power_request",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 0
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_reference_cost_month",
+            "hidden_by": null,
+            "icon": null,
+            "key": "reference_cost_month",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 2
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_reference_cost_today",
+            "hidden_by": null,
+            "icon": null,
+            "key": "reference_cost_today",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 2
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_reference_savings_month",
+            "hidden_by": null,
+            "icon": null,
+            "key": "reference_savings_month",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 2
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_reference_savings_today",
+            "hidden_by": null,
+            "icon": null,
+            "key": "reference_savings_today",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 2
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_reference_savings_total",
+            "hidden_by": null,
+            "icon": null,
+            "key": "reference_savings_total",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 2
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_rescue_cost_month",
+            "hidden_by": null,
+            "icon": null,
+            "key": "rescue_cost_month",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 2
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_rescue_energy_month",
+            "hidden_by": null,
+            "icon": null,
+            "key": "rescue_energy_month",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 2
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_stored_energy",
+            "hidden_by": null,
+            "icon": null,
+            "key": "stored_energy",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 2
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_tank_temperature",
+            "hidden_by": null,
+            "icon": null,
+            "key": "tank_temperature",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 1
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_target_temperature",
+            "hidden_by": null,
+            "icon": null,
+            "key": "target_temperature",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 1
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_useful_energy",
+            "hidden_by": null,
+            "icon": null,
+            "key": "useful_energy",
+            "labels": [],
+            "name": null,
+            "options": {
+              "sensor": {
+                "suggested_display_precision": 2
+              }
+            },
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "sensor.tankwise_water_shortages_7d",
+            "hidden_by": null,
+            "icon": null,
+            "key": "water_shortages_7d",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "sensor"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "switch.tankwise_anti_legionella",
+            "hidden_by": null,
+            "icon": null,
+            "key": "anti_legionella",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "switch"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "switch.tankwise_afternoon_enabled",
+            "hidden_by": null,
+            "icon": null,
+            "key": "appointment_e5f6a7b8_enabled",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "switch"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "switch.tankwise_boost",
+            "hidden_by": null,
+            "icon": null,
+            "key": "boost_switch",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "switch"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "switch.tankwise_compensation_cap",
+            "hidden_by": null,
+            "icon": null,
+            "key": "compensation_cap",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "switch"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "switch.tankwise_guardian",
+            "hidden_by": null,
+            "icon": null,
+            "key": "guardian",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "switch"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "switch.tankwise_guests",
+            "hidden_by": null,
+            "icon": null,
+            "key": "guests",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "switch"
+          },
+          {
+            "aliases": [
+              null
+            ],
+            "area_id": null,
+            "categories": {},
+            "device_class": null,
+            "disabled_by": null,
+            "entity_id": "time.tankwise_afternoon_time",
+            "hidden_by": null,
+            "icon": null,
+            "key": "appointment_e5f6a7b8_time",
+            "labels": [],
+            "name": null,
+            "options": {},
+            "platform": "time"
+          }
+        ],
+        "entry": {
+          "data": {
+            "heater_switch": "switch.water_heater",
+            "manual_mode_switch": "switch.diverter_manual_mode",
+            "name": "Water heater",
+            "power_sensor": "sensor.heater_power",
+            "price_sensor": "sensor.pvpc",
+            "temperature_sensor": "sensor.tank_temperature"
+          },
+          "minor_version": 5,
+          "options": {
+            "actuator_type": "regulator",
+            "ambient_temperature": 20.0,
+            "anti_legionella_away": "off",
+            "anti_legionella_return": true,
+            "appointment_margin_at_good_price": false,
+            "appointments": [
+              {
+                "days": [
+                  "wed"
+                ],
+                "duration": 180,
+                "enabled": true,
+                "id": "e5f6a7b8",
+                "liters": 60.0,
+                "name": "Afternoon",
+                "time": "17:00"
+              }
+            ],
+            "billing_day": 1,
+            "boost_as_shortage": false,
+            "cooperative_mode": false,
+            "cutoff_calibration_days": 7,
+            "cutoff_power_threshold": 50,
+            "cutoff_temperature": 68.0,
+            "energy_sensor": "sensor.heater_energy",
+            "energy_term_factor": 1.0,
+            "export_power_sensor": "sensor.grid_export_power",
+            "grid_allowance": true,
+            "guardian_minutes": 45,
+            "guests_liters_per_person": 40.0,
+            "injection_price_sensor": "sensor.injection_price",
+            "model_error_min_liters": 3.0,
+            "notify_events": [],
+            "notify_probe_minutes": 5,
+            "notify_probe_restarts": 3,
+            "notify_risk_debounce": 10,
+            "notify_targets": [],
+            "outlet_purge_liters": 0.0,
+            "probe_backup": false,
+            "probe_backup_hours": 6,
+            "probe_position": "top",
+            "probe_volume_below": 30,
+            "profile_days": 16,
+            "profile_mode": "workday_weekend",
+            "rated_power": 1500,
+            "recalibration_max_cost": 0.0,
+            "reference_thermostat_hysteresis": 5.0,
+            "reference_thermostat_temperature": 60.0,
+            "regulator_margin": 2,
+            "rescue": true,
+            "rescue_margin_liters": 5,
+            "safety_automations": [],
+            "safety_cut_entity": null,
+            "shortage_min_liters": 3.0,
+            "shortage_min_wh": 50,
+            "solar_deviation_minutes": 15,
+            "solar_deviation_threshold": 30,
+            "solar_heating_away": true,
+            "usable_factor_default": 0.85,
+            "useful_temperature_margin": 2.0,
+            "volume": 100
+          },
+          "title": "Water heater",
+          "unique_id": "sensor.tank_temperature",
+          "version": 2
+        },
+        "format": 1,
+        "source_domain": "tankwise",
+        "source_entry_id": "01JTANKWISE0335ENTRY000000",
+        "store": {
+          "data": {
+            "bootstrap": {
+              "calibrations": 0,
+              "days": 0,
+              "draws": 0,
+              "end": null,
+              "error": null,
+              "finished": "2026-11-18T13:31:00+00:00",
+              "metered": false,
+              "samples": 0,
+              "start": null,
+              "status": "no_recorder",
+              "version": 10
+            },
+            "control": {
+              "anti_legionella": true,
+              "away": {
+                "away": false,
+                "return_since": null,
+                "since": "2026-11-18T13:31:00+00:00"
+              },
+              "compensation": {
+                "hours": {},
+                "last": null
+              },
+              "compensation_cap": false,
+              "ledger": {
+                "day": "2026-11-18",
+                "format": 1,
+                "last_committed_slot": "2026-11-18T14:30:00+01:00",
+                "month": [
+                  2026,
+                  11
+                ],
+                "this_month": {
+                  "deviations": 0,
+                  "planned_cost": 0.03,
+                  "planned_grid_kwh": 0.375,
+                  "real_cost": 0.0,
+                  "real_grid_kwh": 0.0,
+                  "real_solar_kwh": 0.0,
+                  "rescue_cost": 0.0,
+                  "rescue_kwh": 0.0
+                },
+                "today": {
+                  "deviations": 0,
+                  "planned_cost": 0.03,
+                  "planned_grid_kwh": 0.375,
+                  "real_cost": 0.0,
+                  "real_grid_kwh": 0.0,
+                  "real_solar_kwh": 0.0,
+                  "rescue_cost": 0.0,
+                  "rescue_kwh": 0.0
+                }
+              },
+              "legionella": {
+                "current": null,
+                "first_seen": "2026-11-18T13:31:00+00:00",
+                "last_cycle": null,
+                "last_period": null
+              },
+              "mode": "auto",
+              "reference": {
+                "day": "2026-11-18",
+                "draws_from": "2026-11-18T13:31:00+00:00",
+                "heater": {
+                  "heating": false,
+                  "layers": [
+                    60.0,
+                    60.0,
+                    60.0,
+                    60.0,
+                    60.0,
+                    60.0,
+                    60.0,
+                    60.0,
+                    60.0,
+                    60.0,
+                    60.0,
+                    60.0,
+                    60.0,
+                    60.0,
+                    60.0,
+                    60.0,
+                    60.0,
+                    60.0,
+                    60.0,
+                    60.0
+                  ]
+                },
+                "hysteresis": 5.0,
+                "last_update": "2026-11-18T13:31:00+00:00",
+                "month": [
+                  2026,
+                  11
+                ],
+                "setpoint": 60.0,
+                "taken": [],
+                "this_month": {
+                  "gap_minutes": 0.0,
+                  "real_cost": 0.0,
+                  "real_kwh": 0.0,
+                  "reference_cost": 0.0,
+                  "reference_kwh": 0.0,
+                  "since": "2026-11-18T13:31:00+00:00",
+                  "unserved_kwh": 0.0
+                },
+                "today": {
+                  "gap_minutes": 0.0,
+                  "real_cost": 0.0,
+                  "real_kwh": 0.0,
+                  "reference_cost": 0.0,
+                  "reference_kwh": 0.0,
+                  "since": "2026-11-18T13:31:00+00:00",
+                  "unserved_kwh": 0.0
+                },
+                "total": {
+                  "gap_minutes": 0.0,
+                  "real_cost": 0.0,
+                  "real_kwh": 0.0,
+                  "reference_cost": 0.0,
+                  "reference_kwh": 0.0,
+                  "since": "2026-11-18T13:31:00+00:00",
+                  "unserved_kwh": 0.0
+                }
+              },
+              "solar": {
+                "format": 1,
+                "shortfalls": {}
+              }
+            },
+            "controller": {
+              "announced_risks": [],
+              "boost": null,
+              "calibrating_since": null,
+              "cut_context": null,
+              "cut_released": null,
+              "cuts": [],
+              "grid_target_original": null,
+              "guardian": {
+                "active": null,
+                "last": null
+              },
+              "guardian_enabled": true,
+              "heater_cut": false,
+              "last_boost": null,
+              "output_off_away": false,
+              "owns_manual": true,
+              "owns_output_off": false,
+              "recalibration": {
+                "cutoff": null,
+                "estimated_cost": null,
+                "evaluated": null,
+                "failed_key": null,
+                "failures": 0,
+                "fill_begins": null,
+                "fill_cost": 0.0,
+                "given_up_told": false,
+                "key": null,
+                "last": null,
+                "last_attempt_day": null,
+                "planned": null,
+                "possible_since": null,
+                "reason": null,
+                "running": null,
+                "source": null,
+                "status": "off",
+                "stretch_kwh": null
+              }
+            },
+            "demand": {
+              "coverage": {
+                "2026-11-18": {
+                  "covered": 0.0,
+                  "metered": 0.0,
+                  "occupied": 0.0,
+                  "workday": null
+                }
+              },
+              "format": 1,
+              "last_draw_start": null,
+              "last_update": "2026-11-18T14:31:00+01:00",
+              "marks": [],
+              "observations": []
+            },
+            "guests": {
+              "enabled": false,
+              "until": null,
+              "unusual_day": null
+            },
+            "mains_sensor": {
+              "last": null,
+              "placement": "cistern",
+              "slow": null,
+              "value": null
+            },
+            "probe_backup": {
+              "drawn_kwh": 0.0,
+              "drawn_liters": 0.0,
+              "fallback": {
+                "blind": null,
+                "last_reading": [
+                  "2026-11-18T13:31:00+00:00",
+                  40.0
+                ],
+                "last_report": null,
+                "recent": null,
+                "reliable_since": "2026-11-18T13:31:00+00:00"
+              },
+              "heat_kwh": 0.0,
+              "last_step": null,
+              "last_volume": null,
+              "metered": true,
+              "outlet_used": false,
+              "overlay": null
+            },
+            "probe_health": {
+              "last_reading": "2026-11-18T13:31:00+00:00",
+              "not_learned": [],
+              "outage_notified": false,
+              "outage_since": null,
+              "outages": [],
+              "restarts": [],
+              "restarts_notified": null
+            },
+            "reclose": {
+              "last_rejection": null,
+              "samples": []
+            },
+            "settings": {
+              "boost_duration": 90.0,
+              "boost_target": 60.0,
+              "comfort_min_temperature": 38.0,
+              "guests_extra_people": 2.0,
+              "mains_water_temperature": 0.0,
+              "max_temperature": 72.0,
+              "reserve_liters": 10.0,
+              "shower_temperature": 40.0,
+              "surplus_value": 0.0
+            },
+            "tank": {
+              "accuracy": [],
+              "accuracy_basis": 2,
+              "balance_rejections": {},
+              "balance_samples": [],
+              "calibration_count": 0,
+              "capacity_samples": [],
+              "cold_liters": null,
+              "consumptions": [],
+              "cutoff_samples": [],
+              "cutoff_times": [],
+              "discarded_cutoffs": [],
+              "discarded_shortages": [],
+              "equivalent_temperature": 40.0,
+              "format": 2,
+              "heater_power_samples": 0,
+              "heater_power_w": null,
+              "heating_peak": null,
+              "heating_peak_time": null,
+              "hot_anchored": null,
+              "hot_source": null,
+              "hot_temperature": null,
+              "last_balance_rejection": null,
+              "last_calibration": null,
+              "last_draw_reconciliation": null,
+              "last_energy": 123.4,
+              "last_loss_rejection": null,
+              "last_valid_time": "2026-11-18T13:31:00+00:00",
+              "loss_rejections": {},
+              "loss_times": [],
+              "loss_windows": 0,
+              "margin": {
+                "clean_uses": 0,
+                "last_raise": null,
+                "level": 0
+              },
+              "meter_check": {
+                "checks": [],
+                "full": null,
+                "full_checked": false,
+                "liters_since_full": 0.0,
+                "suspect_since": null,
+                "volume": null
+              },
+              "meter_invalid": [],
+              "meter_time": null,
+              "meter_volume": null,
+              "mixing": {
+                "last_rejection": null,
+                "samples": []
+              },
+              "outlet_calibration": {
+                "immersion": false,
+                "last_rejection": null,
+                "reset_at": null,
+                "samples": []
+              },
+              "outlet_stratification": [],
+              "outlet_stratification_times": [],
+              "outlet_usable_basis": 2,
+              "outlet_usable_format": 3,
+              "outlet_usable_samples": [],
+              "outlet_usable_times": [],
+              "outlet_usable_tops": [],
+              "purge_samples": [],
+              "stratification": [],
+              "stratification_offset": 0.0,
+              "stratification_times": [],
+              "tank_since": null,
+              "ua": 1.0,
+              "ua_covariance": 0.002,
+              "uncertain": true,
+              "uncertain_reason": "never_calibrated",
+              "uncertain_since": "2026-11-18T13:31:00+00:00",
+              "uniform": true,
+              "usable_bounds": [],
+              "usable_samples": [],
+              "usable_times": []
+            },
+            "temperature_error": {
+              "history_imported": false,
+              "last_seen": null,
+              "samples": []
+            }
+          },
+          "version": 1
+        },
+        "tankwise_version": "0.33.5"
+      }
+    ]
+  },
+  "key": "tankwise.transfer",
+  "minor_version": 1,
+  "version": 1
+}

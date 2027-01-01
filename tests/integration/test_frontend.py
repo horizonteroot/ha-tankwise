@@ -14,8 +14,8 @@ from pytest_homeassistant.typing import (
     WebSocketGenerator,
 )
 
-from custom_components.tankwise import frontend
-from custom_components.tankwise.const import (
+from custom_components.tankwise_heater import frontend
+from custom_components.tankwise_heater.const import (
     ACTUATOR_SWITCH,
     CONF_ACTUATOR_SWITCH,
     CONF_ACTUATOR_TYPE,
@@ -86,8 +86,8 @@ def test_card_uses_the_names_of_the_integration() -> None:
     """The websocket commands and the attributes the card reads exist here."""
     bundle = frontend.BUNDLE.read_text()
     for name in (
-        "tankwise/entries",
-        "tankwise/config",
+        "tankwise_heater/entries",
+        "tankwise_heater/config",
         "comfort_boundary_height",
         "liters_above_comfort",
         "tank_volume_l",
@@ -128,7 +128,7 @@ async def test_the_url_carries_the_version(
     await _setup(hass, mock_entry)
     url = hass.data[frontend.DATA_FRONTEND]
     path, _, tag = url.partition("?v=")
-    assert path == "/tankwise/tankwise-card.js"
+    assert path == "/tankwise_heater/tankwise-card.js"
     version, _, digest = tag.rpartition("-")
     assert version == MANIFEST["version"]
     assert digest == frontend._bundle_hash() and len(digest) == 10
@@ -222,12 +222,12 @@ async def test_websocket_entries_and_config(
     await hass.async_block_till_done()
 
     client = await hass_ws_client(hass)
-    await client.send_json_auto_id({"type": "tankwise/entries"})
+    await client.send_json_auto_id({"type": "tankwise_heater/entries"})
     assert (await client.receive_json())["result"] == [
         {"entry_id": mock_entry.entry_id, "title": "Water heater"}
     ]
 
-    await client.send_json_auto_id({"type": "tankwise/config"})
+    await client.send_json_auto_id({"type": "tankwise_heater/config"})
     config = (await client.receive_json())["result"]
     assert config["entry_id"] == mock_entry.entry_id
     assert config["title"] == "Water heater"
@@ -251,10 +251,12 @@ async def test_websocket_entries_and_config(
         assert hass.states.get(entities[key]) is not None, key
 
     await client.send_json_auto_id(
-        {"type": "tankwise/config", "entry_id": mock_entry.entry_id}
+        {"type": "tankwise_heater/config", "entry_id": mock_entry.entry_id}
     )
     assert (await client.receive_json())["result"] == config
-    await client.send_json_auto_id({"type": "tankwise/config", "entry_id": "nope"})
+    await client.send_json_auto_id(
+        {"type": "tankwise_heater/config", "entry_id": "nope"}
+    )
     response = await client.receive_json()
     assert not response["success"]
     assert response["error"]["code"] == "not_found"

@@ -7,6 +7,101 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.34.0] - 2027-01-01
+
+> **This version is NOT installed as a normal update.** The domain of
+> TankWise changes from `tankwise` to `tankwise_heater`, because another
+> integration of the Marketplace already uses `tankwise`. The old TankWise
+> has to be deleted and uninstalled, and this one installed and added again.
+> **Update to 0.33.5 first**: it is the version that keeps a copy of
+> everything when TankWise is deleted, and this one recovers it. Deleting
+> TankWise from 0.33.4 or earlier loses the settings and everything learned.
+> The steps are in [Moving to TankWise 0.34.0](docs/domain-change.md).
+>
+> The display ([esphome-tankwise-dial](https://github.com/horizonteroot/esphome-tankwise-dial))
+> in versions earlier than 0.3.1 calls the old actions: with this version it
+> can neither give orders nor read the plan. Update it to 0.3.1 or later.
+> SolarSplit must be 0.16.5 or later.
+
+The control of the water heater, the model, the planning and the safeties do
+not change.
+
+### Added
+
+- **Recovering the copy of 0.33.5.** When TankWise is added and there is a
+  copy in `.storage/tankwise.transfer` of a water heater that is not
+  configured, the first step offers to **recover the data of the copy**
+  (with its name and date; with several copies, you choose one) or to
+  **start from scratch**, which leaves the copy where it is. Recovering
+  brings back the settings, the appointments, the mode, everything learned
+  and the entities with the entity IDs they had (also the ones you renamed),
+  their names, icons, areas, labels, aliases and whether they were disabled
+  or hidden, and the device with its name and area. The history and the
+  statistics stay under the same entity IDs.
+- The last step of the recovery says **the mode TankWise starts in**, which
+  is the one it had, also Shadow and Off. A regulator that TankWise had left
+  in manual mode is kept that way only if the plan asks for heat now, and is
+  given back in automatic otherwise.
+- If a main entity of the copy no longer exists, the recovery asks for the
+  main entities again with the values of the copy; everything else is
+  recovered as it was.
+- The copy is deleted only when the recovered TankWise has loaded well. If
+  the load fails or Home Assistant restarts before it, the recovery is
+  repeated, with no duplicate entities.
+- An entity ID that something else took in the meantime is left to its
+  owner: TankWise's entity gets another ID and a warning in the log names
+  both.
+- A card or an action that carries the ID of the deleted TankWise entry
+  (`entry_id` of the card, `config_entry_id` of an action) reaches the
+  recovered one.
+- Adding TankWise while the TankWise of versions up to 0.33.5 is still
+  configured stops with an explanation: it has to be deleted first. An entry
+  of the other integration whose domain is `tankwise` stops nothing.
+
+### Changed
+
+- **The domain is `tankwise_heater`.** The name is still TankWise.
+- **The actions** are `tankwise_heater.*` (`tankwise_heater.boost`,
+  `tankwise_heater.replan`, `tankwise_heater.get_plan` and the rest) and
+  **the events** are `tankwise_heater_*` (`tankwise_heater_boost_started`,
+  `tankwise_heater_plan_at_risk` and the rest). Fields and data are the
+  same. The table with every old and new name is in
+  [the guide](docs/domain-change.md#new-names).
+- **What does not change**: the entity IDs (`sensor.tankwise_*`,
+  `select.tankwise_mode`…), the card type `custom:tankwise-card`, the
+  address of the push button blueprint and the name of the repository.
+- The card bundle is served at `/tankwise_heater/tankwise-card.js` and its
+  WebSocket commands are `tankwise_heater/entries` and
+  `tankwise_heater/config`. TankWise registers the card by itself, as before.
+- The push button blueprint calls the new actions: import it again.
+- In the coordination with SolarSplit, TankWise presents itself as
+  `tankwise_heater`. The protocol is still version 1; SolarSplit 0.16.5 or
+  later knows both domains.
+- Deleting TankWise no longer writes a transfer copy: that was the job of
+  0.33.5. The repair notice about this version is gone.
+- The learned data is stored in `.storage/tankwise_heater.<entry ID>`.
+
+### When updating
+
+Do not update from the Marketplace as usual. Follow
+[Moving to TankWise 0.34.0](docs/domain-change.md), in this order:
+
+1. Back up Home Assistant. Update SolarSplit to 0.16.5 or later if you use
+   it, and TankWise to 0.33.5.
+2. Wait until the water heater is not heating (or set the mode to Shadow;
+   the mode is recovered as it was, so choose your usual mode again at the
+   end).
+3. Delete TankWise in **Settings → Devices & services**, uninstall it in the
+   Marketplace, install 0.34.0 and restart Home Assistant.
+4. Add TankWise and choose **Recover the data of the copy**.
+5. Change `tankwise.*` to `tankwise_heater.*` in the actions of your own
+   automations and scripts, and `tankwise_*` to `tankwise_heater_*` in the
+   events they listen to; import the push button blueprint again; select the
+   TankWise device again in automations that use the device instead of its
+   entities; update the display to 0.3.1 or later; reload the browser.
+
+Nothing learned is lost and no entity ID changes. There are no new options.
+
 ## [0.33.5] - 2027-01-01
 
 The next version, 0.34.0, changes the domain of TankWise from `tankwise` to
@@ -29,7 +124,7 @@ not change.
   disabled and hidden entities). There is one record per water heater;
   deleting the same one again replaces its record. If the copy cannot be
   written, the stored data is **not** deleted and an error goes to the log.
-  The format is in [the architecture](docs/architecture.md#transfer-copy-0335).
+  The format is in [the architecture](docs/architecture.md#the-copy-written-by-0335).
 - **A notice in Repairs**: the next version changes the internal identifier,
   is not installed as a normal update and has a guide. It only informs: it
   can be ignored, and it goes away when TankWise is deleted.

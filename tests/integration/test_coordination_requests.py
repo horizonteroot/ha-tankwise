@@ -17,7 +17,7 @@ from pytest_homeassistant.common import (
     async_fire_time_changed,
 )
 
-from custom_components.tankwise.const import (
+from custom_components.tankwise_heater.const import (
     CONF_ANTI_LEGIONELLA_RETURN,
     CONF_COOPERATIVE_MODE,
     CONF_REGULATOR_OUTPUT_SWITCH,

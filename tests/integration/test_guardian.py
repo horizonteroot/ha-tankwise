@@ -17,8 +17,8 @@ from pytest_homeassistant.common import (
     async_mock_service,
 )
 
-from custom_components.tankwise import coordination_data as data
-from custom_components.tankwise.const import (
+from custom_components.tankwise_heater import coordination_data as data
+from custom_components.tankwise_heater.const import (
     CONF_APPOINTMENTS,
     CONF_ENERGY_SENSOR,
     CONF_EXPORT_POWER_SENSOR,
@@ -30,7 +30,7 @@ from custom_components.tankwise.const import (
     DOMAIN,
     EVENT_GUARDIAN,
 )
-from custom_components.tankwise.model.optimizer import Plan
+from custom_components.tankwise_heater.model.optimizer import Plan
 
 from .conftest import ENERGY, EXPORT_POWER, INJECTION, MANUAL, set_input_states
 from .test_control import EVENING, _minute, _orders, _setup
@@ -177,7 +177,7 @@ async def test_guardian_does_not_act_when_off_or_in_shadow(
     switch_calls: list,
     change: str,
 ) -> None:
-    from custom_components.tankwise.model.planning import Mode
+    from custom_components.tankwise_heater.model.planning import Mode
 
     freezer.move_to("2026-11-18 16:20:00+01:00")
     await _setup(

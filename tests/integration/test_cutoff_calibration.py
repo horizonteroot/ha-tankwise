@@ -11,10 +11,10 @@ from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.tankwise.const import CONF_CUTOFF_CALIBRATION_DAYS
-from custom_components.tankwise.controller import CALIBRATION_MAX
-from custom_components.tankwise.model.planning import Mode
-from custom_components.tankwise.model.tank import TankState
+from custom_components.tankwise_heater.const import CONF_CUTOFF_CALIBRATION_DAYS
+from custom_components.tankwise_heater.controller import CALIBRATION_MAX
+from custom_components.tankwise_heater.model.planning import Mode
+from custom_components.tankwise_heater.model.tank import TankState
 
 from .conftest import set_input_states
 

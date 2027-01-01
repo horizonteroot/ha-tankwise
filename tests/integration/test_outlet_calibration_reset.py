@@ -8,8 +8,8 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.tankwise.const import DOMAIN
-from custom_components.tankwise.model.outlet_calibration import CalibrationSample
+from custom_components.tankwise_heater.const import DOMAIN
+from custom_components.tankwise_heater.model.outlet_calibration import CalibrationSample
 
 from .conftest import set_input_states
 

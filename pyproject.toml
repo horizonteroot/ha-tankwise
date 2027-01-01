@@ -1,6 +1,6 @@
 [project]
 name = "ha-tankwise"
-version = "0.33.5"
+version = "0.34.0"
 description = "Home Assistant integration that plans the energy needs of an electric hot water tank."
 license = "MIT"
 requires-python = ">=3.14"
@@ -25,5 +25,5 @@ select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
 
 [tool.ruff.lint.isort]
 force-sort-within-sections = true
-known-first-party = ["custom_components.tankwise"]
+known-first-party = ["custom_components.tankwise_heater"]
 combine-as-imports = true

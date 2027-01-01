@@ -15,7 +15,7 @@ from pytest_homeassistant.common import (
 )
 import voluptuous as vol
 
-from custom_components.tankwise.const import (
+from custom_components.tankwise_heater.const import (
     CONF_CUTOFF_TEMPERATURE,
     CONF_ENERGY_SENSOR,
     CONF_REGULATOR_MODE_ENTITY,

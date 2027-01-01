@@ -15,7 +15,7 @@ from pytest_homeassistant.common import (
     async_fire_time_changed,
 )
 
-from custom_components.tankwise.const import (
+from custom_components.tankwise_heater.const import (
     CONF_APPOINTMENTS,
     CONF_ENERGY_SENSOR,
     CONF_EXPORT_POWER_SENSOR,

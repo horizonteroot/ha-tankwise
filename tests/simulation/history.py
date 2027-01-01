@@ -10,14 +10,14 @@ import json
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from custom_components.tankwise.inputs import (
+from custom_components.tankwise_heater.inputs import (
     InputError,
     parse_bool,
     parse_measurement,
     parse_numeric,
     parse_text,
 )
-from custom_components.tankwise.model.replay import (
+from custom_components.tankwise_heater.model.replay import (
     ROLE_AMBIENT,
     ROLE_ENERGY,
     ROLE_HOT_WATER_FLOW,

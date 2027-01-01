@@ -25,7 +25,7 @@ export interface HomeAssistant {
 
 export type ActuatorType = "regulator" | "switch" | "none";
 
-/** Answer of the `tankwise/config` command. */
+/** Answer of the `tankwise_heater/config` command. */
 export interface TankWiseConfig {
   entry_id: string;
   title: string;

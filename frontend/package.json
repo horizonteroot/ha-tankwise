@@ -1,6 +1,6 @@
 {
   "name": "tankwise-card",
-  "version": "0.33.5",
+  "version": "0.34.0",
   "description": "Lovelace card of the TankWise integration for Home Assistant",
   "private": true,
   "license": "MIT",

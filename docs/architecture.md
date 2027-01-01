@@ -80,7 +80,7 @@ balance, one sample per minute:
   - `k_use` cannot be learned from the probe: until it is (an outlet
     temperature sensor would), the *Default useful litres factor* parameter
     (0.85) is used. With the probe at the top the default stays 1.0.
-    `tankwise.reset_usable_factor` forgets the learned one.
+    `tankwise_heater.reset_usable_factor` forgets the learned one.
   - An outlet probe is calibrated before it is used: after each cut-off the
     tank is full at a known temperature (cooled by the modelled losses), and
     the plateau of the outlet in the first long draw (10 L or more, no
@@ -88,7 +88,7 @@ balance, one sample per minute:
     gives `gain = (reading − T_room) / (T_tank − T_room)`. From two samples
     the readings are corrected, `T = T_room + (reading − T_room) / gain`;
     before that the model works as without an outlet probe.
-    `tankwise.reset_outlet_calibration` (the probe moved or replaced) forgets
+    `tankwise_heater.reset_outlet_calibration` (the probe moved or replaced) forgets
     the samples and stores the reset time: readings and draws before it are
     never used again, not even by a history import (seeded with the running
     calibration; the merge drops imported samples older than the reset). With
@@ -782,7 +782,7 @@ entity; an order that is not confirmed yet is published apart, as
 asks for now: the power of the element while the controller holds the
 actuator on (`grid_request`: boost, guardian or a grid heating), else the
 surplus the plan wants. The coordination messages and the
-`tankwise_power_request` event still carry the surplus alone
+`tankwise_heater_power_request` event still carry the surplus alone
 (`TankWiseData.power_request`): a boost is not a request for surplus.
 
 ### Target temperature
@@ -820,7 +820,8 @@ attributes of the *Modelled temperature* sensor, left out of the recorder.
 ## Lovelace card
 
 The card is part of the integration. `frontend.py` serves the committed
-bundle at `/tankwise/tankwise-card.js` (static path) and adds it to the
+bundle at `/tankwise_heater/tankwise-card.js` (static path; the file and the
+card type `custom:tankwise-card` keep their names) and adds it to the
 Lovelace resources in storage mode, or as an extra module URL when the
 resources are kept in YAML; the last entry removed takes the resource with
 it. The URL carries the version and a hash of the bundle
@@ -1271,16 +1272,30 @@ to the history. Every replay role needs a conversion in
 made every import fail); `sensor.tankwise_history_import` publishes the
 `BootstrapInfo` and whether an import is waiting for its inputs or running.
 
-## Transfer copy (0.33.5)
+## Domain change and transfer copy
 
-The version after 0.33.5 has another domain (`tankwise_heater`; another
-integration of the Marketplace already uses `tankwise`). Home Assistant does
-not update an integration to another domain: the user deletes the entry,
-uninstalls and installs again ([the guide](domain-change.md)). Deleting the
-entry used to delete its store, and Home Assistant then clears the entities
-and the device of the entry from their registries. So `async_remove_entry`
-first writes a **transfer copy** (`transfer.py`), and the new domain reads
-it when the user adds TankWise again.
+Up to 0.33.5 the domain was `tankwise`; from 0.34.0 it is `tankwise_heater`
+(another integration of the Marketplace already uses `tankwise`). Home
+Assistant does not update an integration to another domain: the user deletes
+the entry, uninstalls and installs again ([the guide](domain-change.md)).
+
+What follows the domain (`DOMAIN`): the folder, the config entries, the
+store key (`tankwise_heater.<entry ID>`), the actions, the seven events, the
+WebSocket commands, the address of the card bundle, the platform of the
+entities in the registry, the identifier of the device, the sender of the
+coordination messages, the logbook entries, the repair issues and the
+persistent notifications. What does **not** follow it: the entity IDs, which
+`entity.py` builds from `ENTITY_ID_PREFIX` (`tankwise`) so that the history,
+the statistics and everything that names an entity stay valid; the card type
+`custom:tankwise-card` and its file `tankwise-card.js`; the folder of the
+blueprint; and the key of the transfer copy (`FORMER_DOMAIN`).
+
+### The copy (written by 0.33.5)
+
+Deleting the entry deletes its store, and Home Assistant then clears the
+entities and the device of the entry from their registries. So the
+`async_remove_entry` of 0.33.5 first wrote a **transfer copy**. 0.34.0 only
+reads it (`transfer.py`); deleting an entry of 0.34.0 writes no copy.
 
 - *When*: inside `async_remove_entry`, which Home Assistant calls after the
   unload (the store has just been saved) and **before** it clears the
@@ -1368,6 +1383,48 @@ carried over: the IDs of the device and of the entities in the registries
 again), and whether the user ignored a repair issue. The history, the
 statistics and the logbook are not copied either and do not need to be:
 they stay in the recorder under the entity IDs.
+
+### Recovery (0.34.0)
+
+- *In the config flow* (`async_step_user`): an entry of the former domain
+  that is TankWise's (it has `temperature_sensor` in its data; the other
+  integration with that domain does not) aborts the flow with
+  `former_entry`. Otherwise `async_load_records` reads the copy: a file that
+  cannot be read, a record of another format or of another config entry
+  version is ignored, never an error. The records whose unique ID is not
+  configured are offered in the menu `recover` (`recover_copy` or `scratch`;
+  `scratch` shows the normal form and leaves the copy alone). The entry is
+  created with the title, unique ID, data and options of the record, migrated
+  if its minor version is older (`migrated_options`); when a required input
+  no longer exists the step `recover_inputs` asks for the main entities with
+  the values of the copy. The last step (`recover_confirm`, or
+  `recover_confirm_passive` in Shadow and Off) names the mode it starts in.
+  The data of the entry gets two keys: `transfer_source`, the mark that the
+  first load has to restore the copy, and `former_entry_id`, kept for good,
+  so that a card (`entry_id`) or an action (`config_entry_id`) that carries
+  the ID of the deleted entry still reaches this one (`transfer.answers_to`).
+- *On the first load* (`async_restore_transfer`, before the coordinator and
+  the platforms): the store of the record is written to the store of the new
+  entry (`tankwise_heater.<entry ID>`). While the mark is there the copy is
+  the source: a load that failed half way is repeated from it. The device is created with its name,
+  area and labels. Each entity is created in the registry with its new unique
+  ID (`<new entry ID>_<key>`), the entity ID it had and what the user had
+  changed; an entity that already exists with that unique ID is only updated,
+  so repeating the recovery creates no duplicate and no `_2`. An entity ID
+  that something else has taken is left to its owner: a warning names both
+  and the entity gets a generated ID. An area or a label that no longer
+  exists is dropped. A failure in one entity is logged and does not stop the
+  others.
+- *The controller* finds `controller.owns_manual` in the recovered store as
+  after any restart: in a mode that acts it keeps the regulator in manual
+  mode only if the plan asks for heat now, and otherwise (also in Shadow and
+  Off) gives it back in automatic. A manual mode that was not TankWise's is
+  left alone.
+- *After the load* (`async_finish_transfer`, at the end of
+  `async_setup_entry`): the mark is removed from the entry first, then the
+  record from the file (the file goes with its last record). If the setup
+  fails before that, or Home Assistant restarts, mark and record stay and the
+  next load repeats the recovery.
 
 ## Coordination with SolarSplit
 

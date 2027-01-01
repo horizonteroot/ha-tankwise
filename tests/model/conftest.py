@@ -1,6 +1,6 @@
 """Load the TankWise model package without importing Home Assistant.
 
-Importing ``custom_components.tankwise.model`` would execute the integration's
+Importing ``custom_components.tankwise_heater.model`` would execute the integration's
 ``__init__.py`` (which needs Home Assistant), so the model package is loaded
 directly from its folder under the alias ``tankwise_model``.
 """
@@ -12,7 +12,9 @@ from pathlib import Path
 import sys
 
 MODEL_PACKAGE = "tankwise_model"
-MODEL_DIR = Path(__file__).parents[2] / "custom_components" / "tankwise" / "model"
+MODEL_DIR = (
+    Path(__file__).parents[2] / "custom_components" / "tankwise_heater" / "model"
+)
 
 
 def _load_model_package() -> None:

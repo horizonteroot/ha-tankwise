@@ -27,17 +27,18 @@ from pytest_homeassistant.common import (
     async_mock_service,
 )
 
-from custom_components.tankwise.const import (
+from custom_components.tankwise_heater.const import (
     CONF_ENERGY_SENSOR,
     CONF_NOTIFY_TARGETS,
     CONF_REGULATOR_MODE_ENTITY,
     DEFAULT_PARAMETERS,
+    DOMAIN,
     EVENT_BOOST_FINISHED,
     EVENT_BOOST_SKIPPED,
     EVENT_BOOST_STARTED,
     EVENT_POWER_REQUEST,
 )
-from custom_components.tankwise.model.planning import Mode
+from custom_components.tankwise_heater.model.planning import Mode
 
 from .conftest import ENERGY, MANUAL, POWER, PRICE, TEMPERATURE, set_input_states
 
@@ -466,7 +467,7 @@ async def test_switch_goes_off_at_the_deadline(
 ) -> None:
     freezer.move_to("2026-12-17 07:16:55+01:00")
     await _setup(hass, mock_entry)
-    await hass.services.async_call("tankwise", "boost", {"duration": 2}, blocking=True)
+    await hass.services.async_call(DOMAIN, "boost", {"duration": 2}, blocking=True)
     assert hass.states.get(SWITCH).state == "on"
     await _regulator(hass, freezer, manual=True)
     await _minute(hass, mock_entry, freezer, power="1500", temperature="41.0")

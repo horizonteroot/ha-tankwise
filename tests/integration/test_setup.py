@@ -19,7 +19,7 @@ from pytest_homeassistant.common import (
     async_fire_time_changed,
 )
 
-from custom_components.tankwise.const import (
+from custom_components.tankwise_heater.const import (
     CONF_AMBIENT_SENSOR,
     CONF_ENERGY_SENSOR,
     CONF_EXPORT_POWER_SENSOR,
@@ -34,7 +34,7 @@ from custom_components.tankwise.const import (
     DOMAIN,
     UPDATE_INTERVAL,
 )
-from custom_components.tankwise.model.water import mains_water_temperature
+from custom_components.tankwise_heater.model.water import mains_water_temperature
 
 from .conftest import (
     AMBIENT,

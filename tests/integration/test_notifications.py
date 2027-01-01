@@ -16,16 +16,16 @@ from pytest_homeassistant.common import (
     async_mock_service,
 )
 
-from custom_components.tankwise.const import (
+from custom_components.tankwise_heater.const import (
     CONF_NOTIFY_EVENTS,
     CONF_NOTIFY_RISK_DEBOUNCE,
     CONF_NOTIFY_TARGETS,
     DEFAULT_PARAMETERS,
     NOTICES,
 )
-from custom_components.tankwise.messages import MESSAGES
-from custom_components.tankwise.model.tank import ConsumptionEvent
-from custom_components.tankwise.notifications import Notifier
+from custom_components.tankwise_heater.messages import MESSAGES
+from custom_components.tankwise_heater.model.tank import ConsumptionEvent
+from custom_components.tankwise_heater.notifications import Notifier
 
 from .conftest import set_input_states
 

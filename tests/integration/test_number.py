@@ -15,8 +15,8 @@ from homeassistant.core import HomeAssistant
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.tankwise.const import DOMAIN
-from custom_components.tankwise.model.water import mains_water_temperature
+from custom_components.tankwise_heater.const import DOMAIN
+from custom_components.tankwise_heater.model.water import mains_water_temperature
 
 from .conftest import set_input_states
 

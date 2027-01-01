@@ -53,6 +53,7 @@ from .const import (
 )
 from .coordinator import TankWiseConfigEntry
 from .diagnostics import plan_report
+from .transfer import answers_to
 
 RESET_LEARNING_SCHEMA = vol.Schema(
     {
@@ -130,7 +131,7 @@ def _loaded_entries(
         if entry.state is ConfigEntryState.LOADED
     ]
     if entry_id := call.data.get(ATTR_CONFIG_ENTRY_ID):
-        entries = [entry for entry in entries if entry.entry_id == entry_id]
+        entries = [entry for entry in entries if answers_to(entry, entry_id)]
         if not entries:
             raise ServiceValidationError(
                 translation_domain=DOMAIN,

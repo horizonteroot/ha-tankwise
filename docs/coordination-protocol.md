@@ -4,8 +4,9 @@ This document is the contract between **SolarSplit** (`solarsplit`) and any othe
 Assistant integration that manages a load SolarSplit also manages. Such an integration is
 a **participant**. Today's participants:
 
-- **TankWise** (`tankwise`): hot water always covered, at the lowest cost. It is in charge
-  of the water heater day and night. Profile `regulable`.
+- **TankWise** (`tankwise_heater`): hot water always covered, at the lowest cost. It is in
+  charge of the water heater day and night. Profile `regulable`. The versions of TankWise
+  before 0.34.0 use the domain `tankwise`; SolarSplit accepts both, as the same participant.
 - **PoolWise** (`poolwise`): the pool water always in good condition. It knows how many
   hours the filtration pump needs and when a dose needs flow. Profile `switched`.
 
@@ -105,8 +106,8 @@ unrelated installations of the integrations.
 SolarSplit entry is loaded, and again whenever it finds a loaded SolarSplit entry it has
 not greeted since that entry was loaded (it checks every 60 s). SolarSplit, when its
 entry is set up, sends one hello to everyone (`to: null`) if a loaded entry exists of a
-domain it knows as a participant: `tankwise`, and every domain it has had a session
-with, which it remembers across restarts. So a single integration puts nothing on the
+domain it knows as a participant: `tankwise_heater`, `tankwise`, and every domain it has
+had a session with, which it remembers across restarts. So a single integration puts nothing on the
 bus, and a restart or a reload of either side restores the session by itself.
 
 ## Transport
@@ -123,7 +124,7 @@ Event data (the envelope):
 | --- | --- | --- |
 | `protocol` | int | Version of the protocol this message belongs to. A hello carries the highest version its sender supports; any other message, the agreed version. |
 | `type` | str | Message type (see below). |
-| `sender` | str | Domain of the sender: `solarsplit`, or the participant's domain (`tankwise`, `poolwise`…). |
+| `sender` | str | Domain of the sender: `solarsplit`, or the participant's domain (`tankwise_heater`, `poolwise`…). TankWise before 0.34.0 sends `tankwise`. |
 | `entry_id` | str | Config entry ID of the sender. |
 | `to` | str or null | Config entry ID of the receiver; null for everyone on the other side. |
 | `sent_at` | str | Time the message was sent (ISO 8601, UTC). |
@@ -150,7 +151,7 @@ Sent by both. It opens or renews a session.
 | `capabilities` | list[str] | Message types beyond hello, heartbeat and bye that the sender implements (it sends its own and understands the other side's). |
 | `cooperative` | bool | The sender's *Cooperative mode* option. |
 | `regulator_entities` | list[str] | The entities of the device the sender manages (see Detection). The name is kept from the first profile. |
-| `profile` | str | The participant's profile: `regulable` or `switched`. Optional. A hello without it from `tankwise` is `regulable`; from any other participant the profile is the kind of the load it matches (a regulable load, `regulable`; a relay load, `switched`). SolarSplit does not send it. |
+| `profile` | str | The participant's profile: `regulable` or `switched`. Optional. A hello without it from `tankwise_heater` or `tankwise` is `regulable`; from any other participant the profile is the kind of the load it matches (a regulable load, `regulable`; a relay load, `switched`). SolarSplit does not send it. |
 | `reply` | bool | True when it answers a hello. A reply is never answered. |
 
 When it is sent:
@@ -531,7 +532,7 @@ From any participant. On change.
 | `level` | str | | `none`, `soon` (the participant needs the sun of the coming hours to avoid the grid) or `critical` (what it looks after is at risk: its load goes first). |
 | `reason` | str or null | | Why (the participant's reason code). |
 | `until` | str or null | ISO 8601 | When the level is expected to drop. |
-| `kind` | str | | What is at risk: `hot_water`, `water_quality`, `frost`, or any other code. Optional; without it, an urgency from `tankwise` is `hot_water`. |
+| `kind` | str | | What is at risk: `hot_water`, `water_quality`, `frost`, or any other code. Optional; without it, an urgency from `tankwise_heater` or `tankwise` is `hot_water`. |
 
 `critical` replaces the urgency entity SolarSplit reads for the load in independent mode
 (for TankWise, its *Plan at risk* binary sensor). For TankWise it is on for the plan's
@@ -753,7 +754,7 @@ Conformance tests every participant has:
 TankWise starts while SolarSplit is loaded, both with cooperative mode on:
 
 ```json
-{"protocol": 1, "type": "hello", "sender": "tankwise", "entry_id": "01J...TW", "to": null,
+{"protocol": 1, "type": "hello", "sender": "tankwise_heater", "entry_id": "01J...TW", "to": null,
  "sent_at": "2026-12-03T10:00:00+00:00",
  "payload": {"versions": [1], "capabilities": [], "cooperative": true,
              "regulator_entities": ["switch.diverter_manual_mode", "select.diverter_mode"],
@@ -798,7 +799,7 @@ TankWise, in a cooperative session, starts a planned grid heating at 14:00 with 
 surplus expected and a 1500 W element; the house's power limit leaves room for 800 W:
 
 ```json
-{"protocol": 1, "type": "grid_allowance", "sender": "tankwise", "entry_id": "01J...TW", "to": "01J...SS",
+{"protocol": 1, "type": "grid_allowance", "sender": "tankwise_heater", "entry_id": "01J...TW", "to": "01J...SS",
  "sent_at": "2026-12-21T13:00:00+00:00",
  "payload": {"action": "grant", "id": "2026-12-21T14:00:00+01:00", "watts": 1250,
              "until": "2026-12-21T15:00:00+01:00"}}
@@ -814,7 +815,7 @@ surplus expected and a 1500 W element; the house's power limit leaves room for 8
 The home is left empty, with the sun not wanted while away:
 
 ```json
-{"protocol": 1, "type": "solar_opt_out", "sender": "tankwise", "entry_id": "01J...TW", "to": "01J...SS",
+{"protocol": 1, "type": "solar_opt_out", "sender": "tankwise_heater", "entry_id": "01J...TW", "to": "01J...SS",
  "sent_at": "2026-12-22T08:00:00+00:00",
  "payload": {"active": true, "reason": "away", "until": null}}
 ```
@@ -835,3 +836,4 @@ The home is left empty, with the sun not wanted while away:
 | 2026-12-12 | 1 | `capacity_now` gains the optional `accepts_heat` and `heater_w`. |
 | 2026-12-19 | 1 | The protocol becomes the standard for any participant: one session per pair, the optional `profile` of the hello (`regulator_entities` now means the entities of the device managed), the optional `kind` of `urgency`, the common `safety_stop` and `request_result`, the profile `switched` (`load_need`, `run_request`, `hold`, `load_state`, `load_plan`, `stop_notice`) and the arbitration. Nothing changes for the `regulable` profile. No new version: only new capabilities and optional fields. |
 | 2026-12-21 | 1 | Two requests of the `regulable` profile, each its own capability: `grid_allowance` (an import the participant's plan allows, with `watts`, `until` and the `id` of the heating run) and `solar_opt_out` (the load wants no sun). `request_result` answers them: the new `request` values, the optional `watts`, `trimmed` also for watts, and the reason `expired` for a rejection. *Behaviour* says what SolarSplit does with a regulable load whose own conditions fail, and that the opt-out rules over it. No new version: only new capabilities and optional fields. |
+| 2027-01-01 | 1 | TankWise's domain is `tankwise_heater` from its 0.34.0 (`tankwise` before). SolarSplit 0.16.5 knows both as the same participant: the greeting, the default `profile` of the hello and the default `kind` of `urgency`. No message changes. |

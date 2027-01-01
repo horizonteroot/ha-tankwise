@@ -8,8 +8,8 @@ from homeassistant.core import HomeAssistant
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.tankwise.const import CONF_HOT_WATER_VOLUME_SENSOR
-from custom_components.tankwise.model import planning
+from custom_components.tankwise_heater.const import CONF_HOT_WATER_VOLUME_SENSOR
+from custom_components.tankwise_heater.model import planning
 
 from .conftest import set_input_states
 
@@ -46,7 +46,7 @@ async def test_stratified_tank_in_home_assistant(
         patch.object(
             planning, "build_plan_input", wraps=planning.build_plan_input
         ) as build,
-        patch("custom_components.tankwise.planner.build_plan_input", build),
+        patch("custom_components.tankwise_heater.planner.build_plan_input", build),
     ):
         await coordinator.async_refresh()
         await coordinator.async_replan("test")

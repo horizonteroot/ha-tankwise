@@ -12,18 +12,18 @@ from datetime import datetime, time, timedelta
 
 import pytest
 
-from custom_components.tankwise.model.demand import (
+from custom_components.tankwise_heater.model.demand import (
     DayTypeMode,
     DemandModel,
     DemandParams,
 )
-from custom_components.tankwise.model.replay import (
+from custom_components.tankwise_heater.model.replay import (
     ROLE_OCCUPANCY,
     ROLE_WORKDAY,
     Value,
     replay,
 )
-from custom_components.tankwise.model.tank import (
+from custom_components.tankwise_heater.model.tank import (
     TankModel,
     TankParams,
     TankSample,

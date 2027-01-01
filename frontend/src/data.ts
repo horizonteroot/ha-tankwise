@@ -5,11 +5,11 @@ import type { EntryInfo, HassEntity, HomeAssistant, TankWiseConfig } from "./typ
 const UNUSABLE = new Set(["unknown", "unavailable", "", "none"]);
 
 export function fetchEntries(hass: HomeAssistant): Promise<EntryInfo[]> {
-  return hass.callWS<EntryInfo[]>({ type: "tankwise/entries" });
+  return hass.callWS<EntryInfo[]>({ type: "tankwise_heater/entries" });
 }
 
 export function fetchConfig(hass: HomeAssistant, entryId?: string): Promise<TankWiseConfig> {
-  const message: Record<string, unknown> = { type: "tankwise/config" };
+  const message: Record<string, unknown> = { type: "tankwise_heater/config" };
   if (entryId) message.entry_id = entryId;
   return hass.callWS<TankWiseConfig>(message);
 }

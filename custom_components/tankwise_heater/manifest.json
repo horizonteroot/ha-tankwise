@@ -1,5 +1,5 @@
 {
-  "domain": "tankwise",
+  "domain": "tankwise_heater",
   "name": "TankWise",
   "after_dependencies": ["automation", "frontend", "logbook", "lovelace", "recorder"],
   "categories": ["climate.water_heaters", "energy"],
@@ -11,5 +11,5 @@
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/horizonteroot/ha-tankwise/issues",
   "requirements": [],
-  "version": "0.33.5"
+  "version": "0.34.0"
 }

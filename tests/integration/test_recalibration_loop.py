@@ -34,7 +34,7 @@ from pytest_homeassistant.common import (
     mock_platform,
 )
 
-from custom_components.tankwise.const import (
+from custom_components.tankwise_heater.const import (
     CONF_APPOINTMENTS,
     CONF_CUTOFF_CALIBRATION_DAYS,
     CONF_CUTOFF_TEMPERATURE,
@@ -48,8 +48,8 @@ from custom_components.tankwise.const import (
     DEFAULT_PARAMETERS,
     DOMAIN,
 )
-from custom_components.tankwise.model.planning import Mode
-from custom_components.tankwise.model.recalibration import (
+from custom_components.tankwise_heater.model.planning import Mode
+from custom_components.tankwise_heater.model.recalibration import (
     REASON_DATA_GAP,
     Result,
     Status,

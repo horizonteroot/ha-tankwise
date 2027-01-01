@@ -119,7 +119,7 @@ export class TankWiseCardEditor extends LitElement {
     if (customElements.get("ha-selector")) {
       return html`<ha-selector
         .hass=${this.hass}
-        .selector=${{ config_entry: { integration: "tankwise" } }}
+        .selector=${{ config_entry: { integration: "tankwise_heater" } }}
         .value=${this._config.entry_id}
         .label=${label}
         .required=${false}

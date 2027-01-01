@@ -5,7 +5,14 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Final
 
-DOMAIN: Final = "tankwise"
+DOMAIN: Final = "tankwise_heater"
+# The domain until 0.33.5. Another integration of the Marketplace uses it, so
+# an entry of that domain is TankWise's only if it has TankWise's own keys.
+FORMER_DOMAIN: Final = "tankwise"
+# Prefix of the entity IDs (``sensor.tankwise_stored_energy``). It is not the
+# domain and does not follow it: the history, the statistics, the dashboards
+# and the automations of every installation hang from these entity IDs.
+ENTITY_ID_PREFIX: Final = "tankwise"
 
 MANUFACTURER: Final = "Horizonte Root"
 MODEL: Final = "TankWise"
@@ -483,9 +490,18 @@ MAINS_SOURCE_SENSOR: Final = "sensor"
 STORAGE_VERSION: Final = 1
 STORAGE_SAVE_DELAY: Final = 300  # s
 # Transfer copy written when an entry is deleted (see transfer.py).
-TRANSFER_STORAGE_KEY: Final = f"{DOMAIN}.transfer"
+# The transfer copy that 0.33.5 wrote, under its own domain, when its entry
+# was deleted (``transfer.py``).
+TRANSFER_STORAGE_KEY: Final = f"{FORMER_DOMAIN}.transfer"
 TRANSFER_STORAGE_VERSION: Final = 1
 TRANSFER_FORMAT: Final = 1
+# In the data of an entry created from a copy, until its first good load: the
+# ``source_entry_id`` of the record it recovers.
+CONF_TRANSFER_SOURCE: Final = "transfer_source"
+# In the data of an entry created from a copy, for good: the ID of the entry
+# the copy was taken from. Cards and actions that were configured with that ID
+# (``entry_id`` of the card, ``config_entry_id`` of an action) keep working.
+CONF_FORMER_ENTRY_ID: Final = "former_entry_id"
 
 BOOTSTRAP_DAYS: Final = 10
 # Raised when the models change enough for the history to be imported again
@@ -500,8 +516,7 @@ BOOTSTRAP_INPUT_WAIT: Final = timedelta(minutes=30)
 SHORTAGE_WINDOW: Final = timedelta(days=7)
 
 ISSUE_MISSING_INPUTS: Final = "missing_required_inputs"
-# The next version has another domain and is not installed as an update.
-ISSUE_DOMAIN_CHANGE: Final = "domain_change"
+# How to come from 0.33.x, whose domain was another one.
 DOMAIN_CHANGE_URL: Final = (
     "https://github.com/horizonteroot/ha-tankwise/blob/main/docs/domain-change.md"
 )
@@ -514,13 +529,13 @@ ISSUE_CONFLICTING_AUTOMATIONS: Final = "conflicting_automations"
 ISSUE_FLOW_METER_SUSPECT: Final = "flow_meter_suspect"
 
 # Events
-EVENT_PLAN_AT_RISK: Final = "tankwise_plan_at_risk"
-EVENT_POWER_REQUEST: Final = "tankwise_power_request"
-EVENT_BOOST_STARTED: Final = "tankwise_boost_started"
-EVENT_BOOST_FINISHED: Final = "tankwise_boost_finished"
-EVENT_BOOST_SKIPPED: Final = "tankwise_boost_skipped"
-EVENT_GUARDIAN: Final = "tankwise_guardian"
-EVENT_UNUSUAL_DEMAND: Final = "tankwise_unusual_demand"
+EVENT_PLAN_AT_RISK: Final = f"{DOMAIN}_plan_at_risk"
+EVENT_POWER_REQUEST: Final = f"{DOMAIN}_power_request"
+EVENT_BOOST_STARTED: Final = f"{DOMAIN}_boost_started"
+EVENT_BOOST_FINISHED: Final = f"{DOMAIN}_boost_finished"
+EVENT_BOOST_SKIPPED: Final = f"{DOMAIN}_boost_skipped"
+EVENT_GUARDIAN: Final = f"{DOMAIN}_guardian"
+EVENT_UNUSUAL_DEMAND: Final = f"{DOMAIN}_unusual_demand"
 # Unusual demand: today's draws this far above the P90 of the usual day,
 # before this local hour.
 UNUSUAL_DEMAND_FACTOR: Final = 1.2

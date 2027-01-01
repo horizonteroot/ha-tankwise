@@ -392,9 +392,9 @@ export let hass = {
     MODE_TEXT[language.startsWith("es") ? "es" : "en"][stateObj.state] || stateObj.state,
   async callWS(message) {
     switch (message.type) {
-      case "tankwise/entries":
+      case "tankwise_heater/entries":
         return [{ entry_id: "demo", title: "TankWise" }];
-      case "tankwise/config":
+      case "tankwise_heater/config":
         return config;
       default:
         throw new Error(`Unknown command ${message.type}`);

@@ -13,13 +13,13 @@ from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.tankwise.const import (
+from custom_components.tankwise_heater.const import (
     CONF_HOT_WATER_VOLUME_SENSOR,
     DOMAIN,
     ISSUE_FLOW_METER_SUSPECT,
 )
-from custom_components.tankwise.model.demand import DayObservation
-from custom_components.tankwise.model.meter_check import Check
+from custom_components.tankwise_heater.model.demand import DayObservation
+from custom_components.tankwise_heater.model.meter_check import Check
 
 from .conftest import OCCUPANCY, set_input_states
 

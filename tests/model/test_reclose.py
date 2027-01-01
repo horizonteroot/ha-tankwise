@@ -6,8 +6,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from custom_components.tankwise.model import reclose
-from custom_components.tankwise.model.reclose import RecloseLearner
+from custom_components.tankwise_heater.model import reclose
+from custom_components.tankwise_heater.model.reclose import RecloseLearner
 
 CUTOFF = 65.5  # learned cut-off temperature of the real heater (°C)
 POWER = 1560.0

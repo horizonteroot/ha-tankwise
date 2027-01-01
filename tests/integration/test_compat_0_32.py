@@ -20,7 +20,7 @@ from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.tankwise.const import (
+from custom_components.tankwise_heater.const import (
     CONF_APPOINTMENT_MARGIN_AT_GOOD_PRICE,
     CONF_RECALIBRATION_MAX_COST,
     CONF_REFERENCE_THERMOSTAT_HYSTERESIS,
@@ -30,10 +30,15 @@ from custom_components.tankwise.const import (
     DOMAIN,
     STORAGE_VERSION,
 )
-from custom_components.tankwise.model.planning import Mode
-from custom_components.tankwise.model.recalibration import Status
+from custom_components.tankwise_heater.model.planning import Mode
+from custom_components.tankwise_heater.model.recalibration import Status
 
-from .conftest import set_input_states, set_optional_states
+from .conftest import (
+    names_in_new_domain,
+    set_input_states,
+    set_optional_states,
+    store_in_new_domain,
+)
 
 FIXTURE = Path(__file__).parent.parent / "fixtures" / "compat_0_32_1"
 # Half an hour after the fixture was written.
@@ -80,7 +85,9 @@ async def test_entry_and_store_of_0_32_1_load_unchanged(
 
     freezer.move_to(NOW)
     await hass.config.async_set_time_zone("Europe/Berlin")
-    hass_storage[saved["key"]] = json.loads(json.dumps(saved))
+    store_key = store_in_new_domain(
+        hass_storage, json.loads(json.dumps(saved)), saved_entry["entry_id"]
+    )
     entry = MockConfigEntry(
         domain=DOMAIN,
         title=saved_entry["title"],
@@ -129,6 +136,7 @@ async def test_entry_and_store_of_0_32_1_load_unchanged(
         (entity.entity_id, entity.unique_id, entity.platform)
         for entity in er.async_entries_for_config_entry(registry, entry.entry_id)
     }
+    names = names_in_new_domain(names)
     before = {tuple(item) for item in names["entities"]}
     assert before <= now_entities
     added = {unique_id for _, unique_id, _ in now_entities - before}
@@ -142,7 +150,7 @@ async def test_entry_and_store_of_0_32_1_load_unchanged(
 
     # Saved again: same version, the old content kept, the new one added.
     await coordinator.async_save_now()
-    again = hass_storage[saved["key"]]
+    again = hass_storage[store_key]
     assert again["version"] == STORAGE_VERSION
     assert again["data"].keys() == saved["data"].keys()
     assert again["data"]["control"].keys() - saved["data"]["control"].keys() == {

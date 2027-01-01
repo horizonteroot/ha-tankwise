@@ -21,12 +21,14 @@ controls the water heater with its safeties. It starts in **shadow mode**: it
 publishes the plan without acting. The [migration guide](docs/migration.md)
 explains how to move from your automations to auto.
 
-> **The next version, 0.34.0, is not installed as a normal update.** It
-> changes the internal identifier of TankWise from `tankwise` to
-> `tankwise_heater`: TankWise has to be deleted, uninstalled and installed
-> again. Update to 0.33.5 first and follow [the guide](docs/domain-change.md):
-> deleting TankWise from 0.33.4 or earlier loses the settings and everything
-> learned.
+> **Coming from 0.33.x or earlier?** 0.34.0 is **not** installed as a normal
+> update. The internal identifier of TankWise changed from `tankwise` to
+> `tankwise_heater`: the old TankWise has to be deleted, uninstalled and
+> installed again. Update to 0.33.5 first and follow
+> [Moving to TankWise 0.34.0](docs/domain-change.md): deleting TankWise from
+> 0.33.4 or earlier loses the settings and everything learned. The entity IDs
+> (`sensor.tankwise_*`…) and the card (`custom:tankwise-card`) do not change;
+> the actions are now `tankwise_heater.*` and the events `tankwise_heater_*`.
 
 ## Installation
 
@@ -48,7 +50,7 @@ account connected to the Marketplace. By hand:
 4. Go to **Settings → Devices & services → Add integration → TankWise**, or
    use this button:
 
-[![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=tankwise)
+[![Open your Home Assistant instance and start setting up a new integration.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=tankwise_heater)
 
 On Home Assistant earlier than 2026.11, add the same address in HACS as a
 custom repository of type **Integration**.
@@ -124,7 +126,7 @@ and no entity ID is fixed in the code.
   work as without it); then every reading is corrected. The gain is in the
   attributes of the estimated outlet temperature and in the diagnostics.
   When the probe is moved or replaced, press *Reset outlet probe
-  calibration* (or call `tankwise.reset_outlet_calibration`); an immersion
+  calibration* (or call `tankwise_heater.reset_outlet_calibration`); an immersion
   probe can be declared there, calibrated at once with a gain of 1.0.
   A probe on the hot water
   pipe at the tank outlet, e.g. a DS18B20 read every 5 s. Every reading is
@@ -366,8 +368,8 @@ that shortages add to the forecast. The tank model still learns from it
 (heat losses, cut-off, probe correction, `k_use`) and it still counts for
 *Model accuracy*. Mark a day with the button **Today is an atypical day**
 (`button.<name>_mark_today_atypical`) or with the service
-`tankwise.mark_atypical_day` (`date`, today by default);
-`tankwise.unmark_atypical_day` takes the mark back. Both work on past days
+`tankwise_heater.mark_atypical_day` (`date`, today by default);
+`tankwise_heater.unmark_atypical_day` takes the mark back. Both work on past days
 and the profile is computed again at once: the day itself is kept, so
 nothing is lost by marking or unmarking. The marks are the attribute
 `atypical_days` of *Hot water demand today*, are kept across restarts and
@@ -376,7 +378,7 @@ expire with the history the profile keeps (120 days).
 For example, after a weekend with guests on 19 and 20/12:
 
 ```yaml
-action: tankwise.mark_atypical_day
+action: tankwise_heater.mark_atypical_day
 data:
   date: "2026-12-19"
 ```
@@ -387,7 +389,7 @@ weekends again.
 
 **Unusual demand.** Before 20:00, with Guests off and the day not marked,
 when what was drawn today is more than 20 % over the P90 of the whole usual
-day, the event `tankwise_unusual_demand` is fired once that day (`entry_id`,
+day, the event `tankwise_heater_unusual_demand` is fired once that day (`entry_id`,
 `name`, `date`, `observed_kwh`, `p90_kwh`, `observed_liters`, `p90_liters`).
 With the notice *Unusual demand* chosen in [Notifications](#notifications)
 (off by default) it also asks whether there are guests.
@@ -487,7 +489,7 @@ contradict the plan are logged there.
 
 | Entity | Description |
 |--------|-------------|
-| Heating plan | Cost of the plan for the next 36 hours, with its grid heatings and appointment blocks (with `capacity_short_liters`) as attributes, `solar_priority` (the plan counts on SolarSplit's priority), `solar_forecast_factor` (the correction of the solar forecast the plan counts on, 1 without a production sensor), `expected_surplus` (kWh of surplus expected in each hour with some, already corrected) and, in each grid heating, `expected_surplus_kwh`. The slot by slot plan is too big for a state attribute: it is in the diagnostics and the `tankwise.get_plan` service |
+| Heating plan | Cost of the plan for the next 36 hours, with its grid heatings and appointment blocks (with `capacity_short_liters`) as attributes, `solar_priority` (the plan counts on SolarSplit's priority), `solar_forecast_factor` (the correction of the solar forecast the plan counts on, 1 without a production sensor), `expected_surplus` (kWh of surplus expected in each hour with some, already corrected) and, in each grid heating, `expected_surplus_kwh`. The slot by slot plan is too big for a state attribute: it is in the diagnostics and the `tankwise_heater.get_plan` service |
 | Next heating | Start of the next grid heating, with its duration, energy and cost |
 | `<appointment>` predicted temperature | Temperature the plan expects when the block starts |
 | Water heater cost today / this month | Real cost: grid at the purchase price, surplus at its value |
@@ -522,7 +524,7 @@ rescue recharge decide.
   the same way, with the same messages.
 - Each intervention is written to the logbook with its reason (litres
   available and needed) and how it ended, fires the event
-  `tankwise_guardian` (`event`: `started` or `ended`) and is kept across
+  `tankwise_heater_guardian` (`event`: `started` or `ended`) and is kept across
   restarts. The **Guardian active** binary sensor shows the last one.
 - The **Guardian** switch turns it off; so does 0 minutes in the option.
 
@@ -897,7 +899,7 @@ removed or renamed after being listed is simply ignored. The diagnostics
 show the conflicting automations and the safety automations side by side.
 
 When the plan turns at risk for a new reason TankWise fires the
-`tankwise_plan_at_risk` event (`reasons`, `new_reasons`, `appointments`), for
+`tankwise_heater_plan_at_risk` event (`reasons`, `new_reasons`, `appointments`), for
 example to send a notification when the regulator is unavailable before an
 appointment that depends on a planned heating.
 
@@ -1010,7 +1012,7 @@ stored.
 boost target, or within 0.5 °C of it (the probe, or the mean temperature the
 entities show, whichever is hotter), nothing is switched: the boost switch
 stays off with `end_reason: skipped_already_hot`, the
-`tankwise_boost_skipped` event fires with the `temperature` and the `target`,
+`tankwise_heater_boost_skipped` event fires with the `temperature` and the `target`,
 the logbook says so, and a persistent notification explains it ("The water
 heater is already at 60.9 °C, above the boost target (60 °C). The boost was
 not started."), also sent to the notification targets of the options when
@@ -1028,12 +1030,12 @@ that boost (its start, maximum end and energy stay): the dial of the
 | Boost (button) | Starts a boost; pressed while it runs, cancels it (one push button does both). Kept for automations and push buttons |
 | Cancel boost (button) | Cancels the boost |
 | Boost target, boost maximum duration (numbers) | Defaults of the switch and the button |
-| `tankwise.boost` | Optional `temperature` or `liters` (litres at the shower temperature that must be available) and `duration` (minutes) |
-| `tankwise.cancel_boost` | Cancels the boost |
+| `tankwise_heater.boost` | Optional `temperature` or `liters` (litres at the shower temperature that must be available) and `duration` (minutes) |
+| `tankwise_heater.cancel_boost` | Cancels the boost |
 
-Events `tankwise_boost_started`, `tankwise_boost_finished` (with `reason`:
+Events `tankwise_heater_boost_started`, `tankwise_heater_boost_finished` (with `reason`:
 `target`, `thermostat`, `duration`, `safety` or `cancelled`, energy and cost)
-and `tankwise_boost_skipped` (`temperature`, `target`) can drive
+and `tankwise_heater_boost_skipped` (`temperature`, `target`) can drive
 notifications or dashboards.
 
 **On a dashboard, use the switch** (a tile or an entity row of
@@ -1051,7 +1053,7 @@ boost, like after a shortage.
 ### Push buttons
 
 Any device can start a boost with an automation that presses
-`button.tankwise_boost` or calls `tankwise.boost`. The
+`button.tankwise_boost` or calls `tankwise_heater.boost`. The
 [`boost_from_button.yaml`](blueprints/automation/tankwise/boost_from_button.yaml)
 blueprint does it without writing YAML: choose the trigger (a device trigger
 of a ZHA, Zigbee2MQTT, Z-Wave or Shelly button, an event...), the action
@@ -1214,7 +1216,7 @@ Attributes: `source` (`boost`, `guardian`, `grid`, `surplus` or `none`),
 `surplus_w` (the surplus wanted, 0 during a grid heating) and its
 `priority`: `high` when the plan needs that surplus for hot water (without
 it, it would heat more from the grid before the next appointment), `low`
-when it only fills the tank. The `tankwise_power_request` event carries the
+when it only fills the tank. The `tankwise_heater_power_request` event carries the
 surplus wanted and its priority, and fires when either changes, so a
 surplus manager can share the surplus between loads; a boost does not
 change it.
@@ -1453,26 +1455,26 @@ Days away are still not learned from, as before.
 
 | Service | Description |
 |---------|-------------|
-| `tankwise.replan` | Computes the heating plan now. Optional `config_entry_id`. |
-| `tankwise.get_plan` | Returns the whole heating plan, slot by slot (response only). Optional `config_entry_id`. |
-| `tankwise.boost` / `tankwise.cancel_boost` | Starts or cancels a boost (see Boost). |
-| `tankwise.reimport_history` | Imports the recorder history of the last days again and merges it with what was learned (also the "Import history again" button). Optional `config_entry_id`. |
-| `tankwise.reset_learning` | Forgets the heat losses (`part: losses`), the usage profile (`part: demand`), the water heater (`part: tank`) or everything (`part: all`, default). Optional `config_entry_id`. **Administrators only**: another user gets an authorisation error and nothing changes. Automations and scripts can call it. See *Replacing the water heater*. |
-| `tankwise.discard_last_cutoff_sample` | Forgets the last learned thermostat cut-off temperature and computes the cut-off again. Optional `config_entry_id`; returns the sample removed and those left. |
-| `tankwise.discard_cutoff_sample` | Same for one sample, given by `value` (°C, the closest within 0.5 °C) or `index` (0 = oldest, −1 = newest). The samples are the `samples` attribute of the cut-off temperature sensor. |
-| `tankwise.reset_usable_factor` | Forgets the learned useful litres factor (`k_use`). Until it is learned again: the *Default useful litres factor* parameter (0.85) with the probe in the thermostat's sheath, 1.0 with the probe at the top. Returns the samples removed and the factor in use. |
-| `tankwise.reset_outlet_calibration` | The outlet probe was moved or replaced: forgets its gain and calibration samples. The probe is not used until it has two samples again (also the diagnostic button *Reset outlet probe calibration*); its readings before the reset are never used again, not even by a history import. With `immersion: true` (a probe in direct contact with the water) it is calibrated at once with a gain of 1.0 and keeps learning: the diagnostics warn (`immersion_mismatch`) when the samples stray from 1.0 by more than 5 %. Optional `config_entry_id`; returns the samples removed and the gain in use. |
-| `tankwise.reset_cutoff_calibration` | The tank probe was replaced (for example a thermocouple by another sensor): forgets the learned thermostat cut-off and what was measured with that probe (its offset over the water delivered). Heat losses, heater power, usage profile, usable factor and mains water temperature are kept. Also the diagnostic button *Reset cut-off calibration*. Optional `config_entry_id`; returns the samples removed. See *Replacing the tank probe*. |
-| `tankwise.mark_atypical_day` / `tankwise.unmark_atypical_day` | Leaves a day out of the usage profile and of the litres suggested for the appointments, or uses it again (see [Guests and atypical days](#guests-and-atypical-days)). Optional `date` (today by default) and `config_entry_id`; returns whether anything changed and the days marked. |
-| `tankwise.invalidate_flow_data` | Marks the hot water meter data between `start` and `end` as not valid (e.g. a loose wire of its pulse module). In that interval the draws are estimated from the probe, as without a meter, and nothing is learned: the draws are left out of the usage profile, the days touched are forgotten, and the stratification (probe and outlet), useful litres and heat loss samples taken in it are removed. A history import respects it. Times without a zone are local. Optional `config_entry_id`; returns what was removed. |
+| `tankwise_heater.replan` | Computes the heating plan now. Optional `config_entry_id`. |
+| `tankwise_heater.get_plan` | Returns the whole heating plan, slot by slot (response only). Optional `config_entry_id`. |
+| `tankwise_heater.boost` / `tankwise_heater.cancel_boost` | Starts or cancels a boost (see Boost). |
+| `tankwise_heater.reimport_history` | Imports the recorder history of the last days again and merges it with what was learned (also the "Import history again" button). Optional `config_entry_id`. |
+| `tankwise_heater.reset_learning` | Forgets the heat losses (`part: losses`), the usage profile (`part: demand`), the water heater (`part: tank`) or everything (`part: all`, default). Optional `config_entry_id`. **Administrators only**: another user gets an authorisation error and nothing changes. Automations and scripts can call it. See *Replacing the water heater*. |
+| `tankwise_heater.discard_last_cutoff_sample` | Forgets the last learned thermostat cut-off temperature and computes the cut-off again. Optional `config_entry_id`; returns the sample removed and those left. |
+| `tankwise_heater.discard_cutoff_sample` | Same for one sample, given by `value` (°C, the closest within 0.5 °C) or `index` (0 = oldest, −1 = newest). The samples are the `samples` attribute of the cut-off temperature sensor. |
+| `tankwise_heater.reset_usable_factor` | Forgets the learned useful litres factor (`k_use`). Until it is learned again: the *Default useful litres factor* parameter (0.85) with the probe in the thermostat's sheath, 1.0 with the probe at the top. Returns the samples removed and the factor in use. |
+| `tankwise_heater.reset_outlet_calibration` | The outlet probe was moved or replaced: forgets its gain and calibration samples. The probe is not used until it has two samples again (also the diagnostic button *Reset outlet probe calibration*); its readings before the reset are never used again, not even by a history import. With `immersion: true` (a probe in direct contact with the water) it is calibrated at once with a gain of 1.0 and keeps learning: the diagnostics warn (`immersion_mismatch`) when the samples stray from 1.0 by more than 5 %. Optional `config_entry_id`; returns the samples removed and the gain in use. |
+| `tankwise_heater.reset_cutoff_calibration` | The tank probe was replaced (for example a thermocouple by another sensor): forgets the learned thermostat cut-off and what was measured with that probe (its offset over the water delivered). Heat losses, heater power, usage profile, usable factor and mains water temperature are kept. Also the diagnostic button *Reset cut-off calibration*. Optional `config_entry_id`; returns the samples removed. See *Replacing the tank probe*. |
+| `tankwise_heater.mark_atypical_day` / `tankwise_heater.unmark_atypical_day` | Leaves a day out of the usage profile and of the litres suggested for the appointments, or uses it again (see [Guests and atypical days](#guests-and-atypical-days)). Optional `date` (today by default) and `config_entry_id`; returns whether anything changed and the days marked. |
+| `tankwise_heater.invalidate_flow_data` | Marks the hot water meter data between `start` and `end` as not valid (e.g. a loose wire of its pulse module). In that interval the draws are estimated from the probe, as without a meter, and nothing is learned: the draws are left out of the usage profile, the days touched are forgotten, and the stratification (probe and outlet), useful litres and heat loss samples taken in it are removed. A history import respects it. Times without a zone are local. Optional `config_entry_id`; returns what was removed. |
 
 ### A failing hot water meter
 
-TankWise checks the meter against the probes. With the probe in the thermostat's sheath, after a full charge the probe drops clearly only when about *probe volume below* × volume litres have been drawn; with an outlet probe, the outlet above 40 °C and steady for 4 minutes or more (never more than 0.5 °C below its highest reading, so the pipe cooling after a shower does not count) means at least 2 L/min. When the meter counts less than 40 % of that twice within 24 hours, it is taken as failing: a repair issue is raised and the draws are estimated from the probe until a check where the meter counts at least 70 % (it then clears by itself) or until the data are invalidated with `tankwise.invalidate_flow_data`. The check with the probe in the sheath needs a full charge that is still intact: a reheating after it (a rescue recharge, the surplus) leaves that charge unchecked, since the litres counted would no longer be those drawn from a full tank; and the litres counted since the full charge are kept across restarts of Home Assistant.
+TankWise checks the meter against the probes. With the probe in the thermostat's sheath, after a full charge the probe drops clearly only when about *probe volume below* × volume litres have been drawn; with an outlet probe, the outlet above 40 °C and steady for 4 minutes or more (never more than 0.5 °C below its highest reading, so the pipe cooling after a shower does not count) means at least 2 L/min. When the meter counts less than 40 % of that twice within 24 hours, it is taken as failing: a repair issue is raised and the draws are estimated from the probe until a check where the meter counts at least 70 % (it then clears by itself) or until the data are invalidated with `tankwise_heater.invalidate_flow_data`. The check with the probe in the sheath needs a full charge that is still intact: a reheating after it (a rescue recharge, the surplus) leaves that charge unchecked, since the litres counted would no longer be those drawn from a full tank; and the litres counted since the full charge are kept across restarts of Home Assistant.
 
 ### Replacing the water heater
 
-Call `tankwise.reset_learning` (as an administrator) with `part: tank` right
+Call `tankwise_heater.reset_learning` (as an administrator) with `part: tank` right
 after installing the
 new one, with its `volume` (L), `rated_power` (W) and initial
 `cutoff_temperature` (°C) if they change (they replace the ones in the
@@ -1489,7 +1491,7 @@ so the hours without the tank are not learned.
 
 ### Replacing the tank probe
 
-Call `tankwise.reset_cutoff_calibration` (or press *Reset cut-off
+Call `tankwise_heater.reset_cutoff_calibration` (or press *Reset cut-off
 calibration*) right after replacing the probe of the tank, for example a
 thermocouple in the thermostat's sheath by a more accurate sensor. Another
 probe reads the same thermostat cut-off at a different temperature, so the
@@ -1610,7 +1612,7 @@ itself within the days set).
   diagnostics with their reason (`not_purged`, `below_minimum`), and they do
   not raise the margin after shortages.
 - **Immersion outlet probe: measured draws.** A probe in the water of the
-  outlet (declared with `tankwise.reset_outlet_calibration` and `immersion`)
+  outlet (declared with `tankwise_heater.reset_outlet_calibration` and `immersion`)
   reads the tank only while water flows and once the pipe is purged; at rest
   it drifts to the room. So in each metered draw:
   - the purge ends when the reading is steady at a temperature that can be
@@ -1744,8 +1746,9 @@ itself within the days set).
 
 - [Migration from automations](docs/migration.md): shadow mode, comparison,
   switching to auto and cleaning up.
-- [Moving to 0.34.0](docs/domain-change.md): the next version changes its
-  domain and is not installed as a normal update; the steps, and what is kept.
+- [Moving to 0.34.0](docs/domain-change.md): from 0.33.x, which has another
+  domain and is not updated the normal way; the steps, what is kept and the
+  new names of the actions and the events.
 - [Architecture](docs/architecture.md): how the tank model, the demand
   forecast, the optimiser and the controller work.
 - [Coordination protocol](docs/coordination-protocol.md): the contract with
@@ -1760,11 +1763,11 @@ uv pip install --python .venv/bin/python -r requirements_test.txt
 .venv/bin/pytest
 ```
 
-The models in `custom_components/tankwise/model/` are pure Python and do not
+The models in `custom_components/tankwise_heater/model/` are pure Python and do not
 import Home Assistant.
 
 The card is built from the TypeScript sources in `frontend/` into
-`custom_components/tankwise/frontend/tankwise-card.js`, which is committed
+`custom_components/tankwise_heater/frontend/tankwise-card.js`, which is committed
 (Home Assistant serves that file; nobody builds on install):
 
 ```bash

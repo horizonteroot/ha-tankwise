@@ -16,8 +16,8 @@ import pytest
 from pytest_homeassistant.common import MockConfigEntry
 import voluptuous as vol
 
-from custom_components.tankwise import config_flow
-from custom_components.tankwise.const import (
+from custom_components.tankwise_heater import config_flow
+from custom_components.tankwise_heater.const import (
     CONF_AMBIENT_SENSOR,
     CONF_AMBIENT_TEMPERATURE,
     CONF_APPOINTMENTS,
@@ -101,9 +101,11 @@ def mock_setup_entry() -> Generator[AsyncMock]:
     """Avoid setting up (and unloading) the integration in flow tests."""
     with (
         patch(
-            "custom_components.tankwise.async_setup_entry", return_value=True
+            "custom_components.tankwise_heater.async_setup_entry", return_value=True
         ) as mock_setup,
-        patch("custom_components.tankwise.async_unload_entry", return_value=True),
+        patch(
+            "custom_components.tankwise_heater.async_unload_entry", return_value=True
+        ),
     ):
         yield mock_setup
 

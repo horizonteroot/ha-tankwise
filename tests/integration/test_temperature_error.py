@@ -16,13 +16,13 @@ from pytest_homeassistant.components.recorder.common import (
     async_wait_recording_done,
 )
 
-from custom_components.tankwise.const import CONF_MODEL_ERROR_MIN_LITERS, DOMAIN
-from custom_components.tankwise.coordinator import (
+from custom_components.tankwise_heater.const import CONF_MODEL_ERROR_MIN_LITERS, DOMAIN
+from custom_components.tankwise_heater.coordinator import (
     UPDATE_ENTITY_POLL,
     UPDATE_ENTITY_WAIT,
 )
-from custom_components.tankwise.model.tank import ConsumptionEvent
-from custom_components.tankwise.model.temperature_error import (
+from custom_components.tankwise_heater.model.tank import ConsumptionEvent
+from custom_components.tankwise_heater.model.temperature_error import (
     TemperatureErrorSample,
 )
 
@@ -372,7 +372,7 @@ async def test_history_of_an_older_version_is_not_imported(
     )
     with pytest.MonkeyPatch.context() as patcher:
         patcher.setattr(
-            "custom_components.tankwise.temperature_error_history.installed_since",
+            "custom_components.tankwise_heater.temperature_error_history.installed_since",
             lambda states, start: None,
         )
         coordinator = await _setup(hass, mock_entry)
@@ -389,7 +389,7 @@ async def test_unreadable_history_is_tried_again(
     await _record_history(hass, freezer)
     with pytest.MonkeyPatch.context() as patcher:
         patcher.setattr(
-            "custom_components.tankwise.temperature_error_history._fetch",
+            "custom_components.tankwise_heater.temperature_error_history._fetch",
             lambda *args: (_ for _ in ()).throw(RuntimeError("database locked")),
         )
         coordinator = await _setup(hass, mock_entry)

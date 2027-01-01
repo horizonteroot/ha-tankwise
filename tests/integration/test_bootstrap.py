@@ -32,18 +32,18 @@ from pytest_homeassistant.components.recorder.common import (
     async_wait_recording_done,
 )
 
-from custom_components.tankwise.bootstrap import (
+from custom_components.tankwise_heater.bootstrap import (
     BootstrapInfo,
     BootstrapStatus,
     states_to_changes,
 )
-from custom_components.tankwise.const import (
+from custom_components.tankwise_heater.const import (
     BOOTSTRAP_VERSION,
     CONF_HOT_WATER_VOLUME_SENSOR,
     CONF_OUTLET_TEMPERATURE_SENSOR,
     DOMAIN,
 )
-from custom_components.tankwise.model.replay import (
+from custom_components.tankwise_heater.model.replay import (
     ROLE_ENERGY,
     ROLE_HOT_WATER_VOLUME,
     ROLE_MANUAL_MODE,
@@ -189,7 +189,9 @@ async def test_history_is_not_imported_twice(
     }
     set_input_states(hass)
     mock_entry.add_to_hass(hass)
-    with patch("custom_components.tankwise.coordinator.async_bootstrap") as bootstrap:
+    with patch(
+        "custom_components.tankwise_heater.coordinator.async_bootstrap"
+    ) as bootstrap:
         assert await hass.config_entries.async_setup(mock_entry.entry_id)
         await hass.async_block_till_done(wait_background_tasks=True)
     bootstrap.assert_not_called()
@@ -202,7 +204,9 @@ async def test_empty_history(
     """Entities without recorded states: nothing imported, live model kept."""
     mock_entry.add_to_hass(hass)
     set_input_states(hass)
-    with patch("custom_components.tankwise.bootstrap._fetch_history", return_value={}):
+    with patch(
+        "custom_components.tankwise_heater.bootstrap._fetch_history", return_value={}
+    ):
         assert await hass.config_entries.async_setup(mock_entry.entry_id)
         await hass.async_block_till_done(wait_background_tasks=True)
     assert mock_entry.runtime_data.bootstrap.status is BootstrapStatus.NO_HISTORY
@@ -217,7 +221,7 @@ async def test_failure_does_not_break_setup(
     set_input_states(hass)
     mock_entry.add_to_hass(hass)
     with patch(
-        "custom_components.tankwise.bootstrap._fetch_history",
+        "custom_components.tankwise_heater.bootstrap._fetch_history",
         side_effect=RuntimeError("database locked"),
     ):
         assert await hass.config_entries.async_setup(mock_entry.entry_id)
@@ -426,7 +430,9 @@ async def test_import_waits_for_a_complete_entry(
     }
     hass.config_entries.async_update_entry(mock_entry, data=data)
     set_input_states(hass)
-    with patch("custom_components.tankwise.coordinator.async_bootstrap") as bootstrap:
+    with patch(
+        "custom_components.tankwise_heater.coordinator.async_bootstrap"
+    ) as bootstrap:
         assert await hass.config_entries.async_setup(mock_entry.entry_id)
         await hass.async_block_till_done(wait_background_tasks=True)
     bootstrap.assert_not_called()
@@ -446,7 +452,9 @@ async def test_import_that_learns_nothing_is_not_adopted(
     hass_storage[f"{DOMAIN}.{mock_entry.entry_id}"] = _store_0_5(mock_entry)
     set_input_states(hass, temperature="50.0")
     mock_entry.add_to_hass(hass)
-    with patch("custom_components.tankwise.bootstrap.state_unit", return_value=None):
+    with patch(
+        "custom_components.tankwise_heater.bootstrap.state_unit", return_value=None
+    ):
         assert await hass.config_entries.async_setup(mock_entry.entry_id)
         await hass.async_block_till_done(wait_background_tasks=True)
     coordinator = mock_entry.runtime_data
@@ -734,7 +742,9 @@ async def test_import_already_running(
         return BootstrapInfo(BootstrapStatus.NO_HISTORY), None, None
 
     press = {"entity_id": "button.tankwise_reimport_history"}
-    with patch("custom_components.tankwise.coordinator.async_bootstrap", _slow_import):
+    with patch(
+        "custom_components.tankwise_heater.coordinator.async_bootstrap", _slow_import
+    ):
         await hass.services.async_call("button", "press", press, blocking=True)
         await hass.async_block_till_done()
         assert hass.states.get(sensor).state == "running"
@@ -776,7 +786,9 @@ async def test_import_waiting_for_the_inputs(
 
     hass.states.async_set(TEMPERATURE, "unavailable")
     await hass.async_block_till_done()
-    with patch("custom_components.tankwise.coordinator.async_bootstrap") as bootstrap:
+    with patch(
+        "custom_components.tankwise_heater.coordinator.async_bootstrap"
+    ) as bootstrap:
         await hass.services.async_call(DOMAIN, "reimport_history", {}, blocking=True)
         await hass.async_block_till_done()
         state = hass.states.get("sensor.tankwise_history_import")

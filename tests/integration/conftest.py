@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.tankwise.const import (
+from custom_components.tankwise_heater.const import (
     CONF_ENERGY_SENSOR,
     CONF_HEATER_SWITCH,
     CONF_MANUAL_MODE_SWITCH,
@@ -21,6 +21,7 @@ from custom_components.tankwise.const import (
     CONFIG_ENTRY_VERSION,
     DEFAULT_PARAMETERS,
     DOMAIN,
+    FORMER_DOMAIN,
 )
 
 TEMPERATURE = "sensor.tank_temperature"
@@ -132,3 +133,52 @@ def mock_entry(entry_options: dict[str, Any]) -> MockConfigEntry:
         data=dict(REQUIRED_INPUT),
         options=entry_options,
     )
+
+
+def names_in_new_domain(names: dict[str, Any]) -> dict[str, Any]:
+    """Return the names saved by a version of the former domain, as they are now.
+
+    The fixtures of the older versions are kept as they were written. 0.34.0
+    changed the domain, and with it the platform of the entities in the
+    registry and the identifier of the device. The entity IDs, the unique IDs
+    and the names of the services are compared as they were saved.
+    """
+
+    def renamed(domain: str) -> str:
+        return DOMAIN if domain == FORMER_DOMAIN else domain
+
+    return {
+        **names,
+        "entities": [
+            [entity_id, unique_id, renamed(platform)]
+            for entity_id, unique_id, platform in names["entities"]
+        ],
+        "devices": [
+            [[renamed(domain), identifier] for domain, identifier in identifiers]
+            for identifiers in names["devices"]
+        ],
+    }
+
+
+def entry_in_new_domain(config: dict[str, Any]) -> MockConfigEntry:
+    """Return the config entry saved by a version of the former domain.
+
+    Its ID, unique ID, version, data and options are the ones of the fixture;
+    only the domain is the one of today.
+    """
+    assert config["domain"] == FORMER_DOMAIN
+    return MockConfigEntry(**{**config, "domain": DOMAIN})
+
+
+def store_in_new_domain(
+    hass_storage: dict[str, Any], saved: dict[str, Any], entry_id: str
+) -> str:
+    """Put a store saved by the former domain where the new one reads it.
+
+    The content is the fixture's; the key was ``tankwise.<entry ID>`` and is
+    ``tankwise_heater.<entry ID>`` now. Returns the new key.
+    """
+    assert saved["key"] == f"{FORMER_DOMAIN}.{entry_id}"
+    key = f"{DOMAIN}.{entry_id}"
+    hass_storage[key] = {**saved, "key": key}
+    return key

@@ -27,7 +27,7 @@ function downlevel() {
 export default {
   input: "src/index.ts",
   output: {
-    file: "../custom_components/tankwise/frontend/tankwise-card.js",
+    file: "../custom_components/tankwise_heater/frontend/tankwise-card.js",
     format: "es",
     sourcemap: false,
     inlineDynamicImports: true,

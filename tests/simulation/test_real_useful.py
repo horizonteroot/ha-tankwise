@@ -19,12 +19,12 @@ import json
 
 import pytest
 
-from custom_components.tankwise.model.replay import (
+from custom_components.tankwise_heater.model.replay import (
     ROLE_HOT_WATER_VOLUME,
     ROLE_OUTLET_TEMPERATURE,
     replay,
 )
-from custom_components.tankwise.model.tank import (
+from custom_components.tankwise_heater.model.tank import (
     SHORTAGE_MARGIN_STEP_L,
     TankModel,
     TankParams,

@@ -18,7 +18,7 @@ from pytest_homeassistant.common import (
     async_mock_service,
 )
 
-from custom_components.tankwise.const import (
+from custom_components.tankwise_heater.const import (
     CONF_BOOST_AS_SHORTAGE,
     CONF_ENERGY_SENSOR,
     DEFAULT_PARAMETERS,
@@ -26,7 +26,7 @@ from custom_components.tankwise.const import (
     EVENT_BOOST_FINISHED,
     EVENT_BOOST_STARTED,
 )
-from custom_components.tankwise.model.planning import Mode
+from custom_components.tankwise_heater.model.planning import Mode
 
 from .conftest import ENERGY, MANUAL, POWER, PRICE, TEMPERATURE, set_input_states
 

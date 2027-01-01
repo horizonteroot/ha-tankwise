@@ -296,7 +296,7 @@ class TankWiseController:
     def _async_save_cut(self) -> None:
         """Save the mark of TankWise's own cut at once, not after the delay."""
         self.coordinator.config_entry.async_create_task(
-            self.hass, self.coordinator.async_save_now(), "tankwise_save_heater_cut"
+            self.hass, self.coordinator.async_save_now(), f"{DOMAIN}_save_heater_cut"
         )
 
     @property

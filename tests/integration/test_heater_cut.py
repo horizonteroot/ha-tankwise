@@ -18,7 +18,7 @@ from pytest_homeassistant.common import (
     async_mock_service,
 )
 
-from custom_components.tankwise.const import (
+from custom_components.tankwise_heater.const import (
     CONF_APPOINTMENTS,
     CONF_ENERGY_SENSOR,
     CONF_EXPORT_POWER_SENSOR,
@@ -27,11 +27,11 @@ from custom_components.tankwise.const import (
     DEFAULT_PARAMETERS,
     DOMAIN,
 )
-from custom_components.tankwise.diagnostics import (
+from custom_components.tankwise_heater.diagnostics import (
     async_get_config_entry_diagnostics,
 )
-from custom_components.tankwise.model.control import CutHold
-from custom_components.tankwise.model.planning import Mode
+from custom_components.tankwise_heater.model.control import CutHold
+from custom_components.tankwise_heater.model.planning import Mode
 
 from .conftest import ENERGY, EXPORT_POWER, HEATER_SWITCH, INJECTION, MANUAL
 from .test_control import EVENING, _minute, _orders, _setup

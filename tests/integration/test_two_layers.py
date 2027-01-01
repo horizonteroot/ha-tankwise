@@ -12,10 +12,11 @@ from homeassistant.core import HomeAssistant
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.tankwise.const import DOMAIN
-from custom_components.tankwise.model import planning
-from custom_components.tankwise.model.tank import ACCURACY_BASIS, SOURCE_OUTLET
+from custom_components.tankwise_heater.const import DOMAIN
+from custom_components.tankwise_heater.model import planning
+from custom_components.tankwise_heater.model.tank import ACCURACY_BASIS, SOURCE_OUTLET
 
+from .conftest import entry_in_new_domain, store_in_new_domain
 from .test_compat_0_16 import NOW, NOW_OF, _read, _start
 
 RELEASE = "compat_0_22_0_immersion"  # probe in the sheath, meter, outlet probe
@@ -41,9 +42,9 @@ async def _upgrade(
     config, saved = _read("config_entry.json", RELEASE), _read("store.json", RELEASE)
     saved = copy.deepcopy(saved)
     saved["data"]["tank"].update(tank)
-    hass_storage[saved["key"]] = saved
+    store_in_new_domain(hass_storage, saved, config["entry_id"])
     freezer.move_to(NOW_OF.get(RELEASE, NOW))
-    entry = MockConfigEntry(**config)
+    entry = entry_in_new_domain(config)
     await _start(hass, entry)
     assert entry.state is ConfigEntryState.LOADED
     return entry
@@ -134,7 +135,7 @@ async def test_the_plan_counts_the_litres_of_the_sensor(
         patch.object(
             planning, "build_plan_input", wraps=planning.build_plan_input
         ) as build,
-        patch("custom_components.tankwise.planner.build_plan_input", build),
+        patch("custom_components.tankwise_heater.planner.build_plan_input", build),
     ):
         freezer.tick(60)
         await coordinator.async_refresh()

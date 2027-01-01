@@ -11,7 +11,7 @@ from homeassistant.setup import async_setup_component
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.tankwise.const import (
+from custom_components.tankwise_heater.const import (
     CONF_ENERGY_SENSOR,
     CONF_EXPORT_POWER_SENSOR,
     CONF_INJECTION_PRICE_SENSOR,
@@ -19,7 +19,7 @@ from custom_components.tankwise.const import (
     DEFAULT_PARAMETERS,
     DOMAIN,
 )
-from custom_components.tankwise.diagnostics import (
+from custom_components.tankwise_heater.diagnostics import (
     async_get_config_entry_diagnostics,
 )
 

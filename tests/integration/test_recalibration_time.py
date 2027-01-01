@@ -12,16 +12,16 @@ from homeassistant.core import HomeAssistant
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.tankwise.const import CONF_RECALIBRATION_MAX_COST
-from custom_components.tankwise.model.optimizer import PlanInput, optimise
-from custom_components.tankwise.model.recalibration import (
+from custom_components.tankwise_heater.const import CONF_RECALIBRATION_MAX_COST
+from custom_components.tankwise_heater.model.optimizer import PlanInput, optimise
+from custom_components.tankwise_heater.model.recalibration import (
     SOURCE_FULL_CHARGE,
     SOURCE_GRID,
     START_GRACE,
     Result,
     Status,
 )
-from custom_components.tankwise.model.tank import TankState
+from custom_components.tankwise_heater.model.tank import TankState
 
 from .test_recalibration import (
     NOW,

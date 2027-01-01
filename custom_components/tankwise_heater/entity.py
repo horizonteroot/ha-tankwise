@@ -5,14 +5,20 @@ from __future__ import annotations
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import CONFIGURATION_URL, DOMAIN, MANUFACTURER, MODEL
+from .const import (
+    CONFIGURATION_URL,
+    DOMAIN,
+    ENTITY_ID_PREFIX,
+    MANUFACTURER,
+    MODEL,
+)
 from .coordinator import TankWiseCoordinator
 from .model.appointments import Appointment
 
 
 def tankwise_entity_id(platform: str, object_id: str) -> str:
     """Return the entity ID TankWise gives an entity (``sensor.tankwise_x``)."""
-    return f"{platform}.{DOMAIN}_{object_id}"
+    return f"{platform}.{ENTITY_ID_PREFIX}_{object_id}"
 
 
 class TankWiseEntity(CoordinatorEntity[TankWiseCoordinator]):
@@ -20,7 +26,8 @@ class TankWiseEntity(CoordinatorEntity[TankWiseCoordinator]):
 
     The entity ID is fixed to ``<platform>.tankwise_<object id>`` so it does
     not depend on the device name or its area (Home Assistant adds the area
-    to generated entity IDs). Users can still rename it.
+    to generated entity IDs). Users can still rename it. The prefix is not
+    the domain: it stayed ``tankwise`` when the domain changed in 0.34.0.
     """
 
     _attr_has_entity_name = True

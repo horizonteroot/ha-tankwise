@@ -4,12 +4,12 @@ on:
   push:
     paths:
       - "frontend/**"
-      - "custom_components/tankwise/frontend/**"
+      - "custom_components/tankwise_heater/frontend/**"
       - ".github/workflows/frontend.yml"
   pull_request:
     paths:
       - "frontend/**"
-      - "custom_components/tankwise/frontend/**"
+      - "custom_components/tankwise_heater/frontend/**"
       - ".github/workflows/frontend.yml"
 
 jobs:
@@ -30,7 +30,7 @@ jobs:
       - run: npm run check
       - run: npm run build
       - name: The committed bundle matches the sources
-        run: git diff --exit-code -- ../custom_components/tankwise/frontend/tankwise-card.js
+        run: git diff --exit-code -- ../custom_components/tankwise_heater/frontend/tankwise-card.js
       - name: The bundle is valid ES2019
         run: npm run syntax
       - name: The card loads in the current Chrome

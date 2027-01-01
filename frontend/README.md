@@ -3,7 +3,7 @@
 Sources of `tankwise-card`, the Lovelace card that ships with the integration,
 and of its visual editor. They are written in TypeScript with Lit and compiled
 into a single minified ES module,
-`custom_components/tankwise/frontend/tankwise-card.js`, which is committed:
+`custom_components/tankwise_heater/frontend/tankwise-card.js`, which is committed:
 installing the integration needs no build step. The integration serves that
 file and registers it as a dashboard resource by itself.
 
@@ -21,8 +21,8 @@ file and registers it as a dashboard resource by itself.
 ## What the card reads
 
 The card only needs the config entry. It asks the integration for the rest
-with two WebSocket commands, `tankwise/entries` (the entries, for the editor)
-and `tankwise/config` (volume of the tank, type of actuator and the entity ID
+with two WebSocket commands, `tankwise_heater/entries` (the entries, for the editor)
+and `tankwise_heater/config` (volume of the tank, type of actuator and the entity ID
 of every TankWise entity by key), so renamed entities keep working. Nothing is
 computed again in the browser: the layers, the comfort frontier, the target and
 the state of the actuator come from the attributes of the sensors.

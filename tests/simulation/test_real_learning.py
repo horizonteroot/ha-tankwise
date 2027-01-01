@@ -14,7 +14,11 @@ from typing import Any
 
 import pytest
 
-from custom_components.tankwise.model.tank import TankModel, TankParams, TankSample
+from custom_components.tankwise_heater.model.tank import (
+    TankModel,
+    TankParams,
+    TankSample,
+)
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
 EXCERPTS = sorted(FIXTURES.glob("history_*_excerpt/excerpt.json"))

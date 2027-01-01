@@ -13,11 +13,11 @@ from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.tankwise.const import (
+from custom_components.tankwise_heater.const import (
     CONF_REFERENCE_THERMOSTAT_HYSTERESIS,
     CONF_REFERENCE_THERMOSTAT_TEMPERATURE,
 )
-from custom_components.tankwise.model.planning import Mode
+from custom_components.tankwise_heater.model.planning import Mode
 
 from .conftest import set_input_states
 

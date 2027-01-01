@@ -3,7 +3,7 @@ reset_learning:
     config_entry_id:
       selector:
         config_entry:
-          integration: tankwise
+          integration: tankwise_heater
     part:
       default: all
       selector:
@@ -44,28 +44,28 @@ replan:
     config_entry_id:
       selector:
         config_entry:
-          integration: tankwise
+          integration: tankwise_heater
 
 get_plan:
   fields:
     config_entry_id:
       selector:
         config_entry:
-          integration: tankwise
+          integration: tankwise_heater
 
 reimport_history:
   fields:
     config_entry_id:
       selector:
         config_entry:
-          integration: tankwise
+          integration: tankwise_heater
 
 boost:
   fields:
     config_entry_id:
       selector:
         config_entry:
-          integration: tankwise
+          integration: tankwise_heater
     temperature:
       selector:
         number:
@@ -93,21 +93,21 @@ cancel_boost:
     config_entry_id:
       selector:
         config_entry:
-          integration: tankwise
+          integration: tankwise_heater
 
 discard_last_cutoff_sample:
   fields:
     config_entry_id:
       selector:
         config_entry:
-          integration: tankwise
+          integration: tankwise_heater
 
 discard_cutoff_sample:
   fields:
     config_entry_id:
       selector:
         config_entry:
-          integration: tankwise
+          integration: tankwise_heater
     value:
       selector:
         number:
@@ -129,21 +129,21 @@ reset_usable_factor:
     config_entry_id:
       selector:
         config_entry:
-          integration: tankwise
+          integration: tankwise_heater
 
 reset_cutoff_calibration:
   fields:
     config_entry_id:
       selector:
         config_entry:
-          integration: tankwise
+          integration: tankwise_heater
 
 reset_outlet_calibration:
   fields:
     config_entry_id:
       selector:
         config_entry:
-          integration: tankwise
+          integration: tankwise_heater
     immersion:
       default: false
       selector:
@@ -154,7 +154,7 @@ invalidate_flow_data:
     config_entry_id:
       selector:
         config_entry:
-          integration: tankwise
+          integration: tankwise_heater
     start:
       required: true
       selector:
@@ -169,7 +169,7 @@ mark_atypical_day:
     config_entry_id:
       selector:
         config_entry:
-          integration: tankwise
+          integration: tankwise_heater
     date:
       selector:
         date:
@@ -179,7 +179,7 @@ unmark_atypical_day:
     config_entry_id:
       selector:
         config_entry:
-          integration: tankwise
+          integration: tankwise_heater
     date:
       selector:
         date:

@@ -4,8 +4,12 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from custom_components.tankwise import coordination_data as data
-from custom_components.tankwise.model.optimizer import BlockResult, Plan, PlanSlot
+from custom_components.tankwise_heater import coordination_data as data
+from custom_components.tankwise_heater.model.optimizer import (
+    BlockResult,
+    Plan,
+    PlanSlot,
+)
 
 START = datetime(2026, 11, 18, 9, 0, tzinfo=UTC)
 STEP = timedelta(minutes=15)

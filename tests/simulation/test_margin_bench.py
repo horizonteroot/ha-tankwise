@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from custom_components.tankwise.model.prices import SlotPrices
+from custom_components.tankwise_heater.model.prices import SlotPrices
 
 from .margin_bench import (
     HEADER,

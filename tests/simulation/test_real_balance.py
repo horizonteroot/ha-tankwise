@@ -10,13 +10,13 @@ from datetime import UTC, datetime
 
 import pytest
 
-from custom_components.tankwise.model.outlet_calibration import OutletCalibration
-from custom_components.tankwise.model.replay import (
+from custom_components.tankwise_heater.model.outlet_calibration import OutletCalibration
+from custom_components.tankwise_heater.model.replay import (
     ROLE_HOT_WATER_VOLUME,
     ROLE_OUTLET_TEMPERATURE,
     replay,
 )
-from custom_components.tankwise.model.tank import TankModel, TankParams
+from custom_components.tankwise_heater.model.tank import TankModel, TankParams
 
 from .history import find_export, load, recorded_mains_temperature
 

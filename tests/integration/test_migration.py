@@ -10,7 +10,7 @@ from homeassistant.helpers import entity_registry as er, issue_registry as ir
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.tankwise.const import (
+from custom_components.tankwise_heater.const import (
     CONF_CUTOFF_TEMPERATURE,
     CONF_ENERGY_SENSOR,
     CONF_EXPORT_POWER_SENSOR,
@@ -25,7 +25,7 @@ from custom_components.tankwise.const import (
     DEFAULT_PARAMETERS,
     DOMAIN,
 )
-from custom_components.tankwise.model.water import REGION_BALEARIC_ISLANDS
+from custom_components.tankwise_heater.model.water import REGION_BALEARIC_ISLANDS
 
 from .conftest import (
     ENERGY,

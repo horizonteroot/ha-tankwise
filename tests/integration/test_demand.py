@@ -20,7 +20,7 @@ from pytest_homeassistant.common import (
     async_fire_time_changed,
 )
 
-from custom_components.tankwise.const import (
+from custom_components.tankwise_heater.const import (
     CONF_APPOINTMENTS,
     CONF_ENERGY_SENSOR,
     CONF_HOT_WATER_FLOW_SENSOR,
@@ -35,12 +35,12 @@ from custom_components.tankwise.const import (
     DOMAIN,
     UPDATE_INTERVAL,
 )
-from custom_components.tankwise.model.demand import SLOTS_PER_DAY, DayObservation
-from custom_components.tankwise.model.outlet_calibration import (
+from custom_components.tankwise_heater.model.demand import SLOTS_PER_DAY, DayObservation
+from custom_components.tankwise_heater.model.outlet_calibration import (
     MIN_SAMPLES as MIN_CALIBRATION_SAMPLES,
     CalibrationSample,
 )
-from custom_components.tankwise.model.tank import ConsumptionEvent
+from custom_components.tankwise_heater.model.tank import ConsumptionEvent
 
 from .conftest import ENERGY, OCCUPANCY, set_input_states
 

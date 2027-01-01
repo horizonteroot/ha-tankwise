@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from custom_components.tankwise.model.temperature_error import (
+from custom_components.tankwise_heater.model.temperature_error import (
     DISCARD_ESTIMATED,
     DISCARD_MAINTENANCE,
     DISCARD_NOT_PURGED,
@@ -310,7 +310,7 @@ def test_history_filters() -> None:
 def test_the_module_is_pure() -> None:
     from pathlib import Path
 
-    import custom_components.tankwise.model.temperature_error as module
+    import custom_components.tankwise_heater.model.temperature_error as module
 
     source = Path(module.__file__).read_text()
     assert "homeassistant" not in source.replace("Home Assistant", "")

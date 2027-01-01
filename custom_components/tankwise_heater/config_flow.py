@@ -52,6 +52,8 @@ from homeassistant.helpers.selector import (
     TextSelector,
     TimeSelector,
 )
+from homeassistant.helpers.translation import async_get_translations
+from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import (
     EnergyConverter,
     PowerConverter,
@@ -84,6 +86,7 @@ from .const import (
     CONF_ENERGY_SENSOR,
     CONF_ENERGY_TERM_FACTOR,
     CONF_EXPORT_POWER_SENSOR,
+    CONF_FORMER_ENTRY_ID,
     CONF_GRID_ALLOWANCE,
     CONF_GRID_EXPORT_SENSOR,
     CONF_GRID_IMPORT_SENSOR,
@@ -143,6 +146,7 @@ from .const import (
     CONF_SOLAR_HEATING_AWAY,
     CONF_SOLAR_PRODUCTION_SENSOR,
     CONF_TEMPERATURE_SENSOR,
+    CONF_TRANSFER_SOURCE,
     CONF_USABLE_FACTOR_DEFAULT,
     CONF_USEFUL_TEMPERATURE_MARGIN,
     CONF_VOLUME,
@@ -157,6 +161,7 @@ from .const import (
     DEFAULT_NAME,
     DEFAULT_PARAMETERS,
     DOMAIN,
+    DOMAIN_CHANGE_URL,
     INTEGER_PARAMETERS,
     LEGIONELLA_AWAY_POLICIES,
     MAX_PROBE_BACKUP_HOURS,
@@ -175,9 +180,19 @@ from .model.appointments import (
     Appointment,
 )
 from .model.demand import WEEKDAY_NAMES, DayTypeMode
+from .model.planning import Mode
 from .model.tank import DEFAULT_REGULATOR_ACTIVE_MODES
 from .model.water import PLACEMENT_PIPE, PLACEMENTS, REGIONS
 from .solar_forecast import async_forecast_entries
+from .transfer import (
+    TransferRecord,
+    async_load_records,
+    former_entries,
+    record_created,
+    record_entry,
+    record_mode,
+    record_unique_id,
+)
 
 ENERGY_STATE_CLASSES = (SensorStateClass.TOTAL_INCREASING, SensorStateClass.TOTAL)
 # A cumulative volume; pulse counters often publish it without a state class.
@@ -214,6 +229,11 @@ NOTIFY_ENTITY_ACTIONS = ("send_message",)
 # the constant of the sensor platform is deprecated, and the enum that
 # replaces it does not exist in the oldest Home Assistant supported.
 ATTR_STATE_CLASS = "state_class"
+
+# Field of the step that chooses one of several copies of the former domain.
+CONF_COPY = "copy"
+# Modes in which TankWise plans and shows, but controls nothing.
+PASSIVE_MODES = (Mode.SHADOW.value, Mode.OFF.value)
 
 ERROR_ENTITY_NOT_FOUND = "entity_not_found"
 ERROR_INVALID_UNIT = "invalid_unit"
@@ -834,6 +854,13 @@ class TankWiseConfigFlow(ConfigFlow, domain=DOMAIN):
         self._data: dict[str, Any] = {}
         self._actuator: dict[str, Any] = {}
         self._region: str | None = None
+        # Copies left by the former domain that can be recovered, and the one
+        # chosen, with its data and options migrated to this version.
+        self._records: list[TransferRecord] = []
+        self._record: TransferRecord | None = None
+        self._recovered_data: dict[str, Any] = {}
+        self._recovered_options: dict[str, Any] = {}
+        self._from_scratch = False
 
     @staticmethod
     @callback
@@ -844,7 +871,22 @@ class TankWiseConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Select the required inputs."""
+        """Offer the copy of the former domain, or select the required inputs."""
+        if user_input is None and not self._from_scratch:
+            # Two controllers on one water heater cannot live together.
+            if former_entries(self.hass):
+                return self.async_abort(
+                    reason="former_entry",
+                    description_placeholders={"url": DOMAIN_CHANGE_URL},
+                )
+            configured = {entry.unique_id for entry in self._async_current_entries()}
+            self._records = [
+                record
+                for record in await async_load_records(self.hass)
+                if record_unique_id(record) not in configured
+            ]
+            if self._records:
+                return await self.async_step_recover()
         errors: dict[str, str] = {}
         if user_input is not None:
             await self.async_set_unique_id(user_input[CONF_TEMPERATURE_SENSOR])
@@ -862,6 +904,164 @@ class TankWiseConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=self.add_suggested_values_to_schema(USER_SCHEMA, user_input),
             errors=errors,
         )
+
+    async def async_step_recover(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Recover the data of the former domain, or start from scratch."""
+        return self.async_show_menu(
+            step_id="recover",
+            menu_options=["recover_copy", "scratch"],
+            description_placeholders={
+                "copies": "\n".join(
+                    f"- {self._copy_label(record)}" for record in self._records
+                )
+            },
+        )
+
+    def _copy_label(self, record: TransferRecord) -> str:
+        """Name and date of a copy, in the time zone of Home Assistant."""
+        created = record_created(record)
+        if created is None:
+            return str(record["entry"]["title"])
+        local = dt_util.as_local(created)
+        return f"{record['entry']['title']} ({local:%Y-%m-%d %H:%M})"
+
+    async def async_step_recover_copy(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Choose the copy (with several), and check that its inputs exist."""
+        if len(self._records) > 1 and user_input is None:
+            return self.async_show_form(
+                step_id="recover_copy",
+                data_schema=vol.Schema(
+                    {
+                        vol.Required(CONF_COPY): SelectSelector(
+                            SelectSelectorConfig(
+                                options=[
+                                    SelectOptionDict(
+                                        value=str(index),
+                                        label=self._copy_label(record),
+                                    )
+                                    for index, record in enumerate(self._records)
+                                ],
+                                mode=SelectSelectorMode.LIST,
+                            )
+                        )
+                    }
+                ),
+            )
+        index = int(user_input[CONF_COPY]) if user_input else 0
+        self._record = self._records[index]
+        self._recovered_data, self._recovered_options = record_entry(self._record)
+        await self.async_set_unique_id(record_unique_id(self._record))
+        self._abort_if_unique_id_configured()
+        if self._recovered_input_errors(self._recovered_data):
+            return await self.async_step_recover_inputs()
+        return await self._async_step_recover_confirm()
+
+    def _recovered_input_errors(self, data: dict[str, Any]) -> dict[str, str]:
+        """Errors of the required inputs of the copy (an entity that is gone)."""
+        kind = self._recovered_options.get(CONF_ACTUATOR_TYPE) or DEFAULT_ACTUATOR_TYPE
+        missing = {
+            key: ERROR_ENTITY_NOT_FOUND
+            for key in (CONF_TEMPERATURE_SENSOR, CONF_POWER_SENSOR, CONF_PRICE_SENSOR)
+            if not data.get(key)
+        }
+        if missing:
+            return missing
+        return _validate_required_inputs(self.hass, data, kind)
+
+    async def async_step_recover_inputs(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """A required entity of the copy is gone: choose the inputs again."""
+        kind = self._recovered_options.get(CONF_ACTUATOR_TYPE) or DEFAULT_ACTUATOR_TYPE
+        if user_input is not None:
+            errors = _validate_required_inputs(self.hass, user_input, kind)
+            if not errors:
+                await self.async_set_unique_id(user_input[CONF_TEMPERATURE_SENSOR])
+                self._abort_if_unique_id_configured()
+                self._recovered_data = {
+                    **self._recovered_data,
+                    **_required_data(user_input, kind),
+                }
+                return await self._async_step_recover_confirm()
+            values = user_input
+        else:
+            errors = self._recovered_input_errors(self._recovered_data)
+            values = {
+                key: value
+                for key, value in self._recovered_data.items()
+                if value and key not in errors
+            }
+        return self.async_show_form(
+            step_id="recover_inputs",
+            data_schema=self.add_suggested_values_to_schema(
+                REQUIRED_INPUTS_SCHEMA, values
+            ),
+            errors=errors,
+        )
+
+    async def _async_step_recover_confirm(self) -> ConfigFlowResult:
+        """Go to the last step: the one of a mode that acts, or of one that does not."""
+        if record_mode(self._record or {}) in PASSIVE_MODES:
+            return await self.async_step_recover_confirm_passive()
+        return await self.async_step_recover_confirm()
+
+    async def _async_confirm(
+        self, step_id: str, user_input: dict[str, Any] | None
+    ) -> ConfigFlowResult:
+        record = self._record
+        assert record is not None
+        if user_input is not None:
+            return self.async_create_entry(
+                title=record["entry"]["title"],
+                data={
+                    **self._recovered_data,
+                    CONF_TRANSFER_SOURCE: record["source_entry_id"],
+                    CONF_FORMER_ENTRY_ID: record["source_entry_id"],
+                },
+                options=self._recovered_options,
+            )
+        mode = record_mode(record) or Mode.SHADOW.value
+        names = await async_get_translations(
+            self.hass, self.hass.config.language, "entity", {DOMAIN}
+        )
+        return self.async_show_form(
+            step_id=step_id,
+            data_schema=vol.Schema({}),
+            description_placeholders={
+                "name": record["entry"]["title"],
+                "copy": self._copy_label(record),
+                "mode": names.get(
+                    f"component.{DOMAIN}.entity.select.mode.state.{mode}", mode
+                ),
+            },
+        )
+
+    async def async_step_recover_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Last step of a recovery into a mode that controls the water heater."""
+        return await self._async_confirm("recover_confirm", user_input)
+
+    async def async_step_recover_confirm_passive(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Last step of a recovery into Shadow or Off: TankWise will not act."""
+        return await self._async_confirm("recover_confirm_passive", user_input)
+
+    async def async_step_scratch(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Set up a new water heater instead of recovering a copy.
+
+        The copy is left where it is: it is offered again the next time
+        TankWise is added.
+        """
+        self._from_scratch = True
+        return await self.async_step_user()
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None

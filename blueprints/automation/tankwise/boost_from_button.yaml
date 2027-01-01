@@ -36,7 +36,7 @@ blueprint:
       selector:
         entity:
           filter:
-            - integration: tankwise
+            - integration: tankwise_heater
               domain: binary_sensor
     temperature:
       name: Target temperature
@@ -78,9 +78,9 @@ actions:
               {{ requested == 'cancel'
                  or (requested == 'toggle' and is_state(active_sensor, 'on')) }}
         sequence:
-          - action: tankwise.cancel_boost
+          - action: tankwise_heater.cancel_boost
     default:
-      - action: tankwise.boost
+      - action: tankwise_heater.boost
         data: >-
           {% set ns = namespace(data={}) %}
           {% if temperature | float(0) > 0 %}

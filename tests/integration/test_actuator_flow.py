@@ -12,7 +12,7 @@ from homeassistant.data_entry_flow import FlowResultType
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.tankwise.const import (
+from custom_components.tankwise_heater.const import (
     ACTUATOR_NONE,
     ACTUATOR_REGULATOR,
     ACTUATOR_SWITCH,
@@ -54,9 +54,11 @@ def mock_setup_entry() -> Generator[AsyncMock]:
     """Avoid setting up (and unloading) the integration in flow tests."""
     with (
         patch(
-            "custom_components.tankwise.async_setup_entry", return_value=True
+            "custom_components.tankwise_heater.async_setup_entry", return_value=True
         ) as mock_setup,
-        patch("custom_components.tankwise.async_unload_entry", return_value=True),
+        patch(
+            "custom_components.tankwise_heater.async_unload_entry", return_value=True
+        ),
     ):
         yield mock_setup
 

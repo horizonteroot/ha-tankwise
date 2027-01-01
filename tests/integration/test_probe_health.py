@@ -15,7 +15,7 @@ from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.tankwise.const import (
+from custom_components.tankwise_heater.const import (
     CONF_ENERGY_SENSOR,
     CONF_EXPORT_POWER_SENSOR,
     CONF_HOT_WATER_VOLUME_SENSOR,
@@ -28,8 +28,10 @@ from custom_components.tankwise.const import (
     DEFAULT_PARAMETERS,
     NOTICE_PROBE_PROBLEM,
 )
-from custom_components.tankwise.diagnostics import async_get_config_entry_diagnostics
-from custom_components.tankwise.model.outlet_calibration import (
+from custom_components.tankwise_heater.diagnostics import (
+    async_get_config_entry_diagnostics,
+)
+from custom_components.tankwise_heater.model.outlet_calibration import (
     MIN_SAMPLES as MIN_CALIBRATION_SAMPLES,
     CalibrationSample,
 )

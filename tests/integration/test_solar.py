@@ -21,7 +21,7 @@ from pytest_homeassistant.common import (
     mock_platform,
 )
 
-from custom_components.tankwise.const import (
+from custom_components.tankwise_heater.const import (
     CONF_ENERGY_SENSOR,
     CONF_EXPORT_POWER_SENSOR,
     CONF_GRID_EXPORT_SENSOR,
@@ -32,9 +32,9 @@ from custom_components.tankwise.const import (
     DEFAULT_PARAMETERS,
     EVENT_POWER_REQUEST,
 )
-from custom_components.tankwise.model.compensation import CompensationTracker
-from custom_components.tankwise.model.planning import Mode
-from custom_components.tankwise.solar_forecast import (
+from custom_components.tankwise_heater.model.compensation import CompensationTracker
+from custom_components.tankwise_heater.model.planning import Mode
+from custom_components.tankwise_heater.solar_forecast import (
     async_forecast_entries,
     async_hourly_forecast,
 )
@@ -357,8 +357,8 @@ async def test_reserved_surplus_is_subtracted_and_priority_asked_when_needed(
     the plan is at risk) gives it back: the plan counts on the whole surplus
     and keeps the risk flag on, with the reason ``solar_priority``.
     """
-    from custom_components.tankwise import planner as planner_module
-    from custom_components.tankwise.const import CONF_RESERVED_SURPLUS_ENTITY
+    from custom_components.tankwise_heater import planner as planner_module
+    from custom_components.tankwise_heater.const import CONF_RESERVED_SURPLUS_ENTITY
 
     freezer.move_to(f"{DAY} 10:05:00+01:00")
     hass.states.async_set(RESERVED, "2000", _reserved(2000.0))

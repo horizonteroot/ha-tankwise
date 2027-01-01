@@ -108,6 +108,47 @@
           "manual_mode_switch": "Interruptor que hace que el regulador caliente a plena potencia (p. ej. el modo manual de FreeDS). Obligatorio con un regulador; en otro caso, déjalo vacío.",
           "price_sensor": "Sensor del precio de compra, p. ej. PVPC con los precios horarios de hoy y mañana como atributos."
         }
+      },
+      "recover": {
+        "title": "Datos de un TankWise anterior",
+        "description": "TankWise 0.33.5 dejó al borrarlo una copia de lo que tenía, para que esta versión siga donde aquella lo dejó:\n\n{copies}\n\nAl recuperarla vuelven los ajustes, las citas, el modo, todo lo aprendido y las entidades con los mismos identificadores, así que su historial, los paneles y las automatizaciones siguen funcionando. Si empiezas de cero, la copia se queda donde está: se te ofrecerá otra vez la próxima vez que añadas TankWise.",
+        "menu_options": {
+          "recover_copy": "Recuperar los datos de la copia",
+          "scratch": "Empezar de cero"
+        }
+      },
+      "recover_copy": {
+        "title": "Qué termo",
+        "description": "Hay varias copias, una por cada termo que se borró. Elige la que quieres recuperar ahora; para las demás, añade TankWise otra vez.",
+        "data": {
+          "copy": "Copia"
+        }
+      },
+      "recover_inputs": {
+        "title": "Entidades de la copia",
+        "description": "Una entidad que usaba la copia ya no existe, o no se puede usar tal como está ahora. Elige de nuevo las entidades principales; todo lo demás se recupera de la copia.",
+        "data": {
+          "temperature_sensor": "Temperatura del depósito",
+          "power_sensor": "Potencia del termo",
+          "heater_switch": "Interruptor de alimentación del termo",
+          "manual_mode_switch": "Modo manual del regulador",
+          "price_sensor": "Precio de compra de la electricidad"
+        },
+        "data_description": {
+          "temperature_sensor": "Sonda de temperatura en la parte alta del depósito.",
+          "power_sensor": "Potencia que consume el termo en cada momento.",
+          "heater_switch": "Interruptor que alimenta el termo (debe estar siempre encendido). Obligatorio con un regulador; con un enchufe de encendido y apagado, déjalo vacío salvo que otro interruptor alimente el enchufe.",
+          "manual_mode_switch": "Interruptor que hace que el regulador caliente a plena potencia (p. ej. el modo manual de FreeDS). Obligatorio con un regulador; en otro caso, déjalo vacío.",
+          "price_sensor": "Sensor del precio de compra, p. ej. PVPC con los precios horarios de hoy y mañana como atributos."
+        }
+      },
+      "recover_confirm": {
+        "title": "Recuperar {name}",
+        "description": "Se va a recuperar la copia **{copy}**: ajustes, citas, todo lo aprendido y las entidades con sus identificadores.\n\nTankWise arrancará en el modo en que estaba: **{mode}**. En este modo **TankWise controla el termo** desde que envíes este paso: sigue su plan, y un regulador que hubiera dejado en manual solo sigue así si el plan pide calentar ahora; si no, lo devuelve a automático.\n\nLas acciones y los eventos tienen nombres nuevos (`tankwise_heater.*` y `tankwise_heater_*`): actualiza después tus automatizaciones."
+      },
+      "recover_confirm_passive": {
+        "title": "Recuperar {name}",
+        "description": "Se va a recuperar la copia **{copy}**: ajustes, citas, todo lo aprendido y las entidades con sus identificadores.\n\nTankWise arrancará en el modo en que estaba: **{mode}**. En este modo **TankWise no controla el termo**: solo planifica y muestra. Si lo pusiste así antes de borrar el TankWise antiguo, vuelve a elegir tu modo habitual en **Modo** (`select.tankwise_mode`) cuando esto termine. Un regulador que TankWise hubiera dejado en manual se devuelve a automático.\n\nLas acciones y los eventos tienen nombres nuevos (`tankwise_heater.*` y `tankwise_heater_*`): actualiza después tus automatizaciones."
       }
     },
     "error": {
@@ -121,7 +162,8 @@
     },
     "abort": {
       "already_configured": "Este termo ya está configurado.",
-      "reconfigure_successful": "Se han actualizado las entidades principales."
+      "reconfigure_successful": "Se han actualizado las entidades principales.",
+      "former_entry": "El TankWise de las versiones hasta la 0.33.5 sigue configurado, y dos TankWise no pueden controlar el mismo termo. Bórralo antes en Ajustes → Dispositivos y servicios (desde la 0.33.5, que guarda una copia de todo), desinstálalo y vuelve a añadir TankWise. [Los pasos]({url})."
     }
   },
   "options": {
@@ -1662,10 +1704,6 @@
     }
   },
   "issues": {
-    "domain_change": {
-      "title": "La próxima versión de TankWise no se instala como una actualización normal",
-      "description": "La próxima versión de TankWise cambia su identificador interno (su dominio), de `tankwise` a `tankwise_heater`. Home Assistant no puede instalarla como una actualización normal: hay que borrar TankWise, desinstalarla e instalarla de nuevo.\n\nTodavía no hay que hacer nada. Desde esta versión, al borrar TankWise se guarda una copia de sus ajustes, sus citas y todo lo aprendido, y la próxima versión la recupera. Sigue la guía (**Más información**) cuando esa versión se publique.\n\nPuedes ignorar este aviso."
-    },
     "missing_required_inputs": {
       "title": "TankWise necesita más información",
       "description": "La nueva versión de TankWise necesita algunas entidades que todavía no están configuradas en {name}: {inputs}.\n\nAbre **Ajustes → Dispositivos y servicios → TankWise**, elige **Reconfigurar** en {name} y selecciónalas."
@@ -1688,7 +1726,7 @@
     },
     "flow_meter_suspect": {
       "title": "El caudalímetro de {name} puede estar fallando",
-      "description": "Desde el {since} el caudalímetro de agua caliente cuenta mucho menos de lo que muestran las sondas (última comprobación: {counted} L contados donde se extrajeron al menos {expected} L). Puede estar perdiendo pulsos, p. ej. por un cable suelto de su módulo de pulsos.\n\nMientras tanto TankWise estima las extracciones con la sonda. Revisa el caudalímetro; este aviso desaparece solo cuando vuelve a contar bien. Si los datos de un intervalo están mal, llama a **tankwise.invalidate_flow_data** con ese intervalo."
+      "description": "Desde el {since} el caudalímetro de agua caliente cuenta mucho menos de lo que muestran las sondas (última comprobación: {counted} L contados donde se extrajeron al menos {expected} L). Puede estar perdiendo pulsos, p. ej. por un cable suelto de su módulo de pulsos.\n\nMientras tanto TankWise estima las extracciones con la sonda. Revisa el caudalímetro; este aviso desaparece solo cuando vuelve a contar bien. Si los datos de un intervalo están mal, llama a **tankwise_heater.invalidate_flow_data** con ese intervalo."
     },
     "cooperative_available": {
       "title": "Puedes activar el modo cooperativo con {peer}",
